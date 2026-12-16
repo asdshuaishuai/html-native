@@ -36,3 +36,6 @@ promo/
 # 参赛/录制产物(再犯防护)
 examples/assets/oscc-*
 scripts/record-demos.sh
+
+# MoonBit 构建缓存
+_build/

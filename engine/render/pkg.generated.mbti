@@ -1,0 +1,183 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/render"
+
+// Values
+pub fn clamp_u8(Float) -> Int32
+
+pub fn hex(Int32) -> Color
+
+pub fn rgb(Int32, Int32, Int32) -> Color
+
+pub fn rgba(Int32, Int32, Int32, Int32) -> Color
+
+pub fn rgba_to_ppm(Int32, Int32, FixedArray[Byte]) -> Bytes
+
+pub fn sdf_round_rect(Float, Float, Float, Float, Float, Float, Float) -> Float
+
+pub fn transparent() -> Color
+
+// Errors
+
+// Types and methods
+pub(all) struct Canvas {
+  width : Int32
+  height : Int32
+  pixels : FixedArray[Byte]
+  mut clip_x0 : Int32
+  mut clip_y0 : Int32
+  mut clip_x1 : Int32
+  mut clip_y1 : Int32
+  clip_stack : Array[ClipRect]
+}
+pub fn Canvas::blit_image(Self, Image, Int32, Int32, Int32, Int32, Filter) -> Unit
+pub fn Canvas::blit_image_cover(Self, Image, Int32, Int32, Int32, Int32, Filter) -> Unit
+pub fn Canvas::clear(Self, Color) -> Unit
+pub fn Canvas::clear_rect(Self, Int32, Int32, Int32, Int32, Color) -> Unit
+pub fn Canvas::draw_line(Self, Float, Float, Float, Float, Color) -> Unit
+pub fn Canvas::fill_circle(Self, Float, Float, Float, Color) -> Unit
+pub fn Canvas::fill_linear_gradient(Self, Int32, Int32, Int32, Int32, Color, Color, Float) -> Unit
+pub fn Canvas::fill_rect(Self, Int32, Int32, Int32, Int32, Color) -> Unit
+pub fn Canvas::fill_round_rect(Self, Float, Float, Float, Float, Float, Color) -> Unit
+pub fn Canvas::fill_soft_round_rect(Self, Float, Float, Float, Float, Float, Color, Float) -> Unit
+pub fn Canvas::from_pixels(Int32, Int32, FixedArray[Byte]) -> Self
+pub fn Canvas::get_pixel(Self, Int32, Int32) -> Color
+pub fn Canvas::new(Int32, Int32) -> Self
+pub fn Canvas::pop_clip(Self) -> Unit
+pub fn Canvas::push_clip(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Canvas::reset_clip(Self) -> Unit
+pub fn Canvas::rgba_bytes(Self) -> Bytes
+pub fn Canvas::set_pixel(Self, Int32, Int32, Color) -> Unit
+pub fn Canvas::stroke_round_rect(Self, Float, Float, Float, Float, Float, Float, Color) -> Unit
+pub fn Canvas::to_image(Self) -> Image
+pub fn Canvas::to_ppm(Self) -> Bytes
+
+pub(all) struct ClipRect {
+  x0 : Int32
+  y0 : Int32
+  x1 : Int32
+  y1 : Int32
+}
+
+pub(all) struct Color {
+  r : Int32
+  g : Int32
+  b : Int32
+  a : Int32
+}
+pub fn Color::mix(Self, Self, Float) -> Self
+pub fn Color::scale(Self, Float) -> Self
+pub fn Color::with_alpha(Self, Int32) -> Self
+
+pub(all) struct DirLight {
+  dx : Float
+  dy : Float
+  dz : Float
+  r : Float
+  g : Float
+  b : Float
+}
+pub fn DirLight::new(Float, Float, Float, Float, Float, Float) -> Self
+
+pub(all) enum Filter {
+  Nearest
+  Bilinear
+}
+
+pub(all) struct Image {
+  width : Int32
+  height : Int32
+  pixels : FixedArray[Byte]
+}
+pub fn Image::from_canvas(Canvas) -> Self
+pub fn Image::from_ppm(Bytes) -> Self?
+pub fn Image::from_rgba(Int32, Int32, FixedArray[Byte]) -> Self
+pub fn Image::get_pixel(Self, Int32, Int32) -> Color
+pub fn Image::new(Int32, Int32, Color) -> Self
+pub fn Image::sample(Self, Float, Float, Filter) -> Color
+pub fn Image::sample_bilinear(Self, Float, Float) -> Color
+pub fn Image::sample_nearest(Self, Float, Float) -> Color
+pub fn Image::set_pixel(Self, Int32, Int32, Color) -> Unit
+pub fn Image::to_ppm(Self) -> Bytes
+
+pub(all) struct Lighting {
+  ar : Float
+  ag : Float
+  ab : Float
+  dirs : FixedArray[DirLight]
+}
+pub fn Lighting::default_studio() -> Self
+pub fn Lighting::new(Float, Float, Float) -> Self
+pub fn Lighting::with_dirs(Self, FixedArray[DirLight]) -> Self
+
+pub(all) struct Material {
+  mut color : Color
+  mut texture : Image?
+  mut filter : Filter
+  mut alpha : Float
+  mut lit : Bool
+  mut specular : Float
+  mut shininess : Float
+  mut emissive : Float
+  mut double_sided : Bool
+  mut blend : Bool
+  mut depth_write : Bool
+}
+pub fn Material::new(Color) -> Self
+pub fn Material::textured(Image, Filter) -> Self
+pub fn Material::unlit(Color) -> Self
+
+pub(all) struct RasterVertex {
+  mut x : Float
+  mut y : Float
+  mut z : Float
+  mut inv_w : Float
+  mut u : Float
+  mut v : Float
+  mut nx : Float
+  mut ny : Float
+  mut nz : Float
+  mut wx : Float
+  mut wy : Float
+  mut wz : Float
+}
+pub fn RasterVertex::new() -> Self
+
+pub(all) struct Rasterizer {
+  canvas : Canvas
+  vp : Viewport
+  zbuf : FixedArray[Float]
+  mut eye_x : Float
+  mut eye_y : Float
+  mut eye_z : Float
+  mut lighting : Lighting
+  mut cull : Bool
+  mut wireframe : Bool
+  mut wire_color : Color
+  mut tris_submitted : Int32
+  mut tris_culled : Int32
+  mut tris_rasterized : Int32
+  mut pixels_shaded : Int32
+  mut pixels_covered : Int32
+  mut pixels_blended : Int32
+  clip_x0 : Int32
+  clip_y0 : Int32
+  clip_x1 : Int32
+  clip_y1 : Int32
+}
+pub fn Rasterizer::clear_depth(Self) -> Unit
+pub fn Rasterizer::draw_triangle(Self, RasterVertex, RasterVertex, RasterVertex, Material) -> Bool
+pub fn Rasterizer::new(Canvas, Viewport) -> Self
+pub fn Rasterizer::reset_stats(Self) -> Unit
+
+pub(all) struct Viewport {
+  x : Int32
+  y : Int32
+  w : Int32
+  h : Int32
+}
+pub fn Viewport::full(Int32, Int32) -> Self
+pub fn Viewport::new(Int32, Int32, Int32, Int32) -> Self
+
+// Type aliases
+
+// Traits

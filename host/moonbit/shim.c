@@ -1,0 +1,25 @@
+// MoonBit native host bridge.
+//
+// Includes the shared C host implementation without its standalone main(),
+// reads the process argv from the OS (macOS: _NSGetArgc/_NSGetArgv), and
+// exposes a single C entry point that MoonBit main() calls via extern "C".
+
+#define HN_HOST_NO_MAIN
+#include "../hn_host.c"
+
+#ifdef __APPLE__
+#include <crt_externs.h>
+
+int hn_host_entry(void) {
+  int argc = *_NSGetArgc();
+  char **argv = *_NSGetArgv();
+  return hn_host_main(argc, argv);
+}
+#else
+int hn_host_entry(void) {
+  fprintf(stderr,
+          "[host] MoonBit native entry reads argv via _NSGetArgc on macOS only; "
+          "use host/build/hn-host (C host) on this platform\n");
+  return 2;
+}
+#endif

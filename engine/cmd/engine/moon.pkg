@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "hn/engine/dom" @dom,
+  "hn/engine/html" @html,
+  "hn/engine/render" @render,
+  "hn/engine/css" @css,
+  "hn/engine/style" @style,
+  "hn/engine/layout" @layout,
+  "hn/engine/scene" @scene,
+}
+
+pkgtype(kind: "executable")
+supported_targets = "wasm"

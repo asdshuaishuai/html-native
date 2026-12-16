@@ -1,0 +1,60 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/layout"
+
+import {
+  "hn/engine/dom",
+}
+
+// Values
+pub const AUTO : Int32 = -1
+
+pub const UNSET : Int32 = -1000000
+
+pub fn layout_document(@dom.Document, Int32, Int32, (Int32) -> StyleView, (String, Int32) -> (Int32, Int32)) -> Layout
+
+// Errors
+
+// Types and methods
+pub(all) struct Box {
+  node : Int32
+  x : Int32
+  y : Int32
+  w : Int32
+  h : Int32
+}
+
+pub(all) struct Layout {
+  boxes : Map[Int32, Box]
+  viewport_w : Int32
+  viewport_h : Int32
+}
+
+pub(all) struct StyleView {
+  display : String
+  position : String
+  flex_direction : String
+  justify_content : String
+  align_items : String
+  gap : Int32
+  width : Int32
+  height : Int32
+  padding_left : Int32
+  padding_top : Int32
+  padding_right : Int32
+  padding_bottom : Int32
+  margin_left : Int32
+  margin_top : Int32
+  margin_right : Int32
+  margin_bottom : Int32
+  left : Int32
+  top : Int32
+  right : Int32
+  bottom : Int32
+  overflow_hidden : Bool
+  font_size : Int32
+}
+pub fn StyleView::default() -> Self
+
+// Type aliases
+
+// Traits

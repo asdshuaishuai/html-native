@@ -1,0 +1,618 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/css"
+
+import {
+  "hn/engine/dom",
+}
+
+// Values
+pub fn declaration_value_string(Declaration) -> String
+
+pub fn display_from_str(String) -> Display?
+
+pub fn find_keyframes(Array[Stylesheet], String) -> Keyframes?
+
+pub fn fmt_num(Double) -> String
+
+pub fn list_style_from_str(String) -> ListStyle?
+
+pub fn matches_media(MediaCondition, Viewport) -> Bool
+
+pub fn matches_selector(@dom.Document, Int32, Selector, PseudoContext) -> Bool
+
+pub fn named_color(String) -> Color?
+
+pub fn object_fit_from_str(String) -> ObjectFit?
+
+pub fn overflow_from_str(String) -> Overflow?
+
+pub fn parse_animation(String) -> Array[AnimationSpec]
+
+pub fn parse_animation_tokens(Array[Token]) -> Array[AnimationSpec]
+
+pub fn parse_background_tokens(Array[Token], Color) -> (Color, BackgroundImage)
+
+pub fn parse_color_at(Array[Token], Int32, Color) -> (Color, Int32)?
+
+pub fn parse_color_from_string(String) -> Color?
+
+pub fn parse_color_tokens(Array[Token], Color) -> Color?
+
+pub fn parse_filter_tokens(Array[Token], Color) -> Array[FilterFunc]
+
+pub fn parse_inline_style(String) -> Array[Declaration]
+
+pub fn parse_inline_style_with_diagnostics(String) -> (Array[Declaration], Array[Diagnostic])
+
+pub fn parse_length(String) -> Length?
+
+pub fn parse_length_at(Array[Token], Int32) -> (Length, Int32)?
+
+pub fn parse_length_token(Token) -> Length?
+
+pub fn parse_media_condition(Array[Token]) -> MediaCondition
+
+pub fn parse_selector(String) -> Selector?
+
+pub fn parse_selector_list(String) -> Array[Selector]?
+
+pub fn parse_selector_tokens(Array[Token]) -> Array[Selector]?
+
+pub fn parse_shadow_list(Array[Token], Color, Bool) -> Array[Shadow]
+
+pub fn parse_stylesheet(String) -> Stylesheet
+
+pub fn parse_transform(String) -> Array[TransformFunc]
+
+pub fn parse_transform_tokens(Array[Token]) -> Array[TransformFunc]
+
+pub fn parse_transition(String) -> Array[TransitionSpec]
+
+pub fn parse_transition_tokens(Array[Token]) -> Array[TransitionSpec]
+
+pub fn position_from_str(String) -> Position?
+
+pub fn selector_specificity(Selector) -> Specificity
+
+pub fn selector_to_string(Selector) -> String
+
+pub fn split_top_commas(Array[Token]) -> Array[Array[Token]]
+
+pub fn strip_ws(Array[Token]) -> Array[Token]
+
+pub fn text_align_from_str(String) -> TextAlign?
+
+pub fn tokenize(String) -> Array[Token]
+
+pub fn tokens_to_string(Array[Token]) -> String
+
+pub fn trim_ws(Array[Token]) -> Array[Token]
+
+pub fn unit_from_str(String) -> LengthUnit
+
+pub fn white_space_from_str(String) -> WhiteSpace?
+
+// Errors
+
+// Types and methods
+pub(all) enum AlignItems {
+  Stretch
+  FlexStart
+  FlexEnd
+  Center
+  Baseline
+}
+pub fn AlignItems::to_string(Self) -> String
+
+pub struct AnimationSpec {
+  name : String
+  duration : Double
+  delay : Double
+  timing : String
+  iteration_count : Double
+  direction : String
+  fill_mode : String
+  play_state : String
+}
+pub fn AnimationSpec::default() -> Self
+pub fn AnimationSpec::to_string(Self) -> String
+pub fn AnimationSpec::with_delay(Self, Double) -> Self
+pub fn AnimationSpec::with_direction(Self, String) -> Self
+pub fn AnimationSpec::with_duration(Self, Double) -> Self
+pub fn AnimationSpec::with_fill_mode(Self, String) -> Self
+pub fn AnimationSpec::with_iteration_count(Self, Double) -> Self
+pub fn AnimationSpec::with_name(Self, String) -> Self
+pub fn AnimationSpec::with_play_state(Self, String) -> Self
+pub fn AnimationSpec::with_timing(Self, String) -> Self
+
+pub(all) enum AttrOp {
+  Exists
+  Equals
+  Includes
+  DashMatch
+  Prefix
+  Suffix
+  Substring
+}
+
+pub struct AttrSelector {
+  name : String
+  op : AttrOp
+  value : String
+  case_insensitive : Bool
+}
+
+pub(all) enum BackfaceVisibility {
+  Visible
+  Hidden
+}
+pub fn BackfaceVisibility::to_string(Self) -> String
+
+pub(all) enum BackgroundImage {
+  NoImage
+  LinearGradient(Double, Array[GradientStop])
+  RadialGradient(String, Array[GradientStop])
+  Url(String)
+}
+pub fn BackgroundImage::to_string(Self) -> String
+
+pub(all) enum BoxSizing {
+  ContentBox
+  BorderBox
+}
+pub fn BoxSizing::to_string(Self) -> String
+
+pub(all) struct Color {
+  r : Int32
+  g : Int32
+  b : Int32
+  alpha : Double
+}
+pub fn Color::black() -> Self
+pub fn Color::rgb(Int32, Int32, Int32) -> Self
+pub fn Color::rgba(Int32, Int32, Int32, Double) -> Self
+pub fn Color::to_string(Self) -> String
+pub fn Color::transparent() -> Self
+pub fn Color::white() -> Self
+
+pub(all) enum Combinator {
+  Descendant
+  Child
+  AdjacentSibling
+  GeneralSibling
+}
+
+pub struct CompoundSelector {
+  tag : String?
+  id : String?
+  classes : Array[String]
+  attrs : Array[AttrSelector]
+  pseudos : Array[PseudoClass]
+}
+
+pub struct Declaration {
+  name : String
+  value : Array[Token]
+  important : Bool
+}
+
+pub struct Diagnostic {
+  code : String
+  message : String
+  offset : Int32
+}
+pub fn Diagnostic::new(String, String, Int32) -> Self
+
+pub(all) enum Display {
+  Block
+  Inline
+  InlineBlock
+  Flex
+  InlineFlex
+  Grid
+  InlineGrid
+  None
+  Contents
+  Table
+  TableRow
+  TableCell
+  ListItem
+  Other(String)
+}
+pub fn Display::to_string(Self) -> String
+
+pub(all) enum FilterFunc {
+  Brightness(Double)
+  Contrast(Double)
+  Saturate(Double)
+  Grayscale(Double)
+  Invert(Double)
+  Sepia(Double)
+  Blur(Double)
+  HueRotate(Double)
+  DropShadow(Shadow)
+  Opacity(Double)
+  Unknown(String)
+}
+pub fn FilterFunc::to_string(Self) -> String
+
+pub(all) enum FlexDirection {
+  Row
+  RowReverse
+  Column
+  ColumnReverse
+}
+pub fn FlexDirection::to_string(Self) -> String
+
+pub(all) enum FlexWrap {
+  NoWrap
+  Wrap
+  WrapReverse
+}
+pub fn FlexWrap::to_string(Self) -> String
+
+pub(all) enum FontStyle {
+  Normal
+  Italic
+  Oblique
+}
+pub fn FontStyle::to_string(Self) -> String
+
+pub(all) struct GradientStop {
+  color : Color
+  position : Double?
+}
+
+pub(all) enum JustifyContent {
+  FlexStart
+  FlexEnd
+  Center
+  SpaceBetween
+  SpaceAround
+  SpaceEvenly
+}
+pub fn JustifyContent::to_string(Self) -> String
+
+pub struct KeyframeStop {
+  offset : Double
+  declarations : Array[Declaration]
+}
+
+pub struct Keyframes {
+  name : String
+  steps : Array[KeyframeStop]
+}
+
+pub(all) struct Length {
+  value : Double
+  unit : LengthUnit
+}
+pub fn Length::is_percent(Self) -> Bool
+pub fn Length::percent(Double) -> Self
+pub fn Length::px(Double) -> Self
+pub fn Length::to_px(Self, LengthContext) -> Double
+pub fn Length::to_string(Self) -> String
+pub fn Length::unit_str(Self) -> String
+
+pub struct LengthContext {
+  font_size : Double
+  root_font_size : Double
+  viewport_w : Double
+  viewport_h : Double
+}
+pub fn LengthContext::new(Double, Double, Double, Double) -> Self
+
+pub(all) enum LengthUnit {
+  Px
+  Em
+  Rem
+  Percent
+  Vw
+  Vh
+  Vmin
+  Vmax
+  Pt
+  Pc
+  In
+  Cm
+  Mm
+  Ch
+  Ex
+  Unitless
+  Other(String)
+}
+
+pub(all) enum ListStyle {
+  Auto
+  None
+  Disc
+  Circle
+  Square
+  Decimal
+}
+pub fn ListStyle::to_string(Self) -> String
+
+pub(all) enum MediaCondition {
+  Always
+  Never
+  Feature(String, MediaValue)
+  Not(MediaCondition)
+  And(MediaCondition, MediaCondition)
+  Or(MediaCondition, MediaCondition)
+}
+
+pub(all) enum MediaValue {
+  Len(Double, String)
+  Num(Double)
+  Ratio(Double)
+  Ident(String)
+}
+
+pub(all) enum ObjectFit {
+  Fill
+  Contain
+  Cover
+  None
+  ScaleDown
+}
+pub fn ObjectFit::to_string(Self) -> String
+
+pub(all) enum Overflow {
+  Visible
+  Hidden
+  Scroll
+  Auto
+  Clip
+}
+pub fn Overflow::to_string(Self) -> String
+
+pub(all) enum Position {
+  Static
+  Relative
+  Absolute
+  Fixed
+  Sticky
+}
+pub fn Position::to_string(Self) -> String
+
+pub(all) enum PseudoClass {
+  Hover
+  Active
+  Focus
+  FocusVisible
+  FocusWithin
+  Checked
+  Disabled
+  Enabled
+  Root
+  Empty
+  FirstChild
+  LastChild
+  OnlyChild
+  FirstOfType
+  LastOfType
+  NthChild(Int32, Int32)
+  NthLastChild(Int32, Int32)
+  Not(Array[Selector])
+  Is(Array[Selector])
+  Where(Array[Selector])
+  Link
+  Visited
+}
+
+pub struct PseudoContext {
+  hovered : Int32
+  active : Int32
+  focused : Int32
+  states : Map[Int32, PseudoState]
+}
+pub fn PseudoContext::new() -> Self
+pub fn PseudoContext::with_active(Self, Int32) -> Self
+pub fn PseudoContext::with_focus(Self, Int32) -> Self
+pub fn PseudoContext::with_hover(Self, Int32) -> Self
+pub fn PseudoContext::with_state(Self, Int32, PseudoState) -> Self
+pub fn PseudoContext::with_states(Self, Map[Int32, PseudoState]) -> Self
+
+pub struct PseudoState {
+  hover : Bool
+  active : Bool
+  focus : Bool
+  focus_visible : Bool
+  focus_within : Bool
+  checked : Bool
+  disabled : Bool
+  enabled : Bool
+  link : Bool
+  visited : Bool
+}
+pub fn PseudoState::none() -> Self
+pub fn PseudoState::with_checked(Self) -> Self
+pub fn PseudoState::with_disabled(Self) -> Self
+pub fn PseudoState::with_enabled(Self) -> Self
+pub fn PseudoState::with_focus(Self) -> Self
+pub fn PseudoState::with_hover(Self) -> Self
+pub fn PseudoState::with_visited(Self) -> Self
+
+pub struct Rule {
+  selectors : Array[Selector]
+  declarations : Array[Declaration]
+  media : MediaCondition
+  order : Int32
+}
+
+pub struct Selector {
+  parts : Array[SelectorPart]
+}
+pub fn Selector::specificity(Self) -> Specificity
+
+pub struct SelectorPart {
+  combinator : Combinator
+  compound : CompoundSelector
+}
+
+pub struct Shadow {
+  offset_x : Double
+  offset_y : Double
+  blur : Double
+  spread : Double
+  color : Color
+  inset : Bool
+}
+pub fn Shadow::to_string(Self) -> String
+
+pub(all) enum Size {
+  Auto
+  Length(Length)
+}
+pub fn Size::to_string(Self) -> String
+
+pub struct Specificity {
+  inline : Int32
+  ids : Int32
+  classes : Int32
+  types : Int32
+}
+pub fn Specificity::add(Self, Self) -> Self
+pub fn Specificity::compare(Self, Self) -> Int32
+pub fn Specificity::new() -> Self
+pub fn Specificity::to_string(Self) -> String
+
+pub struct Stylesheet {
+  rules : Array[Rule]
+  keyframes : Map[String, Keyframes]
+  diagnostics : Array[Diagnostic]
+}
+pub fn Stylesheet::keyframes_get(Self, String) -> Keyframes?
+
+pub(all) enum TextAlign {
+  Left
+  Center
+  Right
+  Justify
+  Start
+  End
+}
+pub fn TextAlign::to_string(Self) -> String
+
+pub(all) enum TextDecoration {
+  Underline
+  LineThrough
+  Overline
+}
+pub fn TextDecoration::to_string(Self) -> String
+
+pub(all) enum TextOverflow {
+  Clip
+  Ellipsis
+}
+pub fn TextOverflow::to_string(Self) -> String
+
+pub(all) enum TextTransform {
+  None
+  Uppercase
+  Lowercase
+  Capitalize
+}
+pub fn TextTransform::to_string(Self) -> String
+
+pub(all) enum Token {
+  Ident(String)
+  Function(String)
+  AtKeyword(String)
+  Hash(String)
+  Str(String)
+  BadString
+  Url(String)
+  Number(Double)
+  Percentage(Double)
+  Dimension(Double, String)
+  Whitespace
+  Colon
+  Semicolon
+  Comma
+  LBracket
+  RBracket
+  LParen
+  RParen
+  LBrace
+  RBrace
+  Delim(Char)
+  CDO
+  CDC
+  Eof
+}
+pub fn Token::to_string(Self) -> String
+
+pub(all) enum TransformFunc {
+  Translate(Length, Length)
+  TranslateX(Length)
+  TranslateY(Length)
+  TranslateZ(Length)
+  Translate3d(Length, Length, Length)
+  Scale(Double, Double)
+  ScaleX(Double)
+  ScaleY(Double)
+  ScaleZ(Double)
+  Scale3d(Double, Double, Double)
+  Rotate(Double)
+  RotateX(Double)
+  RotateY(Double)
+  RotateZ(Double)
+  Rotate3d(Double, Double, Double, Double)
+  Skew(Double, Double)
+  SkewX(Double)
+  SkewY(Double)
+  Perspective(Length)
+  Matrix(Array[Double])
+  Matrix3d(Array[Double])
+  Unknown(String)
+}
+pub fn TransformFunc::to_string(Self) -> String
+
+pub(all) enum TransformStyle {
+  Flat
+  Preserve3d
+}
+pub fn TransformStyle::to_string(Self) -> String
+
+pub struct TransitionSpec {
+  property : String
+  duration : Double
+  delay : Double
+  timing : String
+}
+pub fn TransitionSpec::default() -> Self
+pub fn TransitionSpec::to_string(Self) -> String
+pub fn TransitionSpec::with_delay(Self, Double) -> Self
+pub fn TransitionSpec::with_duration(Self, Double) -> Self
+pub fn TransitionSpec::with_property(Self, String) -> Self
+pub fn TransitionSpec::with_timing(Self, String) -> Self
+
+pub struct Viewport {
+  width : Double
+  height : Double
+  prefers_dark : Bool
+}
+pub fn Viewport::new(Int32, Int32) -> Self
+pub fn Viewport::with_dark(Self, Bool) -> Self
+pub fn Viewport::with_size(Self, Int32, Int32) -> Self
+
+pub(all) enum Visibility {
+  Visible
+  Hidden
+  Collapse
+}
+pub fn Visibility::to_string(Self) -> String
+
+pub(all) enum WhiteSpace {
+  Normal
+  NoWrap
+  Pre
+  PreWrap
+  PreLine
+}
+pub fn WhiteSpace::to_string(Self) -> String
+
+// Type aliases
+
+// Traits

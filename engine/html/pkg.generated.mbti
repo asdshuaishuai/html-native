@@ -1,0 +1,125 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/html"
+
+import {
+  "hn/engine/dom",
+}
+
+// Values
+pub fn ascii_lower(String) -> String
+
+pub fn decode_entities_range(String, Int32, Int32) -> String
+
+pub fn expand_includes(String, (String) -> String?, base_dir? : String, max_depth? : Int32, max_files? : Int32) -> IncludeResult
+
+pub fn inline_styles(@dom.Document) -> Array[InlineStyle]
+
+pub fn manifest(@dom.Document) -> Manifest
+
+pub fn named_entity(String) -> String?
+
+pub fn named_entity_legacy(String) -> String?
+
+pub fn normalize_path(String, String) -> String
+
+pub fn parse(String) -> @dom.Document
+
+pub fn parse_with_diagnostics(String) -> (@dom.Document, Array[Diagnostic])
+
+pub fn parse_with_loader(String, (String) -> String?, base_dir? : String, max_depth? : Int32, max_files? : Int32) -> ParseResult
+
+pub fn parse_with_options(String, ParseOptions) -> ParseResult
+
+pub fn style_blocks(@dom.Document) -> Array[StyleBlock]
+
+pub fn stylesheet_links(@dom.Document) -> Array[StyleLink]
+
+pub fn tokenize(String) -> Array[Token]
+
+pub fn tokenize_with_diagnostics(String) -> (Array[Token], Array[Diagnostic])
+
+// Errors
+
+// Types and methods
+pub struct Diagnostic {
+  code : String
+  message : String
+  offset : Int32
+}
+pub fn Diagnostic::new(String, String, Int32) -> Self
+
+pub struct IncludeResult {
+  text : String
+  files : Array[String]
+  errors : Array[Diagnostic]
+}
+
+pub struct InlineStyle {
+  node_id : Int32
+  style : String
+}
+
+pub struct Manifest {
+  entries : Array[(String, String)]
+  window_width : Int32
+  window_height : Int32
+  window_x : Int32
+  window_y : Int32
+  has_window : Bool
+  title : String?
+  theme : String?
+  transparent : Bool
+  frameless : Bool
+  draggable : Bool
+  shadow : Bool
+  click_through : Bool
+  surface : String
+  level : String
+  spaces : String
+  presence : String
+  reveal : String
+  applet : String?
+  lifecycle : String?
+}
+pub fn Manifest::get(Self, String) -> String?
+
+pub struct ParseOptions {
+  loader : ((String) -> String?)?
+  base_dir : String
+  max_include_depth : Int32
+  max_include_files : Int32
+}
+pub fn ParseOptions::default() -> Self
+
+pub struct ParseResult {
+  doc : @dom.Document
+  diagnostics : Array[Diagnostic]
+  included : Array[String]
+}
+
+pub struct StyleBlock {
+  node_id : Int32
+  text : String
+  media : String?
+}
+
+pub struct StyleLink {
+  node_id : Int32
+  href : String
+  media : String?
+  rel : String
+}
+
+pub enum Token {
+  StartTag(name~ : String, attrs~ : Array[@dom.Attr], self_closing~ : Bool)
+  EndTag(name~ : String)
+  Text(text~ : String)
+  Comment(data~ : String)
+  Doctype(name~ : String, public_id~ : String?, system_id~ : String?)
+  Eof
+}
+pub fn Token::to_string(Self) -> String
+
+// Type aliases
+
+// Traits

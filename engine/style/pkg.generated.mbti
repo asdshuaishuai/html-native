@@ -1,0 +1,140 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/style"
+
+import {
+  "hn/engine/css",
+  "hn/engine/dom",
+}
+
+// Values
+pub fn compute_document_styles(@dom.Document, StyleEnv) -> ComputedStyles
+
+pub fn compute_document_styles_default(@dom.Document) -> ComputedStyles
+
+pub fn compute_page_styles(@dom.Document, Array[String], StyleEnv) -> ComputedStyles
+
+pub fn compute_styles(@dom.Document, Array[@css.Stylesheet], StyleEnv) -> ComputedStyles
+
+pub fn ua_css() -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct ComputedStyle {
+  mut display : @css.Display
+  mut position : @css.Position
+  mut box_sizing : @css.BoxSizing
+  mut overflow : @css.Overflow
+  mut visibility : @css.Visibility
+  mut z_index : Int32
+  mut opacity : Double
+  mut width : @css.Size
+  mut height : @css.Size
+  mut min_width : @css.Size
+  mut max_width : @css.Size
+  mut min_height : @css.Size
+  mut max_height : @css.Size
+  margin : Array[@css.Size]
+  padding : Array[@css.Length]
+  border_width : Array[@css.Length]
+  border_color : Array[@css.Color]
+  mut border_radius : @css.Length
+  mut top : @css.Size
+  mut right : @css.Size
+  mut bottom : @css.Size
+  mut left : @css.Size
+  mut flex_direction : @css.FlexDirection
+  mut flex_wrap : @css.FlexWrap
+  mut justify_content : @css.JustifyContent
+  mut align_items : @css.AlignItems
+  mut align_self : @css.AlignItems?
+  mut flex_grow : Double
+  mut flex_shrink : Double
+  mut flex_basis : @css.Size
+  mut order : Int32
+  mut gap : @css.Length
+  mut row_gap : @css.Length
+  mut column_gap : @css.Length
+  mut color : @css.Color
+  mut font_size : Double
+  mut font_weight : Int32
+  mut font_style : @css.FontStyle
+  mut font_family : String
+  mut line_height : Double
+  mut letter_spacing : Double
+  mut word_spacing : Double
+  mut text_align : @css.TextAlign
+  mut text_transform : @css.TextTransform
+  mut white_space : @css.WhiteSpace
+  mut text_decoration : Array[@css.TextDecoration]
+  mut text_overflow : @css.TextOverflow
+  mut line_clamp : Int32
+  mut text_shadow : Array[@css.Shadow]
+  mut background_color : @css.Color
+  mut background_image : @css.BackgroundImage
+  mut box_shadow : Array[@css.Shadow]
+  mut filter : Array[@css.FilterFunc]
+  mut transform : Array[@css.TransformFunc]
+  transform_origin : TransformOrigin
+  mut perspective : Double
+  mut transform_style : @css.TransformStyle
+  mut backface_visibility : @css.BackfaceVisibility
+  mut translate_x : Double
+  mut translate_y : Double
+  mut translate_z : Double
+  mut scale : Double
+  mut scale_x : Double
+  mut scale_y : Double
+  mut rotate : Double
+  mut rotate_x : Double
+  mut rotate_y : Double
+  mut skew_x : Double
+  mut skew_y : Double
+  mut cursor : String
+  mut pointer_events : String
+  mut object_fit : @css.ObjectFit
+  mut list_style : @css.ListStyle
+  mut aspect_ratio : Double
+  mut animations : Array[@css.AnimationSpec]
+  mut transitions : Array[@css.TransitionSpec]
+  mut custom : Array[(String, String)]
+  mut extra : Array[(String, String)]
+}
+pub fn ComputedStyle::get_custom(Self, String) -> String?
+pub fn ComputedStyle::get_extra(Self, String) -> String?
+
+pub struct ComputedStyles {
+  styles : Array[ComputedStyle?]
+  node_count : Int32
+  diagnostics : Array[@css.Diagnostic]
+  keyframes : Map[String, @css.Keyframes]
+}
+pub fn ComputedStyles::get(Self, Int32) -> ComputedStyle?
+pub fn ComputedStyles::get_keyframes(Self, String) -> @css.Keyframes?
+pub fn ComputedStyles::has(Self, Int32) -> Bool
+
+pub struct StyleEnv {
+  viewport : @css.Viewport
+  root_font_size : Double
+  hovered : Int32
+  active : Int32
+  focused : Int32
+  states : Map[Int32, @css.PseudoState]
+}
+pub fn StyleEnv::new() -> Self
+pub fn StyleEnv::with_active(Self, Int32) -> Self
+pub fn StyleEnv::with_dark(Self, Bool) -> Self
+pub fn StyleEnv::with_focus(Self, Int32) -> Self
+pub fn StyleEnv::with_hover(Self, Int32) -> Self
+pub fn StyleEnv::with_state(Self, Int32, @css.PseudoState) -> Self
+pub fn StyleEnv::with_viewport(Self, Int32, Int32) -> Self
+
+pub(all) struct TransformOrigin {
+  mut x : @css.Length
+  mut y : @css.Length
+}
+pub fn TransformOrigin::center() -> Self
+
+// Type aliases
+
+// Traits

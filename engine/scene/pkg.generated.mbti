@@ -1,0 +1,289 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/scene"
+
+import {
+  "hn/engine/render",
+}
+
+// Values
+pub fn anim_spin(Float, Float) -> Float
+
+pub fn anim_sway(Float, Float, Float, Float) -> Float
+
+pub fn bench_case_count() -> Int32
+
+pub fn bench_case_name(Int32) -> String
+
+pub fn bench_frame(BenchRunner, Int32) -> RenderStats
+
+pub fn bench_prepare(Int32) -> BenchRunner
+
+pub fn css_depth(Mat4, Float, Float) -> Float
+
+pub fn css_hit_test(Mat4, Float, Float, Float, Float) -> Bool
+
+pub fn css_layer_matrix(Float, Float, Float, Float, Mat4, Float, Float, Float, Float, Float) -> Mat4
+
+pub fn css_perspective(Float) -> Mat4
+
+pub fn css_perspective_about(Float, Float, Float) -> Mat4
+
+pub fn css_project_point(Mat4, Float, Float, Float) -> Vec4
+
+pub fn css_project_quad(Mat4, Float, Float) -> FixedArray[Vec3]
+
+pub fn css_rotate_x(Float) -> Mat4
+
+pub fn css_rotate_y(Float) -> Mat4
+
+pub fn css_rotate_z(Float) -> Mat4
+
+pub fn css_scale3d(Float, Float, Float) -> Mat4
+
+pub fn css_screen_point(Mat4, Float, Float, Float) -> Vec3
+
+pub fn css_transform_origin(Mat4, Float, Float, Float) -> Mat4
+
+pub fn css_translate3d(Float, Float, Float) -> Mat4
+
+pub fn hsl_color(Float, Float, Float) -> @render.Color
+
+pub fn lerp_f(Float, Float, Float) -> Float
+
+pub fn make_card_surface(TiltCardOpts) -> @render.Image
+
+pub fn make_checker_image(Int32, Int32, Int32, @render.Color, @render.Color) -> @render.Image
+
+pub fn make_demo_art(Int32, Int32, Int32) -> @render.Image
+
+pub fn make_gradient_image(Int32, Int32, @render.Color, @render.Color, Float) -> @render.Image
+
+pub fn mat4_euler(Float, Float, Float) -> Mat4
+
+pub fn mat4_identity() -> Mat4
+
+pub fn mat4_look_at(Vec3, Vec3, Vec3) -> Mat4
+
+pub fn mat4_mul(Mat4, Mat4) -> Mat4
+
+pub fn mat4_ortho(Float, Float, Float, Float, Float, Float) -> Mat4
+
+pub fn mat4_perspective(Float, Float, Float, Float) -> Mat4
+
+pub fn mat4_rotate_axis(Vec3, Float) -> Mat4
+
+pub fn mat4_rotate_x(Float) -> Mat4
+
+pub fn mat4_rotate_y(Float) -> Mat4
+
+pub fn mat4_rotate_z(Float) -> Mat4
+
+pub fn mat4_scale(Float, Float, Float) -> Mat4
+
+pub fn mat4_translate(Float, Float, Float) -> Mat4
+
+pub fn mat4_trs(Vec3, Vec3, Vec3) -> Mat4
+
+pub fn orbit_camera_animated(Vec3, Float, Float, Float, Float, Float, Float) -> Camera
+
+pub fn parse_obj(String) -> Mesh
+
+pub fn render_css_image_layer(@render.Canvas, @render.Image, @render.Viewport, Float, Float, Float, Float, Mat4, Float, Float, Float, Float, Float) -> RenderStats
+
+pub fn render_cube(@render.Canvas, CubeOpts) -> RenderStats
+
+pub fn render_image_mesh(@render.Canvas, ImageMeshOpts) -> RenderStats
+
+pub fn render_scene(@render.Canvas, Scene, @render.Viewport) -> RenderStats
+
+pub fn render_tilt_card(@render.Canvas, TiltCardOpts) -> RenderStats
+
+pub fn smoothstep(Float, Float, Float) -> Float
+
+pub fn vec2(Float, Float) -> Vec2
+
+pub fn vec3(Float, Float, Float) -> Vec3
+
+pub fn vec4(Float, Float, Float, Float) -> Vec4
+
+pub fn wrap_deg(Float) -> Float
+
+// Errors
+
+// Types and methods
+pub struct BenchRunner {
+  name : String
+  width : Int32
+  height : Int32
+  tris : Int32
+  // private fields
+}
+
+pub(all) struct Camera {
+  mut eye : Vec3
+  mut target : Vec3
+  mut up : Vec3
+  mut fov_y : Float
+  mut near : Float
+  mut far : Float
+  mut ortho : Bool
+  mut ortho_height : Float
+  mut aspect : Float
+}
+pub fn Camera::orbit(Vec3, Float, Float, Float, Float) -> Self
+pub fn Camera::ortho(Vec3, Vec3, Vec3, Float, Float, Float) -> Self
+pub fn Camera::perspective(Vec3, Vec3, Vec3, Float, Float, Float) -> Self
+pub fn Camera::projection(Self, Float) -> Mat4
+pub fn Camera::projection_for(Self, @render.Viewport) -> Mat4
+pub fn Camera::view(Self) -> Mat4
+pub fn Camera::view_proj(Self, Float) -> Mat4
+
+pub(all) struct CubeOpts {
+  mut vp : @render.Viewport
+  mut faces : Array[@render.Image]
+  mut rotate_x : Float
+  mut rotate_y : Float
+  mut rotate_z : Float
+  mut perspective : Float
+  mut background : @render.Color
+  mut lit : Bool
+  mut lighting : @render.Lighting
+  mut cull : Bool
+  mut wireframe : Bool
+  mut wire_color : @render.Color
+}
+pub fn CubeOpts::new(@render.Viewport) -> Self
+
+pub(all) struct ImageMeshOpts {
+  mut vp : @render.Viewport
+  mut image : @render.Image?
+  mut background : @render.Color
+  mut grid_x : Int32
+  mut grid_y : Int32
+  mut rotate_x : Float
+  mut rotate_y : Float
+  mut rotate_z : Float
+  mut perspective : Float
+  mut wave_amp : Float
+  mut wave_freq : Float
+  mut wave_phase : Float
+  mut twist : Float
+  mut filter : @render.Filter
+  mut lit : Bool
+  mut lighting : @render.Lighting
+  mut wireframe : Bool
+  mut wire_color : @render.Color
+}
+pub fn ImageMeshOpts::new(@render.Viewport) -> Self
+
+pub(all) struct Mat4 {
+  m : FixedArray[Float]
+}
+pub fn Mat4::normal_matrix(Self) -> Self
+pub fn Mat4::transform_dir(Self, Vec3) -> Vec3
+pub fn Mat4::transform_point(Self, Vec3) -> Vec3
+pub fn Mat4::transform_vec4(Self, Vec4) -> Vec4
+
+pub(all) struct Mesh {
+  positions : FixedArray[Float]
+  normals : FixedArray[Float]
+  uvs : FixedArray[Float]
+  indices : FixedArray[Int32]
+}
+pub fn Mesh::box(Float, Float, Float) -> Self
+pub fn Mesh::cylinder(Float, Float, Int32) -> Self
+pub fn Mesh::from_arrays(Array[Float], Array[Float], Array[Float], Array[Int32]) -> Self
+pub fn Mesh::from_obj(String) -> Self
+pub fn Mesh::grid(Float, Int32) -> Self
+pub fn Mesh::plane(Float, Float, Int32, Int32) -> Self
+pub fn Mesh::recompute_normals(Self) -> Unit
+pub fn Mesh::sphere(Float, Int32, Int32) -> Self
+pub fn Mesh::transform(Self, Mat4) -> Self
+pub fn Mesh::triangle_count(Self) -> Int32
+pub fn Mesh::vertex_count(Self) -> Int32
+
+pub(all) struct RenderStats {
+  tris_submitted : Int32
+  tris_culled : Int32
+  tris_rasterized : Int32
+  pixels_shaded : Int32
+  pixels_covered : Int32
+  pixels_blended : Int32
+}
+
+pub(all) struct Scene {
+  nodes : Array[SceneNode]
+  mut camera : Camera
+  mut lighting : @render.Lighting
+  mut background : @render.Color
+  mut cull : Bool
+  mut wireframe : Bool
+  mut wire_color : @render.Color
+}
+pub fn Scene::add_child_node(Self, Int32, Mesh, @render.Material, Mat4) -> Int32
+pub fn Scene::add_dir_light(Self, Float, Float, Float, Float, Float, Float) -> Unit
+pub fn Scene::add_node(Self, Mesh, @render.Material, Mat4) -> Int32
+pub fn Scene::clear_lights(Self) -> Unit
+pub fn Scene::new(Camera) -> Self
+pub fn Scene::set_ambient(Self, Float, Float, Float) -> Unit
+pub fn Scene::set_node_transform(Self, Int32, Mat4) -> Unit
+pub fn Scene::use_studio_light(Self) -> Unit
+
+pub(all) struct SceneNode {
+  mesh : Mesh
+  material : @render.Material
+  mut transform : Mat4
+  mut parent : Int32
+  mut visible : Bool
+}
+
+pub(all) struct TiltCardOpts {
+  mut vp : @render.Viewport
+  mut image : @render.Image?
+  mut surface : @render.Image?
+  mut rotate_x : Float
+  mut rotate_y : Float
+  mut rotate_z : Float
+  mut perspective : Float
+  mut corner_radius : Float
+  mut border_width : Float
+  mut border_color : @render.Color
+  mut shine : Float
+  mut shadow_alpha : Float
+  mut shadow_blur : Float
+  mut shadow_dx : Float
+  mut shadow_dy : Float
+  mut layers : Int32
+  mut background : @render.Color
+}
+pub fn TiltCardOpts::new(@render.Viewport) -> Self
+
+pub(all) struct Vec2 {
+  x : Float
+  y : Float
+}
+
+pub(all) struct Vec3 {
+  x : Float
+  y : Float
+  z : Float
+}
+pub fn Vec3::add(Self, Self) -> Self
+pub fn Vec3::cross(Self, Self) -> Self
+pub fn Vec3::dot(Self, Self) -> Float
+pub fn Vec3::length(Self) -> Float
+pub fn Vec3::neg(Self) -> Self
+pub fn Vec3::normalize(Self) -> Self
+pub fn Vec3::scale(Self, Float) -> Self
+pub fn Vec3::sub(Self, Self) -> Self
+
+pub(all) struct Vec4 {
+  x : Float
+  y : Float
+  z : Float
+  w : Float
+}
+
+// Type aliases
+
+// Traits

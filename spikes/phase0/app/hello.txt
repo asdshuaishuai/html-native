@@ -1,0 +1,1 @@
+hello from hn:os/app.asset

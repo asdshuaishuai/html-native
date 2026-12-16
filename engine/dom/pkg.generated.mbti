@@ -1,0 +1,99 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/dom"
+
+// Values
+pub const NO_NODE : Int32 = -1
+
+pub fn attr(String, String) -> Attr
+
+pub fn escape_attr(String) -> String
+
+pub fn escape_text(String) -> String
+
+pub fn has_class_token(String, String) -> Bool
+
+pub fn is_ascii_ws(Int32) -> Bool
+
+// Errors
+
+// Types and methods
+pub struct Attr {
+  name : String
+  mut value : String
+}
+
+pub struct Document {
+  nodes : Array[Node]
+  root : Int32
+  mut html : Int32
+  mut head : Int32
+  mut body : Int32
+  mut doctype : Int32
+}
+pub fn Document::append_child(Self, Int32, Int32) -> Unit
+pub fn Document::append_text(Self, Int32, String) -> Unit
+pub fn Document::attr(Self, Int32, String) -> String
+pub fn Document::by_id(Self, String) -> Int32?
+pub fn Document::child_count(Self, Int32) -> Int32
+pub fn Document::children(Self, Int32) -> Array[Int32]
+pub fn Document::create_comment(Self, String) -> Int32
+pub fn Document::create_doctype(Self, String, String?, String?) -> Int32
+pub fn Document::create_element(Self, String, Array[Attr]) -> Int32
+pub fn Document::create_text(Self, String) -> Int32
+pub fn Document::detach(Self, Int32) -> Unit
+pub fn Document::dump(Self) -> String
+pub fn Document::element_children(Self, Int32) -> Array[Int32]
+pub fn Document::elements(Self) -> Array[Int32]
+pub fn Document::elements_by_attr(Self, String) -> Array[Int32]
+pub fn Document::elements_by_class(Self, String) -> Array[Int32]
+pub fn Document::elements_by_tag(Self, String) -> Array[Int32]
+pub fn Document::first_child(Self, Int32) -> Int32
+pub fn Document::get_attr(Self, Int32, String) -> String?
+pub fn Document::has_attr(Self, Int32, String) -> Bool
+pub fn Document::inner_html(Self, Int32) -> String
+pub fn Document::is_comment(Self, Int32) -> Bool
+pub fn Document::is_element(Self, Int32) -> Bool
+pub fn Document::is_text(Self, Int32) -> Bool
+pub fn Document::last_child(Self, Int32) -> Int32
+pub fn Document::new() -> Self
+pub fn Document::next_sibling(Self, Int32) -> Int32
+pub fn Document::node_kind(Self, Int32) -> NodeKind
+pub fn Document::outer_html(Self, Int32) -> String
+pub fn Document::parent(Self, Int32) -> Int32
+pub fn Document::prev_sibling(Self, Int32) -> Int32
+pub fn Document::remove_attr(Self, Int32, String) -> Unit
+pub fn Document::set_attr(Self, Int32, String, String) -> Unit
+pub fn Document::set_body(Self, Int32) -> Unit
+pub fn Document::set_doctype(Self, Int32) -> Unit
+pub fn Document::set_head(Self, Int32) -> Unit
+pub fn Document::set_html(Self, Int32) -> Unit
+pub fn Document::tag(Self, Int32) -> String
+pub fn Document::text_content(Self, Int32) -> String
+pub fn Document::to_html(Self) -> String
+
+pub struct Node {
+  kind : NodeKind
+  tag : String
+  mut attrs : Array[Attr]
+  mut text : String
+  mut parent : Int32
+  mut first_child : Int32
+  mut last_child : Int32
+  mut prev_sibling : Int32
+  mut next_sibling : Int32
+  mut child_count : Int32
+  mut elem_index : Int32
+  mut elem_count : Int32
+}
+
+pub enum NodeKind {
+  DocumentRoot
+  Doctype
+  Element
+  Text
+  Comment
+}
+
+// Type aliases
+
+// Traits

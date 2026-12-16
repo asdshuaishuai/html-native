@@ -1,0 +1,10 @@
+pkgtype(kind: "executable")
+import {
+  "hn/engine/scene" @scene,
+}
+options(
+  targets: {
+    "clock_native.mbt": [ "native" ],
+    "clock_wasm.mbt": [ "wasm" ],
+  },
+)

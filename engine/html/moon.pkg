@@ -1,0 +1,3 @@
+import {
+  "hn/engine/dom" @dom,
+}

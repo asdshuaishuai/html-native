@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="hn-window" content="1280x880">
+  <meta name="hn-title" content="Neb / Pseudo 3D Bench">
+  <meta name="hn-bench" content="120">
+  <style>
+    html, body { margin: 0; padding: 0; background: #070a18; color: #eef2ff; font-family: monospace; font-size: 14px; }
+    .page { width: 1280px; height: 880px; padding: 34px 40px; background: linear-gradient(160deg, #080b1c, #11102a 55%, #180d2b); }
+    .title { font-size: 38px; color: #f4f7ff; letter-spacing: 2px; }
+    .subtitle { font-size: 14px; color: #8fa0d8; margin-top: 8px; }
+    .row { display: flex; gap: 24px; justify-content: center; align-items: center; width: 1200px; height: 320px; margin-top: 24px; }
+    .panel { background: #0d1228; border-radius: 24px; padding: 12px; width: 376px; height: 296px; }
+    .label { color: #8fa0d8; font-size: 12px; padding: 4px 8px; height: 20px; }
+    .tilt-stage { position: relative; width: 352px; height: 248px; perspective: 900px; display: flex; justify-content: center; align-items: center; }
+    .tilt-card { position: relative; width: 320px; height: 196px; transform-style: preserve-3d; transform: rotateY(-22deg) rotateX(8deg) translateZ(20px); }
+    .card-image { position: absolute; left: 0; top: 0; width: 320px; height: 196px; }
+    .card-gloss { position: absolute; left: 0; top: 0; width: 320px; height: 196px; border-radius: 16px; background: linear-gradient(118deg, rgba(255,255,255,0.30), rgba(255,255,255,0) 50%); transform: translateZ(30px); }
+    .card-badge { position: absolute; right: 12px; bottom: 10px; padding: 5px 10px; border-radius: 10px; background: #0a0f22; color: #a9e6ff; font-size: 11px; transform: translateZ(54px); }
+    .mesh-box { width: 352px; height: 248px; overflow: hidden; border-radius: 16px; }
+    .scene-box { width: 352px; height: 248px; overflow: hidden; border-radius: 16px; }
+    .footer { color: #6b7aad; font-size: 12px; margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="title">PSEUDO 3D / BENCH 120</div>
+    <div class="subtitle">wasm soft raster / 1280x880 / CSS 3D cards + image mesh + cube scene</div>
+    <div class="row">
+      <div class="panel">
+        <div class="label">CSS 3D / 2 layered cards</div>
+        <div class="tilt-stage">
+          <div class="tilt-card">
+            <img class="card-image" src="assets/card.ppm">
+            <div class="card-gloss"></div>
+            <div class="card-badge">Z 54</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="label">hn-mesh / 40x26 wave</div>
+        <div class="mesh-box">
+          <hn-mesh src="assets/mesh.ppm" cols="40" rows="26" effect="wave" amplitude="20" phase="0.8" width="352" height="248"></hn-mesh>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="label">hn-scene / cube + lights</div>
+        <div class="scene-box">
+          <hn-scene width="352" height="248" background="#0b1024" camera="perspective 42deg">
+            <hn-mesh geo="box" src="assets/cube.ppm" scale="0.92" rotate="0 28 0" />
+            <hn-light type="directional" dir="-1 -2 -1" intensity="1.15" />
+            <hn-light type="ambient" intensity="0.38" />
+          </hn-scene>
+        </div>
+      </div>
+    </div>
+    <div class="footer">benchmark page / engine renders 120 frames after parse; see docs/pseudo3d-baseline.md</div>
+  </div>
+</body>
+</html>

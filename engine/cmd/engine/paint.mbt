@@ -1,0 +1,590 @@
+// engine/cmd/engine/paint.mbt — DOM + computed style + layout → Canvas 绘制
+//
+// Phase 0 垂直切片：
+//   2D：背景色/线性渐变/圆角、图片（PPM）、位图文本、裁剪；
+//   伪 3D：CSS 3D 卡片（perspective 容器 + 子元素 transform → render_tilt_card）、
+//          <hn-mesh>（图像网格波浪/光照 → render_image_mesh）、
+//          <hn-scene>（<hn-mesh geo="box"> + <hn-light> → render_cube）。
+// 未做：通用 3D CSS 逐元素合成（保留到 Phase 3）、box-shadow/filter、文本 shaping/CJK（图片承担）。
+
+fn attr_str(doc : @dom.Document, node : Int, name : String) -> String {
+  match doc.get_attr(node, name) {
+    Some(v) => v
+    None => ""
+  }
+}
+
+fn attr_int(doc : @dom.Document, node : Int, name : String, fallback : Int) -> Int {
+  match doc.get_attr(node, name) {
+    Some(v) => {
+      let mut i = 0
+      while i < v.length() && (v[i].to_int() == 32 || v[i].to_int() == 9) {
+        i += 1
+      }
+      let mut neg = false
+      if i < v.length() && v[i].to_int() == 45 {
+        neg = true
+        i += 1
+      }
+      let mut n = 0
+      let mut any = false
+      while i < v.length() {
+        let c = v[i].to_int()
+        if c >= 48 && c <= 57 {
+          n = n * 10 + (c - 48)
+          any = true
+          i += 1
+        } else {
+          break
+        }
+      }
+      if !any { fallback } else if neg { -n } else { n }
+    }
+    None => fallback
+  }
+}
+
+fn attr_float(doc : @dom.Document, node : Int, name : String, fallback : Double) -> Double {
+  match doc.get_attr(node, name) {
+    Some(v) => {
+      // 取前缀数字
+      let n = v.length()
+      let mut i = 0
+      while i < n && (v[i].to_int() == 32 || v[i].to_int() == 9) {
+        i += 1
+      }
+      let mut neg = false
+      if i < n && (v[i].to_int() == 45 || v[i].to_int() == 43) {
+        neg = v[i].to_int() == 45
+        i += 1
+      }
+      let mut val = 0.0
+      let mut any = false
+      while i < n {
+        let c = v[i].to_int()
+        if c >= 48 && c <= 57 {
+          val = val * 10.0 + Double::from_int(c - 48)
+          any = true
+          i += 1
+        } else {
+          break
+        }
+      }
+      if i < n && v[i].to_int() == 46 {
+        i += 1
+        let mut frac = 0.1
+        while i < n {
+          let c = v[i].to_int()
+          if c >= 48 && c <= 57 {
+            val += Double::from_int(c - 48) * frac
+            frac *= 0.1
+            any = true
+            i += 1
+          } else {
+            break
+          }
+        }
+      }
+      if !any { fallback } else if neg { -val } else { val }
+    }
+    None => fallback
+  }
+}
+
+fn split_float_ws(v : String) -> Array[Double] {
+  let out : Array[Double] = []
+  let n = v.length()
+  let mut i = 0
+  while i < n {
+    while i < n && (v[i].to_int() == 32 || v[i].to_int() == 9 || v[i].to_int() == 44) {
+      i += 1
+    }
+    let st = i
+    while i < n && !(v[i].to_int() == 32 || v[i].to_int() == 9 || v[i].to_int() == 44) {
+      i += 1
+    }
+    if i > st {
+      let s = v[st:i].to_owned()
+      // 去掉 deg/px 后缀
+      let mut e = s.length()
+      while e > 0 {
+        let c = s[e - 1].to_int()
+        if (c >= 48 && c <= 57) || c == 46 || c == 45 {
+          break
+        }
+        e -= 1
+      }
+      let num = s[0:e].to_owned()
+      out.push(attr_float_of_str(num, 0.0))
+    }
+  }
+  out
+}
+
+fn attr_float_of_str(s : String, fallback : Double) -> Double {
+  let n = s.length()
+  let mut i = 0
+  while i < n && (s[i].to_int() == 32 || s[i].to_int() == 9) {
+    i += 1
+  }
+  let mut neg = false
+  if i < n && (s[i].to_int() == 45 || s[i].to_int() == 43) {
+    neg = s[i].to_int() == 45
+    i += 1
+  }
+  let mut val = 0.0
+  let mut any = false
+  while i < n {
+    let c = s[i].to_int()
+    if c >= 48 && c <= 57 {
+      val = val * 10.0 + Double::from_int(c - 48)
+      any = true
+      i += 1
+    } else {
+      break
+    }
+  }
+  if i < n && s[i].to_int() == 46 {
+    i += 1
+    let mut frac = 0.1
+    while i < n {
+      let c = s[i].to_int()
+      if c >= 48 && c <= 57 {
+        val += Double::from_int(c - 48) * frac
+        frac *= 0.1
+        any = true
+        i += 1
+      } else {
+        break
+      }
+    }
+  }
+  if !any { fallback } else if neg { -val } else { val }
+}
+
+fn children_all(doc : @dom.Document, node : Int) -> Array[Int] {
+  doc.children(node)
+}
+
+fn find_first_tag(doc : @dom.Document, node : Int, tag : String) -> Int {
+  if doc.is_element(node) && doc.tag(node) == tag {
+    return node
+  }
+  for k in doc.children(node) {
+    let r = find_first_tag(doc, k, tag)
+    if r >= 0 {
+      return r
+    }
+  }
+  -1
+}
+
+fn find_first_class(doc : @dom.Document, node : Int, cls : String) -> Int {
+  if doc.is_element(node) {
+    match doc.get_attr(node, "class") {
+      Some(v) => if @dom.has_class_token(v, cls) { return node }
+      None => ()
+    }
+  }
+  for k in doc.children(node) {
+    let r = find_first_class(doc, k, cls)
+    if r >= 0 {
+      return r
+    }
+  }
+  -1
+}
+
+fn get_image(
+  images : Map[String, @render.Image],
+  src : String,
+) -> @render.Image? {
+  match images.get(src) {
+    Some(img) => Some(img)
+    None => {
+      match load_asset(src) {
+        Some(bytes) => match @render.Image::from_ppm(bytes) {
+          Some(img) => {
+            images.set(src, img)
+            Some(img)
+          }
+          None => None
+        }
+        None => None
+      }
+    }
+  }
+}
+
+// 3D 组件渲染缩放（percent，100 = 原生像素；<100 时离屏小画布渲染后双线性上采样）。
+// 由 manifest `hn-render-scale` 设置；页面 2D/文字仍原生分辨率。
+let render_scale_pct : Ref[Int] = Ref(100)
+
+pub fn set_render_scale(pct : Int) -> Unit {
+  render_scale_pct.val = if pct < 25 { 25 } else if pct > 100 { 100 } else { pct }
+}
+
+fn render_component(
+  canvas : @render.Canvas,
+  b : @layout.Box,
+  draw : (@render.Canvas, @render.Viewport) -> Unit,
+) -> Unit {
+  let pct = render_scale_pct.val
+  if pct >= 100 {
+    draw(canvas, @render.Viewport::new(b.x, b.y, b.w, b.h))
+  } else {
+    let sw = (b.w * pct / 100).max(1)
+    let sh = (b.h * pct / 100).max(1)
+    let tmp = @render.Canvas::new(sw, sh)
+    draw(tmp, @render.Viewport::new(0, 0, sw, sh))
+    canvas.blit_image(tmp.to_image(), b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
+  }
+}
+
+// 大渐变缓存：同一 (w,h,c0,c1,angle) 只光栅一次，逐帧 1:1 拷贝（静态页面背景的主路径）。
+let bg_image_cache : Map[String, @render.Image] = Map([])
+
+fn paint_bg(
+  canvas : @render.Canvas,
+  cs : @style.ComputedStyle,
+  b : @layout.Box,
+  vw : Int,
+  vh : Int,
+) -> Unit {
+  match paint_bg_gradient(cs) {
+    Some((c0, c1, angle)) => {
+      let mut a0 = c0
+      let mut a1 = c1
+      // opacity：按 C99/样式层约定 opacity 继承，绘制端只对本元素应用一次
+      let op = cs.opacity
+      if op < 0.999 {
+        a0 = @render.rgba(c0.r, c0.g, c0.b, (Float::from_int(c0.a) * Float::from_double(op)).to_int())
+        a1 = @render.rgba(c1.r, c1.g, c1.b, (Float::from_int(c1.a) * Float::from_double(op)).to_int())
+      }
+      if b.w * b.h > 60000 && canvas.clip_x0 == 0 && canvas.clip_y0 == 0 && canvas.clip_x1 == canvas.width && canvas.clip_y1 == canvas.height {
+        let key = b.w.to_string() + "x" + b.h.to_string() + ":" + a0.r.to_string() + "," + a0.g.to_string() + "," + a0.b.to_string() + "," + a0.a.to_string() + ":" + a1.r.to_string() + "," + a1.g.to_string() + "," + a1.b.to_string() + "," + a1.a.to_string() + ":" + angle.to_string()
+        match bg_image_cache.get(key) {
+          Some(img) => canvas.blit_image_copy(img, b.x, b.y)
+          None => {
+            let tmp = @render.Canvas::new(b.w, b.h)
+            tmp.fill_linear_gradient(0, 0, b.w, b.h, a0, a1, angle)
+            let img = tmp.to_image()
+            bg_image_cache.set(key, img)
+            canvas.blit_image_copy(img, b.x, b.y)
+          }
+        }
+      } else {
+        canvas.fill_linear_gradient(b.x, b.y, b.w, b.h, a0, a1, angle)
+      }
+    }
+    None => {
+      let c = paint_bg_color(cs)
+      let op = cs.opacity
+      let cc = if op < 0.999 {
+        @render.rgba(c.r, c.g, c.b, (Float::from_int(c.a) * Float::from_double(op)).to_int())
+      } else {
+        c
+      }
+      if cc.a > 0 {
+        let r = paint_border_radius(cs, vw, vh)
+        if r > 0 {
+          canvas.fill_round_rect(
+            Float::from_int(b.x),
+            Float::from_int(b.y),
+            Float::from_int(b.w),
+            Float::from_int(b.h),
+            Float::from_int(r),
+            cc,
+          )
+        } else {
+          canvas.fill_rect(b.x, b.y, b.w, b.h, cc)
+        }
+      }
+    }
+  }
+}
+
+fn paint_image_mesh(
+  doc : @dom.Document,
+  node : Int,
+  b : @layout.Box,
+  canvas : @render.Canvas,
+  images : Map[String, @render.Image],
+) -> Unit {
+  let src = attr_str(doc, node, "src")
+  match get_image(images, src) {
+    Some(img) => {
+      let cols = attr_int(doc, node, "cols", 48)
+      let rows = attr_int(doc, node, "rows", 32)
+      let amp_px = attr_float(doc, node, "amplitude", 0.0)
+      let phase = attr_float(doc, node, "phase", 0.0)
+      let twist = attr_float(doc, node, "twist", 0.0)
+      let rot = split_float_ws(attr_str(doc, node, "rotate"))
+      let wire = doc.has_attr(node, "wireframe")
+      let unlit = doc.has_attr(node, "unlit")
+      let fx = attr_str(doc, node, "effect")
+      let b_dyn = b
+      render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+        let o = @scene.ImageMeshOpts::new(vp)
+        o.image = Some(img)
+        o.grid_x = cols
+        o.grid_y = rows
+        o.wave_amp = if amp_px > 0.0 { Float::from_double(amp_px / (b_dyn.w.to_double() * 0.5)) } else { 0.16 }
+        o.wave_phase = Float::from_double(phase)
+        o.twist = Float::from_double(twist)
+        if rot.length() >= 1 { o.rotate_x = Float::from_double(rot[0]) }
+        if rot.length() >= 2 { o.rotate_y = Float::from_double(rot[1]) }
+        if rot.length() >= 3 { o.rotate_z = Float::from_double(rot[2]) }
+        o.wireframe = wire
+        o.lit = !unlit
+        if fx == "twist" || fx == "saddle" { o.twist = 0.45 }
+        let _ = @scene.render_image_mesh(c, o)
+      })
+    }
+    None => {
+      // 缺图：画一个占位背景
+      canvas.fill_rect(b.x, b.y, b.w, b.h, @render.hex(0x1A2138))
+    }
+  }
+}
+
+fn paint_scene(
+  doc : @dom.Document,
+  node : Int,
+  b : @layout.Box,
+  cs : @style.ComputedStyle,
+  canvas : @render.Canvas,
+  images : Map[String, @render.Image],
+) -> Unit {
+  let vp = @render.Viewport::new(b.x, b.y, b.w, b.h)
+  let o = @scene.CubeOpts::new(vp)
+  // 背景色：hn-scene 的 background attr 或 CSS background-color
+  let bg_attr = attr_str(doc, node, "background")
+  let bg = if bg_attr != "" {
+    match @css.parse_color_from_string(bg_attr) {
+      Some(c) => paint_color(c)
+      None => @render.hex(0x0B1024)
+    }
+  } else {
+    let c = paint_bg_color(cs)
+    if c.a > 0 { c } else { @render.hex(0x0B1024) }
+  }
+  o.background = bg
+  // 子 hn-mesh / hn-light
+  let mut src = attr_str(doc, node, "src")
+  let mut rot = split_float_ws(attr_str(doc, node, "rotate"))
+  let mut light_intensity = 1.0
+  let mut ambient = 0.38
+  for k in doc.children(node) {
+    if doc.is_element(k) {
+      let tag = doc.tag(k)
+      if tag == "hn-mesh" {
+        let s = attr_str(doc, k, "src")
+        if s != "" { src = s }
+        let r = split_float_ws(attr_str(doc, k, "rotate"))
+        if r.length() > 0 { rot = r }
+        if doc.has_attr(k, "wireframe") { o.wireframe = true }
+      } else if tag == "hn-light" {
+        let ty = attr_str(doc, k, "type")
+        let inten = attr_float(doc, k, "intensity", 1.0)
+        if ty == "ambient" {
+          ambient = inten
+        } else {
+          light_intensity = inten
+        }
+      }
+    }
+  }
+  let _ = light_intensity
+  let _ = ambient
+  let mut face_img : @render.Image? = None
+  if src != "" {
+    face_img = get_image(images, src)
+  }
+  render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+    let o2 = @scene.CubeOpts::new(vp)
+    o2.background = bg
+    if rot.length() >= 1 { o2.rotate_x = Float::from_double(rot[0]) }
+    if rot.length() >= 2 { o2.rotate_y = Float::from_double(rot[1]) }
+    if rot.length() >= 3 { o2.rotate_z = Float::from_double(rot[2]) }
+    if o.wireframe { o2.wireframe = true }
+    match face_img {
+      Some(img) => {
+        let faces : Array[@render.Image] = []
+        for _i = 0; _i < 6; _i = _i + 1 {
+          faces.push(img)
+        }
+        o2.faces = faces
+      }
+      None => ()
+    }
+    let _ = @scene.render_cube(c, o2)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 主绘制
+// ---------------------------------------------------------------------------
+
+fn paint_node(
+  doc : @dom.Document,
+  node : Int,
+  parent_cs : @style.ComputedStyle?,
+  style_map : @style.ComputedStyles,
+  layout : @layout.Layout,
+  canvas : @render.Canvas,
+  vw : Int,
+  vh : Int,
+  images : Map[String, @render.Image],
+) -> Unit {
+  if doc.is_text(node) {
+    let b = match layout.boxes.get(node) { Some(b) => b; None => return }
+    let pcs = match parent_cs { Some(cs) => cs; None => return }
+    let txt = doc.text_content(node)
+    let mut blank = true
+    for ch in txt {
+      let c = ch.to_int()
+      if !(c == 32 || c == 9 || c == 10 || c == 13) { blank = false; break }
+    }
+    if blank { return }
+    let s = font_scale(pcs.font_size.to_int())
+    let col = paint_color(pcs.color)
+    draw_text(canvas, b.x, b.y, txt, col, s)
+    return
+  }
+  if !doc.is_element(node) {
+    return
+  }
+  let tag = doc.tag(node)
+  if tag == "head" || tag == "style" || tag == "script" || tag == "meta" || tag == "title" || tag == "link" || tag == "include" {
+    return
+  }
+  let cs = match style_map.get(node) { Some(cs) => cs; None => return }
+  if cs.display.to_string() == "none" {
+    return
+  }
+  let b = match layout.boxes.get(node) { Some(b) => b; None => return }
+  // 伪 3D：perspective 容器 + 子卡片 transform → tilt card 渲染器
+  if cs.perspective > 0.5 {
+    let card = find_first_class(doc, node, "tilt-card")
+    if card >= 0 {
+      let card_cs = match style_map.get(card) { Some(c) => c; None => cs }
+      let (rx, ry, rz, _tz) = transform_rotations(card_cs)
+      let img_node = find_first_tag(doc, card, "img")
+      let src = if img_node >= 0 { attr_str(doc, img_node, "src") } else { "" }
+      let img_opt = get_image(images, src)
+      let persp = Float::from_double(cs.perspective)
+      render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+        let o = @scene.TiltCardOpts::new(vp)
+        match img_opt {
+          Some(img) => o.image = Some(img)
+          None => ()
+        }
+        o.rotate_x = rx
+        o.rotate_y = ry
+        o.rotate_z = rz
+        o.perspective = persp
+        o.layers = 2
+        o.shine = 0.45
+        o.shadow_alpha = 0.55
+        let _ = @scene.render_tilt_card(c, o)
+      })
+      return
+    }
+  }
+  // 自定义组件：整体交给对应 wasm 渲染器
+  if tag == "hn-mesh" {
+    let _ = cs
+    paint_image_mesh(doc, node, b, canvas, images)
+    return
+  }
+  if tag == "hn-scene" {
+    paint_scene(doc, node, b, cs, canvas, images)
+    return
+  }
+  // 自身背景
+  paint_bg(canvas, cs, b, vw, vh)
+  // 图片
+  if tag == "img" {
+    let src = attr_str(doc, node, "src")
+    match get_image(images, src) {
+      Some(img) => {
+        let fit = cs.object_fit.to_string()
+        if fit == "cover" {
+          canvas.blit_image_cover(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
+        } else {
+          canvas.blit_image(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
+        }
+      }
+      None => ()
+    }
+  }
+  // 子节点
+  let clipped = cs.overflow.to_string() == "hidden" || cs.overflow.to_string() == "clip"
+  if clipped {
+    canvas.push_clip(b.x, b.y, b.w, b.h)
+  }
+  for k in doc.children(node) {
+    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images)
+  }
+  if clipped {
+    canvas.pop_clip()
+  }
+}
+
+fn paint_document(
+  doc : @dom.Document,
+  style_map : @style.ComputedStyles,
+  layout : @layout.Layout,
+  canvas : @render.Canvas,
+  vw : Int,
+  vh : Int,
+  images : Map[String, @render.Image],
+) -> Unit {
+  // 整页底色：用 body 背景；若首个 body 子元素已整屏不透明铺底（典型 .page），跳过清屏（省一次全屏写）。
+  let body_bg = match style_map.get(doc.body) {
+    Some(cs) => {
+      match paint_bg_gradient(cs) {
+        Some((c0, _c1, _a)) => c0
+        None => paint_bg_color(cs)
+      }
+    }
+    None => @render.hex(0x070A18)
+  }
+  let mut covered = false
+  for k in doc.children(doc.body) {
+    if doc.is_element(k) {
+      match style_map.get(k) {
+        Some(cs) =>
+          if cs.display.to_string() != "none" {
+            let opaque = match paint_bg_gradient(cs) {
+              Some((c0, _c1, _a)) => c0.a >= 255
+              None => paint_bg_color(cs).a >= 255
+            }
+            if opaque {
+              match layout.boxes.get(k) {
+                Some(b) => if b.x <= 0 && b.y <= 0 && b.w >= vw && b.h >= vh { covered = true }
+                None => ()
+              }
+            }
+          }
+        None => ()
+      }
+      if covered { break }
+    }
+  }
+  if body_bg.a > 0 && !covered {
+    canvas.clear(body_bg)
+  }
+  paint_node(
+    doc,
+    doc.body,
+    None,
+    style_map,
+    layout,
+    canvas,
+    vw,
+    vh,
+    images,
+  )
+}

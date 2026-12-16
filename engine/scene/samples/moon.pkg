@@ -1,0 +1,7 @@
+pkgtype(kind: "executable")
+supported_targets = "native"
+import {
+  "hn/engine/render" @render,
+  "hn/engine/scene" @scene,
+  "moonbitlang/core/encoding/utf8",
+}
