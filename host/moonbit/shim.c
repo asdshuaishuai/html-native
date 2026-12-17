@@ -8,6 +8,13 @@
 #include "../hn_host.c"
 
 #ifdef __APPLE__
+/* M1 native window backend (Cocoa through the Objective-C runtime). */
+#include "../hn_window_macos.c"
+#else
+#include "../hn_window_stub.c"
+#endif
+
+#ifdef __APPLE__
 #include <crt_externs.h>
 
 int hn_host_entry(void) {

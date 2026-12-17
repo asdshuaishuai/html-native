@@ -1,0 +1,10 @@
+# --window --events scripted smoke: scripted events are merged with real ones.
+move 200 120
+down 200 120
+up 200 120
+scroll 10 20 220 140
+key down a
+key up a
+key down escape
+wait 250
+close

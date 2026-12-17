@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="hn-window" content="1280x880">
+  <meta name="hn-title" content="Neb / Pseudo 3D Interactive">
+  <meta name="hn-theme" content="dark">
+  <style>
+    html, body { margin: 0; padding: 0; background: #070a18; color: #eef2ff; font-family: monospace; font-size: 14px; }
+    .page { width: 1280px; height: 880px; padding: 34px 40px; background: linear-gradient(160deg, #080b1c, #11102a 55%, #180d2b); }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; width: 1200px; height: 76px; }
+    .brand { display: flex; flex-direction: column; gap: 8px; }
+    .title { font-size: 38px; color: #f4f7ff; letter-spacing: 2px; }
+    .subtitle { font-size: 14px; color: #8fa0d8; }
+    .meta { display: flex; gap: 10px; align-items: center; }
+    .pill { padding: 7px 14px; border-radius: 14px; background: #161d3d; color: #9fe4ff; font-size: 12px; }
+    .pill.warm { background: #2a1c2c; color: #ffd08a; }
+    .pill.green { background: #122b25; color: #9df3c2; }
+    .row { display: flex; gap: 28px; justify-content: center; align-items: center; width: 1200px; height: 336px; margin-top: 18px; }
+    .panel { background: #0d1228; border-radius: 24px; padding: 14px; width: 566px; height: 308px; }
+    .panel-label { display: flex; justify-content: space-between; align-items: center; height: 26px; padding: 0 6px; }
+    .panel-label .name { color: #cfd8ff; font-size: 13px; letter-spacing: 1px; }
+    .panel-label .tech { color: #6e7fb8; font-size: 11px; }
+    .tilt-stage { position: relative; width: 538px; height: 258px; perspective: 1000px; display: flex; justify-content: center; align-items: center; }
+    .tilt-card { position: relative; width: 430px; height: 263px; transform-style: preserve-3d; transform: rotateY(-20deg) rotateX(7deg) translateZ(24px); }
+    .tilt-card.right { transform: rotateY(20deg) rotateX(7deg) translateZ(24px); }
+    .tilt-stage:hover .tilt-card { transform: rotateY(-9deg) rotateX(3deg) translateZ(34px); }
+    .tilt-stage:hover .tilt-card.right { transform: rotateY(9deg) rotateX(3deg) translateZ(34px); }
+    .card-shadow { position: absolute; left: 36px; top: 58px; width: 420px; height: 230px; border-radius: 26px; background: #02030a; opacity: 0.55; transform: translateZ(-30px) rotateX(2deg); }
+    .card-image { position: absolute; left: 0; top: 0; width: 430px; height: 263px; transform: translateZ(0px); }
+    .card-gloss { position: absolute; left: 0; top: 0; width: 430px; height: 263px; border-radius: 20px; background: linear-gradient(118deg, rgba(255,255,255,0.30), rgba(255,255,255,0.02) 38%, rgba(255,255,255,0) 62%); transform: translateZ(38px); }
+    .card-badge { position: absolute; right: 16px; bottom: 14px; padding: 6px 12px; border-radius: 12px; background: #0a0f22; color: #a9e6ff; font-size: 12px; transform: translateZ(66px); }
+    .card-tag { position: absolute; left: 14px; top: 14px; padding: 5px 10px; border-radius: 10px; background: #0a0f22; color: #ffd28c; font-size: 11px; transform: translateZ(82px); }
+    .mesh-box { width: 538px; height: 258px; overflow: hidden; border-radius: 16px; }
+    .scene-box { width: 538px; height: 258px; overflow: hidden; border-radius: 16px; }
+    .footer { display: flex; justify-content: space-between; align-items: center; width: 1200px; height: 44px; margin-top: 14px; color: #6b7aad; font-size: 12px; }
+    .footer .right { color: #8d9bd0; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="header">
+      <div class="brand">
+        <div class="title">NEB / PSEUDO 3D</div>
+        <div class="subtitle">hover the cards / spin the cube / wave the mesh / no WebView / no script</div>
+      </div>
+      <div class="meta">
+        <div class="pill">CSS 3D</div>
+        <div class="pill warm">MESH</div>
+        <div class="pill green">WASM</div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="panel">
+        <div class="panel-label"><span class="name">01 / TILT CARDS</span><span class="tech">CSS perspective + preserve-3d + translateZ layers</span></div>
+        <div class="tilt-stage">
+          <div class="tilt-card">
+            <div class="card-shadow"></div>
+            <img class="card-image" src="assets/card.ppm">
+            <div class="card-gloss"></div>
+            <div class="card-tag">LAYER / Z 82</div>
+            <div class="card-badge">CSS 3D / 60 FPS BUDGET</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-label"><span class="name">02 / TILT CARD MIRROR</span><span class="tech">depth layers / hover-ready transforms</span></div>
+        <div class="tilt-stage">
+          <div class="tilt-card right">
+            <div class="card-shadow"></div>
+            <img class="card-image" src="assets/card.ppm">
+            <div class="card-gloss"></div>
+            <div class="card-tag">Z 82 / PARALLAX</div>
+            <div class="card-badge">NO SCRIPT / DECLARATIVE</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="panel">
+        <div class="panel-label"><span class="name">03 / IMAGE MESH</span><span class="tech">&lt;hn-mesh&gt; / wave displacement / textured grid</span></div>
+        <div class="mesh-box">
+          <hn-mesh src="assets/mesh.ppm" cols="40" rows="26" effect="wave" amplitude="20" phase="0.8" hn-wave-speed="1.2" width="538" height="258"></hn-mesh>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-label"><span class="name">04 / SCENE CUBE</span><span class="tech">&lt;hn-scene&gt; + &lt;hn-mesh geo="box"&gt; + lights</span></div>
+        <div class="scene-box">
+          <hn-scene width="538" height="258" background="#0b1024" camera="perspective 42deg" hn-spin="18">
+            <hn-mesh geo="box" src="assets/cube.ppm" scale="0.92" rotate="0 28 0" />
+            <hn-light type="directional" dir="-1 -2 -1" intensity="1.15" />
+            <hn-light type="ambient" intensity="0.38" />
+          </hn-scene>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>HTML5 / CSSOM / cascade / flex / raster / UV / z-buffer</div>
+      <div class="right">MoonBit -> wasm32-wasi / Wasmtime + hn:os</div>
+    </div>
+  </div>
+</body>
+</html>

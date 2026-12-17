@@ -1,0 +1,6 @@
+# synthetic pointer: hover left card, leave, hover right card, close
+move 343 311
+wait 120
+move 937 311
+wait 120
+close

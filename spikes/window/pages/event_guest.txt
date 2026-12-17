@@ -1,0 +1,7 @@
+# Spike guest page config (key=value; parsed by cmd/event_guest, not HTML).
+# Titled window (flags=0), auto-centered, opaque frame.
+title=hn event guest
+flags=0
+x=-32768
+y=-32768
+alpha=0

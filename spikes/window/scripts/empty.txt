@@ -1,0 +1,1 @@
+# No events: script exhaustion makes the first event.next return -1.

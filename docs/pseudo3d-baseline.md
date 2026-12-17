@@ -97,3 +97,12 @@ bash spikes/3d/run_samples.sh && bash spikes/3d/run_bench.sh all
 - "构建 HTML+CSS 超集语法解析引擎"→ `engine/dom|html|css|style`（自研，33 测试，`engine/PARSER.md`）；本页由它解析/级联。
 - "基于 CSS + wasm 构建基准高性能伪 3D 组件（3D 图像效果与网格）"→ 本文 + `demos/pseudo3d/` + `engine/render|scene`；已实现 CSS 3D 卡、图片网格、立方体/场景、独立样张与 raw/integration 基准；性能未达全页 60fps，优化路线明确。
 - 核心仍 no-webview：渲染全在 wasm 软光栅内完成，宿主仅 Wasmtime + 帧传输/PNG。
+
+
+## 7. M1 交互升级（2026-12-18）
+
+- **真窗/输入**：`hn:os` v0.2（`window.*`/`event.next`/`app.interactive`）+ macOS Cocoa 壳 + `--window`/`--events`；引擎事件循环把 hover/active/focus 送入 `StyleEnv`，命中测试在 `engine/layout/hit.mbt`；`showcase.html` 增加 `.tilt-stage:hover .tilt-card`（左/右卡 hover 倾斜）；`interactive.html` 加 `hn-spin`（cube 18°/s）/`hn-wave-speed`（mesh 1.2 rad/s）；`hover.events` 合成指针脚本。
+- **动画**：`<hn-scene hn-spin>`, `<hn-scene hn-spin-x>`, `<hn-mesh hn-spin>`, `<hn-mesh hn-wave-speed>`；`hn-bench` 用 `t=i*16ms`；窗口用真实 `now_ms`。
+- **性能（1280×880，Apple M4）**：hover-only 稳态 33–45 ms/帧；动画交互页 30–32 ms/帧；bench（动画、cache off）31–32 ms/帧。优化：圆角不透明行段（2D 35→11 ms）、组件离屏缓存 + `blit_image_1to1`（hover 缓存命中 9/12 等）、背景单次拷贝。**hover ≤25 ms 目标未完全达到**（详见 `docs/phase1-window-input.md` §5）；M4 目标 60 fps。
+- **验证**：`spikes/window/run_e2e.sh` 146/146（含 cocoa_probe 61/61）；Phase 0 回归 114/114；引擎 native 57/57；窗口 `--out` 与 headless 逐字节一致；MoonBit host 同。截图：`screenshots/interactive.png`（hover 右卡）。
+- **边界**：真窗 OS 级真实键鼠在本机锁屏环境需解锁桌面人工验收（步骤见 `host/README.md`）；无 resize/HiDPI/IME/transition；CSS 3D 仍为 tilt-card 映射。

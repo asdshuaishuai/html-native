@@ -241,6 +241,56 @@ fn render_component(
   }
 }
 
+// M1：静态 3D 组件离屏缓存（hover 时只重渲染被悬停的那张卡；`hn-bench` / 动画组件禁用）。
+// 命中缓存 → `blit_image`（alpha 混合）；未命中 → 离屏 Canvas 渲染 → 缓存 → blit。
+let component_cache : Map[Int, (String, @render.Image)] = Map([])
+const COMPONENT_CACHE_MAX : Int = 16
+let cache_hits : Ref[Int] = Ref(0)
+let cache_misses : Ref[Int] = Ref(0)
+let cache_bypass : Ref[Int] = Ref(0)
+
+fn render_component_cached(
+  canvas : @render.Canvas,
+  node : Int,
+  b : @layout.Box,
+  key : String,
+  animated : Bool,
+  use_cache : Bool,
+  draw : (@render.Canvas, @render.Viewport) -> Unit,
+) -> Unit {
+  if !use_cache || animated {
+    if animated { cache_bypass.val = cache_bypass.val + 1 }
+    render_component(canvas, b, draw)
+    return
+  }
+  match component_cache.get(node) {
+    Some((k, img)) =>
+      if k == key {
+        cache_hits.val = cache_hits.val + 1
+        canvas.blit_image_1to1(img, b.x, b.y)
+        return
+      }
+    None => ()
+  }
+  cache_misses.val = cache_misses.val + 1
+  if component_cache.size() >= COMPONENT_CACHE_MAX {
+    component_cache.clear()
+  }
+  let tmp = @render.Canvas::new(b.w, b.h)
+  draw(tmp, @render.Viewport::new(0, 0, b.w, b.h))
+  let img = tmp.to_image()
+  component_cache.set(node, (key, img))
+  canvas.blit_image_1to1(img, b.x, b.y)
+}
+
+fn box_key(b : @layout.Box) -> String {
+  b.x.to_string() + "," + b.y.to_string() + "," + b.w.to_string() + "," + b.h.to_string()
+}
+
+fn has_attr_anim(doc : @dom.Document, node : Int, name : String) -> Bool {
+  doc.has_attr(node, name)
+}
+
 // 大渐变缓存：同一 (w,h,c0,c1,angle) 只光栅一次，逐帧 1:1 拷贝（静态页面背景的主路径）。
 let bg_image_cache : Map[String, @render.Image] = Map([])
 
@@ -310,6 +360,8 @@ fn paint_image_mesh(
   b : @layout.Box,
   canvas : @render.Canvas,
   images : Map[String, @render.Image],
+  anim_ms : Int64,
+  use_cache : Bool,
 ) -> Unit {
   let src = attr_str(doc, node, "src")
   match get_image(images, src) {
@@ -317,14 +369,22 @@ fn paint_image_mesh(
       let cols = attr_int(doc, node, "cols", 48)
       let rows = attr_int(doc, node, "rows", 32)
       let amp_px = attr_float(doc, node, "amplitude", 0.0)
-      let phase = attr_float(doc, node, "phase", 0.0)
+      let phase0 = attr_float(doc, node, "phase", 0.0)
       let twist = attr_float(doc, node, "twist", 0.0)
       let rot = split_float_ws(attr_str(doc, node, "rotate"))
       let wire = doc.has_attr(node, "wireframe")
       let unlit = doc.has_attr(node, "unlit")
       let fx = attr_str(doc, node, "effect")
+      // 声明式动画：hn-wave-speed (rad/s) 推进波相位；hn-spin (deg/s) 绕 Y 轴旋转。
+      let wave_speed = attr_float(doc, node, "hn-wave-speed", 0.0)
+      let spin = attr_float(doc, node, "hn-spin", 0.0)
+      let t_s = anim_ms.to_double() / 1000.0
+      let phase = phase0 + t_s * wave_speed
+      let spin_y = t_s * spin
+      let animated = has_attr_anim(doc, node, "hn-wave-speed") || has_attr_anim(doc, node, "hn-spin")
       let b_dyn = b
-      render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+      let key = "mesh|" + box_key(b) + "|" + src + "|" + cols.to_string() + "x" + rows.to_string() + "|" + amp_px.to_string() + "|" + phase.to_string() + "|" + twist.to_string() + "|" + spin_y.to_string() + "|" + wire.to_string() + "|" + unlit.to_string() + "|" + fx
+      render_component_cached(canvas, node, b, key, animated, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
         let o = @scene.ImageMeshOpts::new(vp)
         o.image = Some(img)
         o.grid_x = cols
@@ -333,7 +393,7 @@ fn paint_image_mesh(
         o.wave_phase = Float::from_double(phase)
         o.twist = Float::from_double(twist)
         if rot.length() >= 1 { o.rotate_x = Float::from_double(rot[0]) }
-        if rot.length() >= 2 { o.rotate_y = Float::from_double(rot[1]) }
+        if rot.length() >= 2 { o.rotate_y = Float::from_double(rot[1] + spin_y) }
         if rot.length() >= 3 { o.rotate_z = Float::from_double(rot[2]) }
         o.wireframe = wire
         o.lit = !unlit
@@ -355,9 +415,9 @@ fn paint_scene(
   cs : @style.ComputedStyle,
   canvas : @render.Canvas,
   images : Map[String, @render.Image],
+  anim_ms : Int64,
+  use_cache : Bool,
 ) -> Unit {
-  let vp = @render.Viewport::new(b.x, b.y, b.w, b.h)
-  let o = @scene.CubeOpts::new(vp)
   // 背景色：hn-scene 的 background attr 或 CSS background-color
   let bg_attr = attr_str(doc, node, "background")
   let bg = if bg_attr != "" {
@@ -369,10 +429,10 @@ fn paint_scene(
     let c = paint_bg_color(cs)
     if c.a > 0 { c } else { @render.hex(0x0B1024) }
   }
-  o.background = bg
   // 子 hn-mesh / hn-light
   let mut src = attr_str(doc, node, "src")
   let mut rot = split_float_ws(attr_str(doc, node, "rotate"))
+  let mut wire = false
   let mut light_intensity = 1.0
   let mut ambient = 0.38
   for k in doc.children(node) {
@@ -383,7 +443,7 @@ fn paint_scene(
         if s != "" { src = s }
         let r = split_float_ws(attr_str(doc, k, "rotate"))
         if r.length() > 0 { rot = r }
-        if doc.has_attr(k, "wireframe") { o.wireframe = true }
+        if doc.has_attr(k, "wireframe") { wire = true }
       } else if tag == "hn-light" {
         let ty = attr_str(doc, k, "type")
         let inten = attr_float(doc, k, "intensity", 1.0)
@@ -397,17 +457,26 @@ fn paint_scene(
   }
   let _ = light_intensity
   let _ = ambient
+  // 声明式动画：hn-spin (deg/s) 绕 Y 轴旋转；hn-spin-x 绕 X。
+  let spin = attr_float(doc, node, "hn-spin", 0.0)
+  let spin_x = attr_float(doc, node, "hn-spin-x", 0.0)
+  let t_s = anim_ms.to_double() / 1000.0
+  let spin_y = t_s * spin
+  let spin_xv = t_s * spin_x
+  let animated = has_attr_anim(doc, node, "hn-spin") || has_attr_anim(doc, node, "hn-spin-x")
   let mut face_img : @render.Image? = None
   if src != "" {
     face_img = get_image(images, src)
   }
-  render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+  let rot_key = (if rot.length() >= 1 { rot[0].to_string() } else { "0" }) + "," + (if rot.length() >= 2 { rot[1].to_string() } else { "0" }) + "," + (if rot.length() >= 3 { rot[2].to_string() } else { "0" })
+  let key = "cube|" + box_key(b) + "|" + src + "|" + rot_key + "|" + spin_y.to_string() + "|" + spin_xv.to_string() + "|" + wire.to_string() + "|" + bg.r.to_string() + "," + bg.g.to_string() + "," + bg.b.to_string() + "," + bg.a.to_string()
+  render_component_cached(canvas, node, b, key, animated, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
     let o2 = @scene.CubeOpts::new(vp)
     o2.background = bg
-    if rot.length() >= 1 { o2.rotate_x = Float::from_double(rot[0]) }
-    if rot.length() >= 2 { o2.rotate_y = Float::from_double(rot[1]) }
+    if rot.length() >= 1 { o2.rotate_x = Float::from_double(rot[0] + spin_xv) }
+    if rot.length() >= 2 { o2.rotate_y = Float::from_double(rot[1] + spin_y) }
     if rot.length() >= 3 { o2.rotate_z = Float::from_double(rot[2]) }
-    if o.wireframe { o2.wireframe = true }
+    o2.wireframe = wire
     match face_img {
       Some(img) => {
         let faces : Array[@render.Image] = []
@@ -436,6 +505,8 @@ fn paint_node(
   vw : Int,
   vh : Int,
   images : Map[String, @render.Image],
+  anim_ms : Int64,
+  use_cache : Bool,
 ) -> Unit {
   if doc.is_text(node) {
     let b = match layout.boxes.get(node) { Some(b) => b; None => return }
@@ -474,7 +545,8 @@ fn paint_node(
       let src = if img_node >= 0 { attr_str(doc, img_node, "src") } else { "" }
       let img_opt = get_image(images, src)
       let persp = Float::from_double(cs.perspective)
-      render_component(canvas, b, fn(c : @render.Canvas, vp : @render.Viewport) {
+      let key = "tilt|" + box_key(b) + "|" + src + "|" + rx.to_string() + "," + ry.to_string() + "," + rz.to_string() + "|" + persp.to_string()
+      render_component_cached(canvas, node, b, key, false, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
         let o = @scene.TiltCardOpts::new(vp)
         match img_opt {
           Some(img) => o.image = Some(img)
@@ -495,11 +567,11 @@ fn paint_node(
   // 自定义组件：整体交给对应 wasm 渲染器
   if tag == "hn-mesh" {
     let _ = cs
-    paint_image_mesh(doc, node, b, canvas, images)
+    paint_image_mesh(doc, node, b, canvas, images, anim_ms, use_cache)
     return
   }
   if tag == "hn-scene" {
-    paint_scene(doc, node, b, cs, canvas, images)
+    paint_scene(doc, node, b, cs, canvas, images, anim_ms, use_cache)
     return
   }
   // 自身背景
@@ -525,7 +597,7 @@ fn paint_node(
     canvas.push_clip(b.x, b.y, b.w, b.h)
   }
   for k in doc.children(node) {
-    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images)
+    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache)
   }
   if clipped {
     canvas.pop_clip()
@@ -540,6 +612,8 @@ fn paint_document(
   vw : Int,
   vh : Int,
   images : Map[String, @render.Image],
+  anim_ms : Int64,
+  use_cache : Bool,
 ) -> Unit {
   // 整页底色：用 body 背景；若首个 body 子元素已整屏不透明铺底（典型 .page），跳过清屏（省一次全屏写）。
   let body_bg = match style_map.get(doc.body) {
@@ -586,5 +660,7 @@ fn paint_document(
     vw,
     vh,
     images,
+    anim_ms,
+    use_cache,
   )
 }

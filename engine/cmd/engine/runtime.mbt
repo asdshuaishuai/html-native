@@ -1,0 +1,197 @@
+// runtime.mbt — M1 运行时辅助：manifest → 窗口、命中、样式/布局/绘制、光标、动画检测。
+
+fn mget(m : @html.Manifest, name : String) -> String {
+  match m.get(name) {
+    Some(v) => v
+    None => ""
+  }
+}
+
+fn to_byte_array(s : String) -> FixedArray[Byte] {
+  let b = @utf8.encode(s)
+  let arr : FixedArray[Byte] = FixedArray::make(b.length(), 0)
+  for i = 0; i < b.length(); i = i + 1 {
+    arr[i] = b[i]
+  }
+  arr
+}
+
+fn truthy_default(s : String, fallback : Bool) -> Bool {
+  if s == "" {
+    fallback
+  } else {
+    s != "false" && s != "0"
+  }
+}
+
+// 读取 s[i..] 的十进制整数（可带负号），返回 (值, 下一位置)。失败返回 (fallback, i)。
+fn parse_i_at(s : String, i : Int, fallback : Int) -> (Int, Int) {
+  let n = s.length()
+  let mut j = i
+  while j < n && (s[j].to_int() == 32 || s[j].to_int() == 9) {
+    j += 1
+  }
+  let mut neg = false
+  if j < n && s[j].to_int() == 45 {
+    neg = true
+    j += 1
+  }
+  let mut val = 0
+  let mut any = false
+  while j < n {
+    let c = s[j].to_int()
+    if c >= 48 && c <= 57 {
+      val = val * 10 + (c - 48)
+      any = true
+      j += 1
+    } else {
+      break
+    }
+  }
+  if !any {
+    (fallback, i)
+  } else if neg {
+    (-val, j)
+  } else {
+    (val, j)
+  }
+}
+
+// 解析 manifest 的窗口描述：`WxH` 或 `WxH@x,y`；缺省用 def_w/def_h、自动居中。
+fn parse_window_size(s : String, def_w : Int, def_h : Int) -> (Int, Int, Int, Int) {
+  let mut w = def_w
+  let mut h = def_h
+  let mut x = -32768
+  let mut y = -32768
+  let n = s.length()
+  let mut i = 0
+  let (wv, j1) = parse_i_at(s, i, def_w)
+  w = wv
+  i = j1
+  if i < n && (s[i].to_int() == 120 || s[i].to_int() == 88) {
+    i += 1
+    let (hv, j2) = parse_i_at(s, i, def_h)
+    h = hv
+    i = j2
+  }
+  if i < n && s[i].to_int() == 64 {
+    i += 1
+    let (xv, j3) = parse_i_at(s, i, -32768)
+    x = xv
+    i = j3
+    if i < n && s[i].to_int() == 44 {
+      i += 1
+      let (yv, _j4) = parse_i_at(s, i, -32768)
+      y = yv
+    }
+  }
+  (w, h, x, y)
+}
+
+// 从 manifest 得到 (title, w, h, flags, x, y)。flags 位见 engine/README.md。
+fn window_desc(m : @html.Manifest, def_w : Int, def_h : Int) -> (String, Int, Int, Int, Int, Int) {
+  let title0 = mget(m, "hn-title")
+  let title = if title0 == "" { "hn" } else { title0 }
+  let (w, h, x, y) = parse_window_size(mget(m, "hn-window"), def_w, def_h)
+  let frameless = truthy_default(mget(m, "hn-frameless"), true)
+  let transparent = truthy_default(mget(m, "hn-transparent"), false)
+  let click = truthy_default(mget(m, "hn-click-through"), false)
+  let draggable = truthy_default(mget(m, "hn-draggable"), true)
+  let shadow = truthy_default(mget(m, "hn-shadow"), true)
+  let level = mget(m, "hn-level")
+  let always_top = level == "floating" || level == "desktop"
+  let mut flags = 0
+  if frameless { flags = flags | 0x1 }
+  if transparent { flags = flags | 0x2 }
+  if click { flags = flags | 0x4 }
+  if always_top { flags = flags | 0x8 }
+  if !shadow { flags = flags | 0x10 }
+  if draggable { flags = flags | 0x20 }
+  (title, w, h, flags, x, y)
+}
+
+fn doc_has_animation(doc : @dom.Document) -> Bool {
+  for id in doc.elements() {
+    if doc.has_attr(id, "hn-spin") || doc.has_attr(id, "hn-spin-x") || doc.has_attr(id, "hn-wave-speed") {
+      return true
+    }
+  }
+  false
+}
+
+fn node_overflow_hidden(styles : @style.ComputedStyles, id : Int) -> Bool {
+  match styles.get(id) {
+    Some(cs) => {
+      let o = cs.overflow.to_string()
+      o == "hidden" || o == "clip"
+    }
+    None => false
+  }
+}
+
+fn hit_at(
+  doc : @dom.Document,
+  layout : @layout.Layout,
+  styles : @style.ComputedStyles,
+  x : Int,
+  y : Int,
+) -> Int {
+  @layout.hit_test(doc, layout, x, y, fn(id : Int) -> Bool { node_overflow_hidden(styles, id) })
+}
+
+fn is_focusable(doc : @dom.Document, id : Int) -> Bool {
+  if id < 0 || !doc.is_element(id) {
+    return false
+  }
+  let t = doc.tag(id)
+  if t == "input" || t == "textarea" || t == "select" || t == "button" || t == "a" {
+    return true
+  }
+  doc.has_attr(id, "tabindex")
+}
+
+fn cursor_kind_of(styles : @style.ComputedStyles, id : Int) -> Int {
+  if id < 0 {
+    return 0
+  }
+  match styles.get(id) {
+    Some(cs) => {
+      if cs.cursor == "pointer" {
+        1
+      } else if cs.cursor == "text" {
+        2
+      } else {
+        0
+      }
+    }
+    None => 0
+  }
+}
+
+// 计算样式 → 布局 → 绘制；返回 (styles, layout) 供命中/光标使用。
+fn compute_and_paint(
+  doc : @dom.Document,
+  images : Map[String, @render.Image],
+  canvas : @render.Canvas,
+  w : Int,
+  h : Int,
+  hovered : Int,
+  active : Int,
+  focused : Int,
+  anim_ms : Int64,
+  use_cache : Bool,
+) -> (@style.ComputedStyles, @layout.Layout) {
+  let styles = @style.compute_document_styles(
+    doc,
+    @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
+  )
+  let get_layout_style = fn(id : Int) -> @layout.StyleView {
+    match styles.get(id) {
+      Some(cs) => to_layout_style(cs, w, h)
+      None => @layout.StyleView::default()
+    }
+  }
+  let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text)
+  paint_document(doc, styles, layout, canvas, w, h, images, anim_ms, use_cache)
+  (styles, layout)
+}

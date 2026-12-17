@@ -1,0 +1,7 @@
+# Frameless + transparent window: flags = frameless(1) | transparent(2) = 3.
+# alpha=1 -> the guest renders a transparent background (marker/counter opaque).
+title=hn event guest (transparent)
+flags=3
+x=-32768
+y=-32768
+alpha=1

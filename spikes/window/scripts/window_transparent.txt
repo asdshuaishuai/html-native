@@ -1,0 +1,6 @@
+# Transparent/frameless window: pointer events then close.
+move 100 100
+down 100 100
+up 100 100
+wait 150
+close

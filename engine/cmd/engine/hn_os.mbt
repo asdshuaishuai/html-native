@@ -29,3 +29,37 @@ pub fn now_ms() -> Int64 = "hn:os/time" "now_ms"
 
 #unsafe_skip_stub_check
 pub fn event_poll(timeout_ms : Int32) -> Int32 = "hn:os/event" "poll"
+
+// ---------------- ABI v0.2（M1：窗口 / 事件循环）----------------
+
+#unsafe_skip_stub_check
+pub fn app_interactive() -> Int32 = "hn:os/app" "interactive"
+
+#unsafe_skip_stub_check
+#borrow(title)
+pub fn window_open(
+  title : FixedArray[Byte],
+  title_len : Int32,
+  width : Int32,
+  height : Int32,
+  flags : Int32,
+  x : Int32,
+  y : Int32,
+) -> Int32 = "hn:os/window" "open"
+
+#unsafe_skip_stub_check
+#borrow(title)
+pub fn window_set_title(title : FixedArray[Byte], title_len : Int32) -> Unit = "hn:os/window" "set_title"
+
+#unsafe_skip_stub_check
+pub fn window_set_click_through(on : Int32) -> Unit = "hn:os/window" "set_click_through"
+
+#unsafe_skip_stub_check
+pub fn window_cursor(kind : Int32) -> Unit = "hn:os/window" "cursor"
+
+#unsafe_skip_stub_check
+pub fn window_close() -> Unit = "hn:os/window" "close"
+
+#unsafe_skip_stub_check
+#borrow(out)
+pub fn event_next(out : FixedArray[Byte], cap : Int32, timeout_ms : Int32) -> Int32 = "hn:os/event" "next"

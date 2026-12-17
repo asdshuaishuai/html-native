@@ -1,0 +1,2 @@
+# Unknown key name -> usage error (exit 2).
+key down nosuchkey

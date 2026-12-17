@@ -1,0 +1,7 @@
+# Relative timing: waits accumulate from the first event.next call.
+move 10 10
+wait 150
+down 20 30
+wait 100
+scroll 0 24 30 40
+close

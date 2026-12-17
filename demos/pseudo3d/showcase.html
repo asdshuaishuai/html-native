@@ -24,6 +24,8 @@
     .tilt-stage { position: relative; width: 538px; height: 258px; perspective: 1000px; display: flex; justify-content: center; align-items: center; }
     .tilt-card { position: relative; width: 430px; height: 263px; transform-style: preserve-3d; transform: rotateY(-20deg) rotateX(7deg) translateZ(24px); }
     .tilt-card.right { transform: rotateY(20deg) rotateX(7deg) translateZ(24px); }
+    .tilt-stage:hover .tilt-card { transform: rotateY(-9deg) rotateX(3deg) translateZ(34px); }
+    .tilt-stage:hover .tilt-card.right { transform: rotateY(9deg) rotateX(3deg) translateZ(34px); }
     .card-shadow { position: absolute; left: 36px; top: 58px; width: 420px; height: 230px; border-radius: 26px; background: #02030a; opacity: 0.55; transform: translateZ(-30px) rotateX(2deg); }
     .card-image { position: absolute; left: 0; top: 0; width: 430px; height: 263px; transform: translateZ(0px); }
     .card-gloss { position: absolute; left: 0; top: 0; width: 430px; height: 263px; border-radius: 20px; background: linear-gradient(118deg, rgba(255,255,255,0.30), rgba(255,255,255,0.02) 38%, rgba(255,255,255,0) 62%); transform: translateZ(38px); }

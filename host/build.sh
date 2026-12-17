@@ -44,8 +44,18 @@ LIBS="$WASMTIME_PREFIX/lib/libwasmtime.a -L$PNG_PREFIX/lib -lpng16 -lz -lpthread
 
 mkdir -p build
 
-echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX)"
-$CC $CFLAGS hn_host.c $LIBS -o build/hn-host
+# M1 native window backend: Cocoa/QuartzCore/CoreGraphics on macOS; stub elsewhere.
+WINDOW_SRC="hn_window_stub.c"
+WINDOW_LIBS=""
+case "$(uname -s)" in
+  Darwin)
+    WINDOW_SRC="hn_window_macos.c"
+    WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics"
+    ;;
+esac
+
+echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC)"
+$CC $CFLAGS hn_host.c $WINDOW_SRC $LIBS $WINDOW_LIBS -o build/hn-host
 
 if [ "$DO_MB" = 1 ]; then
   # host/moonbit/moon.pkg hardcodes Homebrew's stable opt/ symlinks for the

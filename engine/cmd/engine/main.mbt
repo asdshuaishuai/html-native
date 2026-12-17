@@ -1,5 +1,7 @@
-/// Phase 0 垂直切片占位：先验证 hn:os + frame.present 链路；
-/// 真正的解析/布局/渲染接入见后续提交（parser-core / render-3d）。
+/// M1 入口：解析 → 级联 → 布局 → 绘制 → present；
+/// 交互模式（`--window` / `--events`，由 `hn:os/app.interactive` 指示）下运行事件循环，
+/// 否则保持 headless 一帧 / `hn-bench` 基准语义。
+
 fn parse_bench_frames(m : @html.Manifest) -> Int {
   match m.get("hn-bench") {
     Some(v) => {
@@ -20,8 +22,8 @@ fn parse_bench_frames(m : @html.Manifest) -> Int {
 
 fn main {
   let t0 = now_ms()
-  let w = viewport_width()
-  let h = viewport_height()
+  let mut w = viewport_width()
+  let mut h = viewport_height()
   let page = load_page()
   log_str("engine: page bytes=" + @utf8.encode(page).length().to_string() + " viewport=" + w.to_string() + "x" + h.to_string())
   let t_parse0 = now_ms()
@@ -45,38 +47,168 @@ fn main {
     None => ()
   }
   let t_parse1 = now_ms()
-  let styles = @style.compute_document_styles(doc, @style.StyleEnv::new().with_viewport(w, h))
-  let t_style = now_ms()
-  let get_layout_style = fn(id : Int) -> @layout.StyleView {
-    match styles.get(id) {
-      Some(cs) => to_layout_style(cs, w, h)
-      None => @layout.StyleView::default()
+  let interactive = app_interactive() != 0
+  let mut in_window = false
+  let t_win0 = now_ms()
+  if interactive {
+    let (title, mw, mh, flags, wx, wy) = window_desc(manifest, w, h)
+    let title_bytes = to_byte_array(title)
+    let open_rc = window_open(title_bytes, title_bytes.length(), mw, mh, flags, wx, wy)
+    if open_rc == 0 {
+      in_window = true
+      w = viewport_width()
+      h = viewport_height()
+    } else {
+      log_str("engine: window_open rc=" + open_rc.to_string() + " (headless event loop)")
     }
   }
-  let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text)
-  let t_layout = now_ms()
+  let win_open_ms = if interactive { now_ms() - t_win0 } else { 0 }
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
-  paint_document(doc, styles, layout, canvas, w, h, images)
-  let t_paint = now_ms()
-  // 基准：manifest hn-bench=N → 重复渲染 N 帧（图片缓存复用），记录 paint 均值
-  let bench_n = parse_bench_frames(@html.manifest(doc))
-  let mut bench_ms : Int64 = 0
-  if bench_n > 1 {
-    let tb0 = now_ms()
-    for _i = 1; _i < bench_n; _i = _i + 1 {
-      paint_document(doc, styles, layout, canvas, w, h, images)
+  let bench_n = parse_bench_frames(manifest)
+  let animated = doc_has_animation(doc)
+  let mut frames_presented = 0
+  let mut events_handled = 0
+
+  if !interactive {
+    // headless 一帧 / bench：不使用组件缓存（保持 raw 口径与 M0 静态图像一致）。
+    let t_paint0 = now_ms()
+    let (styles, layout) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, false)
+    let t_paint1 = now_ms()
+    let _ = styles
+    let _ = layout
+    let mut bench_ms : Int64 = 0
+    if bench_n > 1 {
+      let tb0 = now_ms()
+      for i = 1; i < bench_n; i = i + 1 {
+        paint_document(doc, styles, layout, canvas, w, h, images, Int64::from_int(i) * 16, false)
+      }
+      let tb1 = now_ms()
+      bench_ms = tb1 - tb0
+      let avg_x100 = if bench_n > 1 { bench_ms * 100 / Int64::from_int(bench_n - 1) } else { 0 }
+      log_str("bench: frames=" + (bench_n - 1).to_string() + " total_ms=" + bench_ms.to_string() + " avg_ms_x100=" + avg_x100.to_string())
     }
-    let tb1 = now_ms()
-    bench_ms = tb1 - tb0
-    let avg_x100 = if bench_n > 1 { bench_ms * 100 / Int64::from_int(bench_n - 1) } else { 0 }
-    log_str("bench: frames=" + (bench_n - 1).to_string() + " total_ms=" + bench_ms.to_string() + " avg_ms_x100=" + avg_x100.to_string())
+    let pixels = canvas.pixels
+    let prc = frame_present(w, h, pixels, w * h * 4)
+    frames_presented += 1
+    let t1 = now_ms()
+    log_str("engine: elements=" + doc.elements().length().to_string() + " parse_ms=" + (t_parse1 - t_parse0).to_string() + " paint_ms=" + (t_paint1 - t_paint0).to_string() + " bench_frames=" + (bench_n - 1).to_string() + " interactive=0")
+    log_str("present rc=" + prc.to_string() + " elapsed_ms=" + (t1 - t0).to_string())
+    return
   }
-  let t_paint_total = now_ms()
-  log_str("engine: elements=" + doc.elements().length().to_string() + " parse_ms=" + (t_parse1 - t_parse0).to_string() + " style_ms=" + (t_style - t_parse1).to_string() + " layout_ms=" + (t_layout - t_style).to_string() + " paint_ms=" + (t_paint - t_layout).to_string() + " bench_frames=" + (bench_n - 1).to_string())
-  let pixels = canvas.pixels
-  let rc = frame_present(w, h, pixels, w * h * 4)
+
+  // ---------------- 交互模式（真窗 / 合成事件 headless）----------------
+  let anim_start = now_ms()
+  let mut paint_ms_total : Int64 = 0
+  let mut paint_frames = 0
+  let tp0 = now_ms()
+  let (s0, l0) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, true)
+  let paint_first_ms = now_ms() - tp0
+  paint_ms_total += paint_first_ms
+  paint_frames += 1
+  let mut steady_total : Int64 = 0
+  let mut steady_frames = 0
+  let mut last_styles = s0
+  let mut last_layout = l0
+  let mut hovered = -1
+  let mut active = -1
+  let mut focused = -1
+  let mut dirty = false
+  let mut cursor = 0
+  let mut quit_requested = false
+  let prc0 = frame_present(w, h, canvas.pixels, w * h * 4)
+  frames_presented += 1
+  let mut last_present_rc = prc0
+  let mut running = true
+  if prc0 != 0 {
+    log_str("present rc=" + prc0.to_string() + " (initial) — stopping")
+    running = false
+  }
+  let evbuf : FixedArray[Byte] = FixedArray::make(512, 0)
+  while running {
+    if dirty || animated {
+      let anim_ms = now_ms() - anim_start
+      let tp = now_ms()
+      let (s, l) = compute_and_paint(
+        doc, images, canvas, w, h, hovered, active, focused, anim_ms, true,
+      )
+      let pms = now_ms() - tp
+      paint_ms_total += pms
+      paint_frames += 1
+      if paint_frames > 1 {
+        steady_total += pms
+        steady_frames += 1
+      }
+      last_styles = s
+      last_layout = l
+      last_present_rc = frame_present(w, h, canvas.pixels, w * h * 4)
+      frames_presented += 1
+      dirty = false
+      if last_present_rc != 0 {
+        log_str("present rc=" + last_present_rc.to_string() + " (loop) — stopping")
+        break
+      }
+      let ck = cursor_kind_of(last_styles, hovered)
+      if ck != cursor {
+        cursor = ck
+        window_cursor(ck)
+      }
+    }
+    if quit_requested {
+      break
+    }
+    let timeout = if animated { 16 } else { 250 }
+    let mut rc = event_next(evbuf, 512, timeout)
+    while rc > 0 {
+      match decode_event(evbuf, rc) {
+        Some(ev) => {
+          events_handled += 1
+          if ev.kind == EV_MOVE || ev.kind == EV_DOWN || ev.kind == EV_UP {
+            let px = ev.x.to_int()
+            let py = ev.y.to_int()
+            let hit = hit_at(doc, last_layout, last_styles, px, py)
+            if ev.kind == EV_MOVE {
+              if hit != hovered {
+                hovered = hit
+                dirty = true
+              }
+            } else if ev.kind == EV_DOWN {
+              if hit != hovered {
+                hovered = hit
+                dirty = true
+              }
+              if hit != active {
+                active = hit
+                dirty = true
+              }
+              let f = if is_focusable(doc, hit) { hit } else { -1 }
+              if f != focused {
+                focused = f
+                dirty = true
+              }
+            } else {
+              // EV_UP
+              if active != -1 {
+                active = -1
+                dirty = true
+              }
+            }
+          }
+        }
+        None => ()
+      }
+      rc = event_next(evbuf, 512, 0)
+    }
+    if rc < 0 {
+      quit_requested = true
+    }
+  }
+  if in_window {
+    window_close()
+  }
   let t1 = now_ms()
-  let _ = t_paint_total
-  log_str("present rc=" + rc.to_string() + " elapsed_ms=" + (t1 - t0).to_string())
+  let paint_avg_x100 = if paint_frames > 0 { paint_ms_total * 100 / Int64::from_int(paint_frames) } else { 0 }
+  let steady_avg_x100 = if steady_frames > 0 { steady_total * 100 / Int64::from_int(steady_frames) } else { 0 }
+  log_str("engine: interactive=1 window=" + (if in_window { "1" } else { "0" }) + " elements=" + doc.elements().length().to_string() + " parse_ms=" + (t_parse1 - t_parse0).to_string() + " frames=" + frames_presented.to_string() + " events=" + events_handled.to_string() + " win_open_ms=" + win_open_ms.to_string() + " paint_first_ms=" + paint_first_ms.to_string() + " paint_steady_ms_x100=" + steady_avg_x100.to_string() + " cache_hits=" + cache_hits.val.to_string() + " cache_misses=" + cache_misses.val.to_string() + " cache_bypass=" + cache_bypass.val.to_string())
+  log_str("present rc=" + last_present_rc.to_string() + " elapsed_ms=" + (t1 - t0).to_string())
 }

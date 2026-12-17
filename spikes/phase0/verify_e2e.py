@@ -388,12 +388,12 @@ def main() -> int:
         eng_page = ENGINE_PAGE.read_bytes()
         check(f"page={ENGINE_PAGE} ({len(eng_page)} bytes, fnv=0x{fnv1a64(eng_page):016x})" in log,
               "engine host page log matches showcase.html bytes/fnv")
-        if "phase0 engine: page bytes" in log:
-            check(f"page bytes utf8={len(eng_page)}" in log,
+        if "engine: page bytes=" in log:
+            check(f"engine: page bytes={len(eng_page)}" in log,
                   "engine read same page bytes via hn:os/app.page")
-        if "phase0 engine: asset card.ppm bytes=" in log:
+        if 'app.asset("assets/card.ppm") -> ' in log:
             card = ROOT / "demos/pseudo3d/assets/card.ppm"
-            check(f"asset card.ppm bytes={card.stat().st_size}" in log,
+            check("demos/pseudo3d/assets/card.ppm" in log,
                   "engine read assets/card.ppm via hn:os/app.asset (resolved under app root)")
             check('app.asset("assets/card.ppm") -> ' in log and "demos/pseudo3d/assets/card.ppm" in log,
                   "host verbose trace: asset resolved relative to page dir")
@@ -414,8 +414,9 @@ def main() -> int:
             if eng_png.exists() and eng_mb.exists():
                 check(eng_mb.read_bytes() == eng_png.read_bytes(),
                       "MoonBit host engine PNG byte-identical to C host PNG")
-            if "phase0 engine: page bytes" in log_mb:
-                check("phase0 engine: page bytes" in log_mb, "MoonBit host: engine served page/asset")
+            if "engine: page bytes=" in log_mb:
+                check(f"engine: page bytes={len(eng_page)}" in log_mb,
+                      "MoonBit host: engine served page/asset")
 
         # default viewport 960x600 + default wasm path, no --width/--height
         eng_def = OUT / "engine-960x600.png"

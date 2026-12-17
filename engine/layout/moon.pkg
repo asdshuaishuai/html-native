@@ -1,3 +1,7 @@
 import {
   "hn/engine/dom" @dom,
 }
+
+import {
+  "hn/engine/html" @html,
+} for "wbtest"

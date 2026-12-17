@@ -18,7 +18,10 @@
 | `host/` | host-spike | 薄宿主：Wasmtime C API + `hn:os` 实现 + PNG/窗口；MoonBit native 包装 |
 | `demos/pseudo3d/` | lead / pseudo3d | 伪 3D 组件演示页、资产、截图、基准 |
 
-## `hn:os` Phase 0 最小 ABI（host 与 guest 必须一致）
+## `hn:os` ABI v0.2（Phase 0 兼容；M1 窗口/输入增量）
+
+> v0.2 是 **additive**：Phase 0 的 `hn:os/event poll` 与其余导入保持不动；新 guest 优先使用 `event.next`。
+> 窗口/事件只在 host 以 `--window` / `--events` 启动时进入交互模式；否则 `app.interactive` 返回 0、`window.open` 返回 -1。
 
 模块名/字段名即 wasm import `module` / `name`；MoonBit 侧用 `fn f(...) = "hn:os/xxx" "name"` + `#unsafe_skip_stub_check`，数组参数加 `#borrow(...)` 传线性内存地址。
 
@@ -32,6 +35,42 @@
 | `hn:os/frame` `present` | `(width: i32, height: i32, rgba_ptr: i32, rgba_len: i32) -> i32` | 提交 RGBA8 帧（非预乘）；host 写 PNG/上屏；0=成功 |
 | `hn:os/time` `now_ms` | `() -> i64` | 单调毫秒（基准/动画） |
 | `hn:os/event` `poll` | `(timeout_ms: i32) -> i32` | 0=无事件/超时；1=close/quit；后续扩展 input 事件 |
+
+### v0.2 增量（M1）
+
+| import | 签名（wasm） | 说明 |
+|---|---|---|
+| `hn:os/app` `interactive` | `() -> i32` | 1 = 进入事件循环（`--window` 或 `--events`）；0 = one-shot / bench |
+| `hn:os/window` `open` | `(title_ptr, title_len, w, h, flags, x, y) -> i32` | 0 成功；-1 无窗口能力（headless）；-2 失败。x/y=-32768 表示自动居中 |
+| `hn:os/window` `set_title` | `(ptr, len) -> ()` | 运行期改标题 |
+| `hn:os/window` `set_click_through` | `(on: i32) -> ()` | 运行期鼠标穿透 |
+| `hn:os/window` `cursor` | `(kind: i32) -> ()` | 0 default / 1 pointer / 2 text |
+| `hn:os/window` `close` | `() -> ()` | 关闭窗口（退出由 `event.next` 返回 -1 收口） |
+| `hn:os/event` `next` | `(out_ptr, out_cap, timeout_ms) -> i32` | >0 = 写入字节数；0 = 超时；-1 = 退出（关窗/脚本结束/预算耗尽）；-2 = 错误 |
+
+**窗口 flags**：`0x1` frameless、`0x2` transparent、`0x4` click-through、`0x8` always-on-top、`0x10` no-shadow、`0x20` draggable。
+
+**`event.next` 事件包（小端）**：32 字节头 + `text_len` 字节 UTF-8 文本：
+
+| offset | 类型 | 字段 | 说明 |
+|---|---|---|---|
+| 0 | i32 | kind | 1=move, 2=down, 3=up, 4=scroll, 5=key-down, 6=key-up, 7=text, 8=focus-in, 9=focus-out（10=resize 预留） |
+| 4 | f32 | x | 内容区 CSS px，左上原点 |
+| 8 | f32 | y | 同上，y 向下 |
+| 12 | f32 | dx | scroll：正=右（像素） |
+| 16 | f32 | dy | scroll：正=下（像素） |
+| 20 | i32 | key | down/up：按钮 0=左/1=中/2=右；key-down/up：沿用 `platform/hn_platform.h` 的 `hnp_key` 数值 |
+| 24 | i32 | mods | 沿用 `HN_MOD_*`：1 shift、2 ctrl、4 alt、8 meta |
+| 28 | i32 | text_len | 后随 UTF-8 文本字节数（move/down/up/scroll 为 0） |
+| 32 | u8[] | text | `text_len` 字节 |
+
+> host 侧事件队列上限 256；`out_cap` 至少 512 供 guest 使用；`text_len` 超限时截断并回写实际长度。
+> 坐标约定：内容区 CSS px，y 向下；host 负责把 Cocoa 的下原点/Retina 坐标换算到该口径。
+> 退出：关窗、`--events` 脚本耗尽、`--timeout-ms` 预算耗尽由 `event.next` 返回 -1；guest 结束循环后正常退出。
+
+**manifest → 窗口**：`hn-window`（`WxH` / `WxH@x,y`，manifest 优先于 CLI `--width/--height`）、`hn-title`、`hn-frameless`（默认 1）、`hn-transparent`、`hn-draggable`、`hn-click-through`、`hn-level`（floating→always-on-top；desktop 降级）、`hn-shadow="false"`→no-shadow。`window.open` 成功后 `app.width/height` 返回实际窗口内容尺寸，`frame.present` 按该尺寸校验。
+
+**CLI**：`--window`（真窗）；`--events <file>`（合成事件脚本，可单独或与 `--window` 组合；一行一条：`move x y` / `down x y` / `up x y` / `scroll dx dy x y` / `key down|up <key> [mods]` / `wait ms` / `close`；`#` 注释）；`--out` 在窗口/事件模式保存最后帧；`--frames` 在交互模式下限制 present 次数（默认不限）；`--timeout-ms` 仍为硬预算。
 
 > 约定：`FixedArray[Byte]` 经 `#borrow` 传入 host 时是 guest 线性内存偏移（i32）；host 通过 `wasmtime_caller_export_get(caller, "memory", 6, ...)` 取内存基址读写。**不要**在 guest 用 `@env`/core async（moonrun 专用导入）；`println` 在 wasm executable 下走 `wasi_snapshot_preview1.fd_write`（可用，但诊断统一走 `hn:os/diag.log`；wasm-gc 才走 spectest）。
 >
@@ -105,3 +144,11 @@ bash spikes/phase0/run_e2e.sh --no-build
 - `@keyframes` 未采样；calc()/Grid/伪元素/完整 html5lib 容错等见 `PARSER.md`。
 - 性能：全页 1280×880 稳态 ~31 fps（32.2 ms/帧），未达 60 fps；优化路线见 `docs/pseudo3d-baseline.md` §4。
 - Wasmtime 48.0.2 有 CVE，合入前升 48.0.11/51.0.1；`hn:os` 当前全量注册（无权限裁剪）；C99 旧引擎仍留作 oracle。
+
+
+## M1 完成状态（2026-12-18）
+
+- 入口 `cmd/engine` 现为事件循环：`app.interactive()` 为 0 时保持 one-shot / `hn-bench`（不启用组件缓存；M1 修复了 M0 背景缓存方向 bug，one-shot 现正确输出 `.page` 渐变，静态截图已更新）；为 1 时读 `app.interactive`/`window.open`/`event.next`，驱动 hover/active/focus、命中、光标、声明式 3D 动画与静态组件缓存。
+- 新增：`engine/cmd/engine/{runtime,event}.mbt`、`engine/layout/hit.mbt`（+3 tests）、`hn:os` v0.2 FFI；`paint.mbt` 增加 `anim_ms`、`use_cache`、`hn-spin`/`hn-spin-x`/`hn-wave-speed`、`render_component_cached`；`render/canvas.mbt` 增加 `blit_image_1to1`/`blit_image_copy`/不透明圆角行段快路径/背景缓存。
+- 测试：`cd engine && moon test --target native` → **57 passed / 0 failed**；host e2e `spikes/window/run_e2e.sh` → **146/146**；Phase 0 回归 114/114。详见 `docs/phase1-window-input.md`、`host/README.md`、`spikes/window/README.md`。
+- 已知限制：文本仍为位图 ASCII（M2 文本栈）；CSS 3D 仍为 `.tilt-card` 映射（M4 通用合成）；无 resize/HiDPI/IME；hover 33–45 ms/帧、动画 30–32 ms/帧 @1280×880（M4 冲刺 60 fps）。

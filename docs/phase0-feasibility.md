@@ -72,3 +72,8 @@ bash spikes/phase0/run_e2e.sh --no-build          # host-spike 114 项 e2e
 ## 5. 结论
 - **基座可行性：通过。** MoonBit/wasm 引擎 + WASI P1 + `hn:os` + Wasmtime 薄宿主（C 与 MoonBit native 两种）在真实 HTML/CSS/布局/软光栅/3D 垂直切片上跑通；性能量级可接受，瓶颈清晰（填充率/文本/网络/窗口）。
 - **可以进入 Phase 1**：先把"真窗 + 输入 + 文本/图片管线 + 现有示例对等"打通，再做网络/能力宿主/GPU；保持 C99 oracle 与 `HN_ENGINE` 回退直到对等。
+
+
+## 6. M1 进展（2026-12-18 补记）
+
+M1 真窗/输入/交互式伪 3D 已完成并通过验证，见 `docs/phase1-window-input.md`：宿主 e2e 146/146（含 cocoa_probe 61/61）、Phase 0 回归 114/114、引擎 native 57/57；`hn:os` ABI v0.2（window/event.next/interactive）、`--window`/`--events`、hover/active/focus、`hn-spin`/`hn-wave-speed` 动画、组件缓存均已落地。本机桌面锁屏，OS 级真实键鼠需解锁桌面人工验收；hover 稳态 33–45 ms/帧、动画 30–32 ms/帧（未完全达到 M1 的 hover ≤25 ms 目标，M4 性能继续）。

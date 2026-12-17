@@ -274,6 +274,80 @@ pub fn Canvas::fill_round_rect(
   }
   let px = self.pixels
   let width = self.width
+  // 不透明快路径：每行按解析内缩量填中间整段（整数字节写），仅左右边带逐像素 SDF 抗锯齿。
+  if c.a >= 255 {
+    let rr : Float = radius.max(0.0).min(hw.min(hh))
+    let rb = c.r.to_byte()
+    let gb = c.g.to_byte()
+    let bb = c.b.to_byte()
+    let mut yy = by0
+    while yy < by1 {
+      let py = to_f(yy) + 0.5
+      let mut inset : Float = 0.0
+      if rr > 0.0 {
+        let dy_top = (y + rr) - py
+        let dy_bot = py - (y + h - rr)
+        let dy = dy_top.max(dy_bot).max(0.0)
+        if dy > 0.0 && dy < rr {
+          let t = rr * rr - dy * dy
+          if t > 0.0 {
+            inset = rr - t.sqrt()
+          } else {
+            inset = rr
+          }
+        }
+      }
+      let i0 = (x + inset).ceil().to_int().max(bx0)
+      let i1 = (x + w - inset).floor().to_int().min(bx1)
+      let has_span = i0 < i1
+      if has_span {
+        let mut o = (yy * width + i0) * 4
+        let mut xx = i0
+        while xx < i1 {
+          px[o] = rb
+          px[o + 1] = gb
+          px[o + 2] = bb
+          px[o + 3] = b'\xFF'
+          o += 4
+          xx += 1
+        }
+      }
+      // 左右边带（或整行，若无内段）用 SDF 抗锯齿
+      let e0 = if has_span { bx0 } else { bx0 }
+      let e1 = if has_span { i0 } else { bx1 }
+      if e0 < e1 {
+        let mut xx = e0
+        while xx < e1 {
+          let pxf = to_f(xx) + 0.5
+          let d = sdf_round_rect(pxf, py, cx, cy, hw, hh, radius)
+          let cov : Float = ((0.5 : Float) - d).clamp(min=0.0, max=1.0)
+          if cov > 0.0 {
+            let a = clamp_u8(to_f(c.a) * cov)
+            if a > 0 {
+              put_px(px, width, xx, yy, c.r, c.g, c.b, a)
+            }
+          }
+          xx += 1
+        }
+      }
+      let f0 = if has_span { i1 } else { bx1 }
+      let mut xx = f0
+      while xx < bx1 {
+        let pxf = to_f(xx) + 0.5
+        let d = sdf_round_rect(pxf, py, cx, cy, hw, hh, radius)
+        let cov : Float = ((0.5 : Float) - d).clamp(min=0.0, max=1.0)
+        if cov > 0.0 {
+          let a = clamp_u8(to_f(c.a) * cov)
+          if a > 0 {
+            put_px(px, width, xx, yy, c.r, c.g, c.b, a)
+          }
+        }
+        xx += 1
+      }
+      yy += 1
+    }
+    return
+  }
   let mut yy = by0
   while yy < by1 {
     let py = to_f(yy) + 0.5
@@ -572,6 +646,72 @@ pub fn Canvas::blit_image(
   blit_region(self, img, 0.0, 0.0, to_f(img.width), to_f(img.height), dx, dy, dw, dh, filter)
 }
 
+/// 1:1 图像合成（源目标同尺寸、无缩放；源像素 0/255 快路径，部分 alpha 做 source-over；遵守 clip）。
+pub fn Canvas::blit_image_1to1(self : Canvas, img : Image, dx : Int, dy : Int) -> Unit {
+  if img.width <= 0 || img.height <= 0 {
+    return
+  }
+  let x0 = dx.max(self.clip_x0)
+  let y0 = dy.max(self.clip_y0)
+  let x1 = (dx + img.width).min(self.clip_x1)
+  let y1 = (dy + img.height).min(self.clip_y1)
+  if x0 >= x1 || y0 >= y1 {
+    return
+  }
+  let px = self.pixels
+  let width = self.width
+  let spx = img.pixels
+  let sw = img.width
+  let mut yy = y0
+  while yy < y1 {
+    let mut xx = x0
+    while xx < x1 {
+      let si = ((yy - dy) * sw + (xx - dx)) * 4
+      let a = spx[si + 3].to_int()
+      if a != 0 {
+        let di = (yy * width + xx) * 4
+        if a == 255 {
+          px[di] = spx[si]
+          px[di + 1] = spx[si + 1]
+          px[di + 2] = spx[si + 2]
+          px[di + 3] = b'\xFF'
+        } else {
+          let da = px[di + 3].to_int()
+          if da == 0 {
+            px[di] = spx[si]
+            px[di + 1] = spx[si + 1]
+            px[di + 2] = spx[si + 2]
+            px[di + 3] = spx[si + 3]
+          } else {
+            let sa = to_f(a) / 255.0
+            let inv : Float = 1.0 - sa
+            if da == 255 {
+              px[di] = clamp_u8(to_f(px[di].to_int()) * inv + to_f(spx[si].to_int()) * sa).to_byte()
+              px[di + 1] = clamp_u8(to_f(px[di + 1].to_int()) * inv + to_f(spx[si + 1].to_int()) * sa).to_byte()
+              px[di + 2] = clamp_u8(to_f(px[di + 2].to_int()) * inv + to_f(spx[si + 2].to_int()) * sa).to_byte()
+              px[di + 3] = b'\xFF'
+            } else {
+              let da_s = to_f(da) / 255.0
+              let oa = sa + da_s * inv
+              if oa <= 0.0 {
+                px[di + 3] = 0
+              } else {
+                let inv_oa : Float = 1.0 / oa
+                px[di] = clamp_u8((to_f(spx[si].to_int()) * sa + to_f(px[di].to_int()) * da_s * inv) * inv_oa).to_byte()
+                px[di + 1] = clamp_u8((to_f(spx[si + 1].to_int()) * sa + to_f(px[di + 1].to_int()) * da_s * inv) * inv_oa).to_byte()
+                px[di + 2] = clamp_u8((to_f(spx[si + 2].to_int()) * sa + to_f(px[di + 2].to_int()) * da_s * inv) * inv_oa).to_byte()
+                px[di + 3] = clamp_u8(oa * 255.0).to_byte()
+              }
+            }
+          }
+        }
+      }
+      xx += 1
+    }
+    yy += 1
+  }
+}
+
 /// 1:1 直接拷贝图像像素（不混合；仅用于不透明缓存背景/不透明贴图；遵守 clip）。
 pub fn Canvas::blit_image_copy(self : Canvas, img : Image, dx : Int, dy : Int) -> Unit {
   if img.width <= 0 || img.height <= 0 {
@@ -586,12 +726,18 @@ pub fn Canvas::blit_image_copy(self : Canvas, img : Image, dx : Int, dy : Int) -
   }
   let n = x1 - x0
   let sx = x0 - dx
+  // 整帧 1:1（页面背景缓存的主路径）→ 单次连续 blit，避免逐行调用。
+  if x0 == 0 && y0 == 0 && x1 == self.width && y1 == self.height &&
+      self.width == img.width && self.height == img.height && dx == 0 && dy == 0 {
+    img.pixels.blit_to(self.pixels, len=self.width * self.height * 4)
+    return
+  }
   let mut yy = y0
   while yy < y1 {
     let srow = ((yy - dy) * img.width + sx) * 4
     let drow = (yy * self.width + x0) * 4
-    self.pixels.blit_to(
-      img.pixels,
+    img.pixels.blit_to(
+      self.pixels,
       len=n * 4,
       src_offset=srow,
       dst_offset=drow,

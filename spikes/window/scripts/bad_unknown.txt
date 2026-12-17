@@ -1,0 +1,3 @@
+# Bad command on line 2 -> usage error (exit 2).
+move 1 2
+bogus 3

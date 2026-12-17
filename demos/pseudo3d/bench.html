@@ -26,7 +26,7 @@
 <body>
   <div class="page">
     <div class="title">PSEUDO 3D / BENCH 120</div>
-    <div class="subtitle">wasm soft raster / 1280x880 / CSS 3D cards + image mesh + cube scene</div>
+    <div class="subtitle">wasm soft raster / 1280x880 / animated CSS 3D card + mesh + cube scene</div>
     <div class="row">
       <div class="panel">
         <div class="label">CSS 3D / 2 layered cards</div>
@@ -41,13 +41,13 @@
       <div class="panel">
         <div class="label">hn-mesh / 40x26 wave</div>
         <div class="mesh-box">
-          <hn-mesh src="assets/mesh.ppm" cols="40" rows="26" effect="wave" amplitude="20" phase="0.8" width="352" height="248"></hn-mesh>
+          <hn-mesh src="assets/mesh.ppm" cols="40" rows="26" effect="wave" amplitude="20" phase="0.8" hn-wave-speed="1.0" width="352" height="248"></hn-mesh>
         </div>
       </div>
       <div class="panel">
         <div class="label">hn-scene / cube + lights</div>
         <div class="scene-box">
-          <hn-scene width="352" height="248" background="#0b1024" camera="perspective 42deg">
+          <hn-scene width="352" height="248" background="#0b1024" camera="perspective 42deg" hn-spin="14">
             <hn-mesh geo="box" src="assets/cube.ppm" scale="0.92" rotate="0 28 0" />
             <hn-light type="directional" dir="-1 -2 -1" intensity="1.15" />
             <hn-light type="ambient" intensity="0.38" />

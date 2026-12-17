@@ -1,0 +1,11 @@
+# Headless --events script: pointer (move/down/up), scroll, keys, close.
+# Events are due at t=0 unless preceded by `wait`; `close` ends event.next (-1).
+move 100 80
+down 100 80
+up 100 80
+scroll 12 34 120 90
+key down a
+key up a
+key down escape
+wait 40
+close
