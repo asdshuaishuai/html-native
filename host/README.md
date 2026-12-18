@@ -349,5 +349,5 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 
 - **新增 import**：`hn:os/system request`（`sys://` 路由 → HTML 片段；`store` 进程内 KV、`clipboard`、`notify` 受控简化、`open` no-op/受控）、`hn:os/net {connect,read,write,close}`（fd 表 1..16；阻塞 connect 5s / read-write 10s 超时；`--allow-host h1,h2` 或 `HN_ALLOW_HOST`，`*` 全放行、空拒绝；`localhost/127.0.0.1` 不自动放行）。
 - **注册**：`host/hn_host.c` 末尾 `hn_os` import 表含上述 6 项；guest 指针/长度校验；cleanup 关闭 fd。`host/build.sh` 无新增 framework（POSIX socket/poll）。
-- **验证**：`engine/net` 8 + `engine/hx` 6 native 测试；`spikes/hx/run_e2e.sh` **22/22**（sys:// hx + 本地 HTTP 18080 allow/deny/manifest）；M1/M2 e2e 146/146 + 114/114；`spikes/parity` 无回归。`spikes/net/run_e2e.sh` **252/252**（C/MB host 各 126：sys 路由/非法参数/allowlist/HTTP/部分读写/fd 上限/DNS 等）。
+- **验证**：`engine/net` 8 + `engine/hx` 6 native 测试；`spikes/hx/run_e2e.sh` **24/24**（sys:// hx + 本地 HTTP 18080 allow/deny/manifest）；M1/M2 e2e 146/146 + 114/114；`spikes/parity` 无回归。`spikes/net/run_e2e.sh` **252/252**（C/MB host 各 126：sys 路由/非法参数/allowlist/HTTP/部分读写/fd 上限/DNS 等）。
 - **已知**：同步阻塞；`https`/TLS、重定向、keep-alive、gzip、IPv6 未做；store 不落盘；daemon/CLI 协议与 manifest 全量权限未做（见 `docs/phase1-network-agent.md` §5）；`sys://` 默认允许（对齐 C99 示例）。
