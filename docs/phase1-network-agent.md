@@ -44,6 +44,7 @@
 | `cd engine && moon test --target native` | **103/103**（M2 89 + net 8 + hx 6） |
 | `spikes/hx/run_e2e.sh --no-build` | **24/24**（sys:// hx 6 场景 + http allow/deny/manifest/redirect） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
+| `python3 spikes/daemon/run_e2e.py` | **9/9**（`--daemon` stdin JSON-lines：ping/event/shot/close + 点击后 hx 换入帧变化 + unsupported op） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
 | `spikes/parity/run_parity.sh --compare-only` | 与 M2 最终一致（0 PASS/3 PARTIAL/6 FAIL/1 UNSUPPORTED；body margin 改动仅影响 hx 页） |
@@ -52,11 +53,11 @@
 
 ## 5. 未完成 / 后续（诚实清单）
 
-- **daemon/CLI 协议**：`tools/hn_daemon.c` 的 JSON-lines/命令协议与 `hn open/event/shot/text` CLI 兼容**未实现**；当前 agent 入口为现有 `hn-host --page … --out … [--events …]`/真窗 `--window`。`.hnapp`、签名、daemon socket 鉴权未做。
+- **daemon/CLI 协议**：`--daemon` **最小子集已实现**（headless 单页 stdin JSON-lines：`ping`/`event`（move/down/up/click/scroll，坐标命中）/`shot`（PNG/PPM）/`close`；`spikes/daemon/run_e2e.py` 9/9）。**未实现**：C99 多应用 `open/update/list/text/eval/dom`、Unix socket/多客户端、窗口 spawn、按 `target` id 事件、`hn` CLI 兼容；`.hnapp`、签名、daemon socket 鉴权未做。当前 agent 入口为 `hn-host --page … --out … [--events …]`/真窗 `--window`/`--daemon` 子集。
 - **权限模型**：仅 `hn:os/net` allowlist（CLI/env + manifest `hn-net`）强制；`sys://` 默认允许；`hn-system`/`hn-kv`/`hn-clipboard`/`hn-notify` 的 manifest 默认拒绝/授权未接入。
 - **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
 - **KV/系统**：store 仅进程内内存（不落盘）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
 - **hx 语义**：点击只对 trigger 含 click/缺省的载体执行（htmx 语义；C99 任意点击最近载体即执行）；`load` 为启动快照一次（新换入内容里的 load 不自动跑）；`form_encode` 编码整文档（非单 form）；`select` 不提交；`hx-include` 局部范围不支持。
 - **DOM**：无真实节点删除/insert_before；ghost 节点对 `by_id` 可见；outerHTML 同 id 替换后查找可能命中 ghost（M4 修 DOM API）。
-- **M4 计划**：非阻塞网络状态机 + HTTPS 决策；daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。
+- **M4 计划**：非阻塞网络状态机 + HTTPS 决策；完整 daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。

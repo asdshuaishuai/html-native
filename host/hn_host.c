@@ -214,6 +214,12 @@ typedef struct {
   int script_events;
   int win_events;
 
+  /* M3 daemon (stdin JSON-lines subset) */
+  bool daemon;
+  bool daemon_eof;
+  char daemon_buf[65536];
+  size_t daemon_len;
+
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
 
@@ -435,6 +441,212 @@ static void host_window_event(void *ud, const hn_event_t *ev) {
 static void host_window_close(void *ud) {
   hn_host_t *st = (hn_host_t *)ud;
   st->win_close_requested = true;
+}
+
+/* ------------------------------------------------------------------------- */
+/* M3 daemon: stdin JSON-lines subset (single page, headless)                */
+/*                                                                           */
+/* Ops: ping, event(move/down/up/click/scroll), shot(path), close.            */
+/* open/update/list/eval/dom/text/... are NOT supported in this M3 subset.    */
+/* Responses are one JSON line on stdout; logs stay on stderr.               */
+/* ------------------------------------------------------------------------- */
+
+static bool write_png(const char *path, int32_t w, int32_t h,
+                      const uint8_t *rgba, char *err, size_t err_sz);
+static bool write_ppm(const char *path, int32_t w, int32_t h,
+                      const uint8_t *rgba, char *err, size_t err_sz);
+
+static void daemon_respond(const char *json) {
+  fputs(json, stdout);
+  fputc('\n', stdout);
+  fflush(stdout);
+}
+
+static const char *json_field_ptr(const char *line, const char *key) {
+  char pat[64];
+  snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char *p = strstr(line, pat);
+  if (!p) return NULL;
+  p += strlen(pat);
+  while (*p == ' ' || *p == '\t') p++;
+  if (*p != ':') return NULL;
+  p++;
+  while (*p == ' ' || *p == '\t') p++;
+  return p;
+}
+
+static bool json_field_str(const char *line, const char *key, char *out,
+                           size_t cap) {
+  const char *p = json_field_ptr(line, key);
+  if (!p || *p != '"') return false;
+  p++;
+  size_t i = 0;
+  while (*p && *p != '"') {
+    char c = *p++;
+    if (c == '\\' && *p) {
+      c = *p++;
+      if (c == 'n') c = '\n';
+      else if (c == 'r') c = '\r';
+      else if (c == 't') c = '\t';
+    }
+    if (i + 1 < cap) out[i++] = c;
+  }
+  if (*p != '"') return false;
+  out[i] = 0;
+  return true;
+}
+
+static bool json_field_num(const char *line, const char *key, double *out) {
+  const char *p = json_field_ptr(line, key);
+  if (!p) return false;
+  char *end = NULL;
+  errno = 0;
+  double v = strtod(p, &end);
+  if (end == p || errno) return false;
+  *out = v;
+  return true;
+}
+
+static void daemon_handle_line(hn_host_t *st, const char *line) {
+  char op[32] = {0};
+  if (!json_field_str(line, "op", op, sizeof(op)) || !op[0]) {
+    daemon_respond("{\"ok\":false,\"error\":\"missing op\"}");
+    return;
+  }
+  if (strcmp(op, "ping") == 0) {
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "{\"ok\":true,\"engine\":\"moonbit\",\"impl\":\"moonbit-wasm\",\"w\":%d,\"h\":%d,\"daemon\":\"m3-subset\"}",
+             st->width, st->height);
+    daemon_respond(buf);
+  } else if (strcmp(op, "event") == 0) {
+    char kind[24] = {0};
+    if (!json_field_str(line, "kind", kind, sizeof(kind)) || !kind[0]) {
+      daemon_respond("{\"ok\":false,\"error\":\"event: missing kind\"}");
+      return;
+    }
+    double x = 0, y = 0, dx = 0, dy = 0;
+    json_field_num(line, "x", &x);
+    json_field_num(line, "y", &y);
+    json_field_num(line, "dx", &dx);
+    json_field_num(line, "dy", &dy);
+    hn_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    bool ok = true;
+    if (strcmp(kind, "click") == 0) {
+      ev.kind = HN_EV_DOWN;
+      ev.x = (float)x; ev.y = (float)y;
+      ok = evq_push(st, &ev);
+      ev.kind = HN_EV_UP;
+      ok = evq_push(st, &ev) && ok;
+    } else if (strcmp(kind, "move") == 0 || strcmp(kind, "down") == 0 ||
+               strcmp(kind, "up") == 0) {
+      ev.kind = strcmp(kind, "move") == 0 ? HN_EV_MOVE
+                : (strcmp(kind, "down") == 0 ? HN_EV_DOWN : HN_EV_UP);
+      ev.x = (float)x; ev.y = (float)y;
+      ok = evq_push(st, &ev);
+    } else if (strcmp(kind, "scroll") == 0) {
+      ev.kind = HN_EV_SCROLL;
+      ev.x = (float)x; ev.y = (float)y;
+      ev.dx = (float)dx; ev.dy = (float)dy;
+      ok = evq_push(st, &ev);
+    } else {
+      daemon_respond("{\"ok\":false,\"error\":\"event: kind not supported (move/down/up/click/scroll)\"}");
+      return;
+    }
+    daemon_respond(ok ? "{\"ok\":true}"
+                      : "{\"ok\":false,\"error\":\"event queue full\"}");
+  } else if (strcmp(op, "shot") == 0) {
+    char path[1024] = {0};
+    if (!json_field_str(line, "path", path, sizeof(path)) || !path[0]) {
+      daemon_respond("{\"ok\":false,\"error\":\"shot: missing path\"}");
+      return;
+    }
+    if (!st->frame || st->frame_w <= 0 || st->frame_h <= 0) {
+      daemon_respond("{\"ok\":false,\"error\":\"shot: no frame presented yet\"}");
+      return;
+    }
+    char err[256] = {0};
+    bool ok = str_ends_with_ci(path, ".ppm")
+                  ? write_ppm(path, st->frame_w, st->frame_h, st->frame, err, sizeof(err))
+                  : write_png(path, st->frame_w, st->frame_h, st->frame, err, sizeof(err));
+    char buf[1200];
+    if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
+    else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
+    daemon_respond(buf);
+  } else if (strcmp(op, "close") == 0) {
+    st->exit_requested = true;
+    daemon_respond("{\"ok\":true}");
+  } else {
+    daemon_respond("{\"ok\":false,\"error\":\"daemon M3 subset supports only ping/event/shot/close (start host with --page)\"}");
+  }
+}
+
+static void daemon_process_buffered(hn_host_t *st) {
+  for (;;) {
+    char *nl = memchr(st->daemon_buf, '\n', st->daemon_len);
+    if (!nl) break;
+    size_t n = (size_t)(nl - st->daemon_buf);
+    size_t off = n + 1;
+    if (n > 0 && st->daemon_buf[n - 1] == '\r') n--;
+    char line[4096];
+    size_t cp = n < sizeof(line) - 1 ? n : sizeof(line) - 1;
+    memcpy(line, st->daemon_buf, cp);
+    line[cp] = 0;
+    memmove(st->daemon_buf, st->daemon_buf + off, st->daemon_len - off);
+    st->daemon_len -= off;
+    daemon_handle_line(st, line);
+    if (st->exit_requested) return;
+  }
+}
+
+static void daemon_poll(hn_host_t *st, int wait_ms) {
+  int64_t deadline = elapsed_ms(st) + (wait_ms > 0 ? wait_ms : 0);
+  for (;;) {
+    if (st->exit_requested || st->evq.count > 0) return;
+    int64_t remain = deadline - elapsed_ms(st);
+    if (remain < 0) remain = 0;
+    if (wait_ms <= 0 && remain <= 0) {
+      // 非阻塞：仅当有数据可读时处理
+      struct pollfd pfd = {.fd = 0, .events = POLLIN};
+      int pr = poll(&pfd, 1, 0);
+      if (pr > 0 && (pfd.revents & (POLLIN | POLLHUP))) {
+        char tmp[4096];
+        ssize_t n = read(0, tmp, sizeof(tmp));
+        if (n > 0) {
+          if (st->daemon_len + (size_t)n > sizeof(st->daemon_buf))
+            n = (ssize_t)(sizeof(st->daemon_buf) - st->daemon_len);
+          memcpy(st->daemon_buf + st->daemon_len, tmp, (size_t)n);
+          st->daemon_len += (size_t)n;
+          daemon_process_buffered(st);
+        } else if (n == 0) {
+          st->daemon_eof = true;
+          st->exit_requested = true;
+        }
+      }
+      return;
+    }
+    int slice = remain > 20 ? 20 : (int)remain;
+    struct pollfd pfd = {.fd = 0, .events = POLLIN};
+    int pr = poll(&pfd, 1, slice);
+    if (pr > 0 && (pfd.revents & (POLLIN | POLLHUP))) {
+      char tmp[4096];
+      ssize_t n = read(0, tmp, sizeof(tmp));
+      if (n > 0) {
+        if (st->daemon_len + (size_t)n > sizeof(st->daemon_buf))
+          n = (ssize_t)(sizeof(st->daemon_buf) - st->daemon_len);
+        memcpy(st->daemon_buf + st->daemon_len, tmp, (size_t)n);
+        st->daemon_len += (size_t)n;
+        daemon_process_buffered(st);
+        if (st->exit_requested || st->evq.count > 0) return;
+      } else if (n == 0) {
+        st->daemon_eof = true;
+        st->exit_requested = true;
+        return;
+      }
+    }
+    if (elapsed_ms(st) >= deadline) return;
+  }
 }
 
 /* ---- --events script parsing (engine/README.md CLI format) ---- */
@@ -778,6 +990,7 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
   int64_t deadline = timeout_ms >= 0 ? entry + (int64_t)timeout_ms : INT64_MAX;
   script_ensure_started(st);
   for (;;) {
+    if (st->daemon) daemon_poll(st, 0);
     int64_t now = elapsed_ms(st);
     if (st->timeout_ms > 0 && now >= st->timeout_ms) {
       if (!st->timeout_hit) {
@@ -842,7 +1055,10 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
     }
     if (wait < 0) wait = 0;
     if (wait > 1000) wait = 1000;
-    if (st->win_open) {
+    if (st->daemon) {
+      daemon_poll(st, (int)wait);
+      continue;
+    } else if (st->win_open) {
       if (hn_window_pump((int)wait) > 0) continue;
     } else if (wait > 0) {
       sleep_ms(wait);
@@ -1221,7 +1437,9 @@ static wasm_trap_t *cb_event_poll(void *env, wasmtime_caller_t *caller,
       int64_t remain = st->timeout_ms - elapsed_ms(st);
       if (remain < wait) wait = remain > 0 ? remain : 0;
     }
-    if (wait > 0) {
+    if (st->daemon) {
+      daemon_poll(st, (int)wait);
+    } else if (wait > 0) {
       if (st->win_open)
         hn_window_pump((int)wait);
       else
@@ -2366,6 +2584,7 @@ static void print_usage(FILE *out, const char *argv0) {
           "                      (default %d; only the last frame is written; in\n"
           "                      --window/--events mode optional present limit)\n"
           "  --window            open a native macOS window and run the event loop\n"
+          "  --daemon            stdin JSON-lines subset (ping/event/shot/close; headless, --page)\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
           "                      wait/close; # comments); headless or with --window\n"
           "  --allow-host <list> comma-separated hostnames allowed for\n"
@@ -2411,6 +2630,9 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
   st->headless = true;
   st->window_mode = false;
   st->interactive = false;
+  st->daemon = false;
+  st->daemon_eof = false;
+  st->daemon_len = 0;
   st->frames_limited = false;
   bool frames_given = false;
   for (int i = 1; i < argc; i++) {
@@ -2434,6 +2656,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
     } else if (strcmp(a, "--frames") == 0 && i + 1 < argc) {
       if (!parse_i32(argv[++i], &st->frames)) return 2;
       frames_given = true;
+    } else if (strcmp(a, "--daemon") == 0) {
+      st->daemon = true;
     } else if (strcmp(a, "--events") == 0 && i + 1 < argc) {
       st->events_path = argv[++i];
     } else if (strcmp(a, "--allow-host") == 0 && i + 1 < argc) {
@@ -2462,7 +2686,7 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
     fprintf(stderr, "[host] invalid viewport %dx%d\n", st->width, st->height);
     return 2;
   }
-  st->interactive = st->window_mode || st->events_path != NULL;
+  st->interactive = st->window_mode || st->events_path != NULL || st->daemon;
   if (st->interactive) {
     st->frames_limited = frames_given;
     if (!frames_given) st->frames = 0;
