@@ -2,6 +2,8 @@
 
 `demos/scene3d/scene.html`：`<hn-scene>` 内 `<hn-mesh src="cube.obj" color="#7fd0c0" hn-spin="30" wireframe />`。`cube.obj` 为简单立方体（6 个四边形面）；引擎从 app_root 读取 OBJ（`hn:os/app.asset`），`@scene.Mesh::from_obj` 解析，按包围盒自动居中/缩放，透视相机 + 默认三点棚光 + 深度缓冲 + 线框，`hn-spin` 驱动自旋（动画缓存）。截图：`screenshots/scene.png`。
 
+`geo.html`：`<hn-mesh geo="sphere">` + `<hn-light type="ambient|directional">` + `camera/target/fov`；截图 `screenshots/geo.png`。
+
 复现：
 ```
 ./host/build/hn-host --page demos/scene3d/scene.html --app-root demos/scene3d \

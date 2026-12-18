@@ -580,6 +580,81 @@ fn child_mesh_node(doc : @dom.Document, node : Int) -> Int {
   -1
 }
 
+fn scene_draw_geo(
+  canvas : @render.Canvas,
+  node : Int,
+  b : @layout.Box,
+  mesh : @scene.Mesh,
+  mcol : @render.Color,
+  bg : @render.Color,
+  rot : Array[Double],
+  spin : Double,
+  spin_x : Double,
+  wire : Bool,
+  eye : Array[Double],
+  target : Array[Double],
+  fov : Double,
+  lights : Array[(Double, Double, Double, Double)],
+  ambient : Double?,
+  use_cache : Bool,
+  key_prefix : String,
+  anim_ms : Int64,
+) -> Unit {
+  let spin_t = anim_ms.to_double() / 1000.0
+  let ry = (if rot.length() >= 2 { rot[1] } else { 0.0 }) + spin_t * spin
+  let rx = (if rot.length() >= 1 { rot[0] } else { 0.0 }) + spin_t * spin_x
+  let rz = if rot.length() >= 3 { rot[2] } else { 0.0 }
+  let model = @scene.mat4_mul(
+    @scene.mat4_rotate_y(Float::from_double(ry)),
+    @scene.mat4_mul(@scene.mat4_rotate_x(Float::from_double(rx)), @scene.mat4_rotate_z(Float::from_double(rz))),
+  )
+  let ex = if eye.length() >= 3 { eye[0] } else { 0.0 }
+  let ey = if eye.length() >= 3 { eye[1] } else { 1.2 }
+  let ez = if eye.length() >= 3 { eye[2] } else { 3.2 }
+  let tx = if target.length() >= 3 { target[0] } else { 0.0 }
+  let ty = if target.length() >= 3 { target[1] } else { 0.0 }
+  let tz = if target.length() >= 3 { target[2] } else { 0.0 }
+  let animated2 = key_prefix.contains("anim=1")
+  let key = "geo|" + key_prefix + "|" + box_key(b) + "|" + rot_key_str(rot) + "|" + (spin_t * spin).to_string() + "|" + (spin_t * spin_x).to_string() + "|" + wire.to_string() + "|" + mcol.r.to_string() + "," + mcol.g.to_string() + "," + mcol.b.to_string() + "," + mcol.a.to_string() + "|" + bg.r.to_string() + "," + bg.g.to_string() + "," + bg.b.to_string() + "," + bg.a.to_string()
+  render_component_cached(canvas, node, b, key, animated2, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
+    let cam = @scene.Camera::perspective(
+      @scene.vec3(Float::from_double(ex), Float::from_double(ey), Float::from_double(ez)),
+      @scene.vec3(Float::from_double(tx), Float::from_double(ty), Float::from_double(tz)),
+      @scene.vec3(0.0, 1.0, 0.0),
+      Float::from_double(fov),
+      0.1,
+      100.0,
+    )
+    let scene = @scene.Scene::new(cam)
+    scene.background = bg
+    scene.wireframe = wire
+    if lights.length() > 0 {
+      scene.clear_lights()
+      let a = match ambient { Some(v) => v; None => 0.25 }
+      scene.set_ambient(Float::from_double(a), Float::from_double(a), Float::from_double(a))
+      for l in lights {
+        scene.add_dir_light(Float::from_double(l.0), Float::from_double(l.1), Float::from_double(l.2), Float::from_double(l.3), Float::from_double(l.3), Float::from_double(l.3))
+      }
+    } else {
+      match ambient {
+        Some(a) => scene.set_ambient(Float::from_double(a), Float::from_double(a), Float::from_double(a))
+        None => ()
+      }
+    }
+    let mat = @render.Material::new(mcol)
+    let _ = scene.add_node(mesh, mat, model)
+    let _ = @scene.render_scene(c, scene, vp)
+  })
+}
+
+fn rot_key_str(rot : Array[Double]) -> String {
+  (if rot.length() >= 1 { rot[0].to_string() } else { "0" }) + "," + (if rot.length() >= 2 { rot[1].to_string() } else { "0" }) + "," + (if rot.length() >= 3 { rot[2].to_string() } else { "0" })
+}
+
+fn has_attr_anim_key(k : String) -> Bool {
+  k.contains("anim=1")
+}
+
 fn paint_scene(
   doc : @dom.Document,
   node : Int,
@@ -607,6 +682,13 @@ fn paint_scene(
   let mut wire = false
   let mut light_intensity = 1.0
   let mut ambient = 0.38
+  let mut geo = attr_str(doc, node, "geo")
+  let mut mesh_color = attr_str(doc, node, "color")
+  let mut cam_eye = split_float_ws(attr_str(doc, node, "camera"))
+  let mut cam_target = split_float_ws(attr_str(doc, node, "target"))
+  let mut fov = attr_float(doc, node, "fov", 45.0)
+  let lights : Array[(Double, Double, Double, Double)] = []
+  let mut ambient_opt : Double? = None
   for k in doc.children(node) {
     if doc.is_element(k) {
       let tag = doc.tag(k)
@@ -616,14 +698,30 @@ fn paint_scene(
         let r = split_float_ws(attr_str(doc, k, "rotate"))
         if r.length() > 0 { rot = r }
         if doc.has_attr(k, "wireframe") { wire = true }
+        let g = attr_str(doc, k, "geo")
+        if g != "" { geo = g }
+        let mc = attr_str(doc, k, "color")
+        if mc != "" { mesh_color = mc }
       } else if tag == "hn-light" {
         let ty = attr_str(doc, k, "type")
         let inten = attr_float(doc, k, "intensity", 1.0)
         if ty == "ambient" {
           ambient = inten
+          ambient_opt = Some(inten)
         } else {
           light_intensity = inten
+          let d = split_float_ws(attr_str(doc, k, "dir"))
+          if d.length() >= 3 {
+            lights.push((d[0], d[1], d[2], inten))
+          }
         }
+      } else if tag == "hn-camera" {
+        let p = split_float_ws(attr_str(doc, k, "pos"))
+        if p.length() >= 3 { cam_eye = p }
+        let t = split_float_ws(attr_str(doc, k, "target"))
+        if t.length() >= 3 { cam_target = t }
+        let f = attr_float(doc, k, "fov", 0.0)
+        if f > 0.0 { fov = f }
       }
     }
   }
@@ -636,6 +734,23 @@ fn paint_scene(
   let spin_y = t_s * spin
   let spin_xv = t_s * spin_x
   let animated = has_attr_anim(doc, node, "hn-spin") || has_attr_anim(doc, node, "hn-spin-x")
+  // M4：内置几何（geo=sphere|cylinder|plane|box）+ 相机/灯光属性 → 通用场景渲染。
+  if geo != "" && geo != "box" && !(src.length() > 4 && src[src.length() - 4:].to_owned().to_lower() == ".obj") {
+    let mesh = match geo {
+      "sphere" => @scene.Mesh::sphere(1.0, 28, 18)
+      "cylinder" => @scene.Mesh::cylinder(0.8, 2.0, 28)
+      "plane" => @scene.Mesh::plane(2.4, 2.4, 1, 1)
+      _ => @scene.Mesh::box(2.0, 2.0, 2.0)
+    }
+    let mut mcol = @render.rgba(127, 208, 192, 255)
+    match @css.parse_color_from_string(mesh_color) {
+      Some(c) => mcol = paint_color(c)
+      None => ()
+    }
+    let animated_tag = if has_attr_anim(doc, node, "hn-spin") || has_attr_anim(doc, node, "hn-spin-x") { "anim=1" } else { "anim=0" }
+    scene_draw_geo(canvas, node, b, mesh, mcol, bg, rot, spin, spin_x, wire, cam_eye, cam_target, fov, lights, ambient_opt, use_cache, geo + "|" + animated_tag, anim_ms)
+    return
+  }
   // M4：<hn-scene> + <hn-mesh src="*.obj"> → 通用场景渲染（OBJ 解析/自动居中缩放/光照/深度/线框）。
   if src.length() > 4 && src[src.length() - 4:].to_owned().to_lower() == ".obj" {
     match load_asset(src) {
