@@ -105,23 +105,10 @@ fn parse_int_prefix(s : String) -> Int {
   if any { n } else { 0 }
 }
 
-fn is_attached(doc : @dom.Document, node : Int) -> Bool {
-  let mut cur = node
-  while cur >= 0 {
-    let p = doc.parent(cur)
-    if p < 0 {
-      // 根节点（html/body/document 根）没有 parent；仅接受可达 html 的节点
-      return cur == doc.html || cur == doc.body || cur == 0
-    }
-    cur = p
-  }
-  false
-}
-
 pub fn scan(doc : @dom.Document) -> Array[HxCarrier] {
   let out : Array[HxCarrier] = []
   for id in doc.elements() {
-    if !is_attached(doc, id) {
+    if !doc.is_attached(id) {
       continue
     }
     let mut post = false
@@ -191,7 +178,7 @@ pub fn resolve_target(doc : @dom.Document, carrier : Int, target : String) -> In
     return -1
   }
   for n in doc.elements() {
-    if is_attached(doc, n) {
+    if doc.is_attached(n) {
       match doc.get_attr(n, "id") {
         Some(v) => if v == id {
           return n

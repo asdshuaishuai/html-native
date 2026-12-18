@@ -88,6 +88,7 @@ test "apply_swap inner/append/prepend/outer" {
   assert_true(apply_swap(doc, t, SWAP_OUTER, "<em id=\"n\">N</em>"))
   let body = doc.body
   assert_eq(doc.parent(t), -1)
+  assert_true(doc.by_id("t") is None)
   assert_true(doc.by_id("n") is Some(_))
   assert_true(doc.by_id("x") is Some(_))
   assert_eq(doc.text_content(body), "N")

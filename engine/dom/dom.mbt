@@ -362,11 +362,26 @@ pub fn Document::element_children(self : Document, id : Int) -> Array[Int] {
   out
 }
 
+/// 节点是否仍挂在文档根上（detach 后为 false；供查询过滤 ghost 节点）。
+pub fn Document::is_attached(self : Document, id : Int) -> Bool {
+  if id < 0 || id >= self.nodes.length() {
+    return false
+  }
+  let mut cur = id
+  while cur >= 0 && cur < self.nodes.length() {
+    if cur == self.root {
+      return true
+    }
+    cur = self.nodes[cur].parent
+  }
+  false
+}
+
 pub fn Document::elements(self : Document) -> Array[Int] {
   let out : Array[Int] = []
   let n = self.nodes.length()
   for i in 0..<n {
-    if is_element_kind(self.nodes[i].kind) {
+    if is_element_kind(self.nodes[i].kind) && self.is_attached(i) {
       out.push(i)
     }
   }
@@ -444,7 +459,7 @@ pub fn Document::by_id(self : Document, id_value : String) -> Int? {
   }
   let n = self.nodes.length()
   for i in 0..<n {
-    if is_element_kind(self.nodes[i].kind) {
+    if is_element_kind(self.nodes[i].kind) && self.is_attached(i) {
       match self.get_attr(i, "id") {
         Some(v) => if v == id_value { return Some(i) }
         None => ()
@@ -459,7 +474,7 @@ pub fn Document::elements_by_tag(self : Document, tag : String) -> Array[Int] {
   let lower = tag.to_lower()
   let n = self.nodes.length()
   for i in 0..<n {
-    if is_element_kind(self.nodes[i].kind) && self.nodes[i].tag == lower {
+    if is_element_kind(self.nodes[i].kind) && self.is_attached(i) && self.nodes[i].tag == lower {
       out.push(i)
     }
   }
@@ -470,7 +485,7 @@ pub fn Document::elements_by_class(self : Document, cls : String) -> Array[Int] 
   let out : Array[Int] = []
   let n = self.nodes.length()
   for i in 0..<n {
-    if is_element_kind(self.nodes[i].kind) {
+    if is_element_kind(self.nodes[i].kind) && self.is_attached(i) {
       match self.get_attr(i, "class") {
         Some(v) => if has_class_token(v, cls) { out.push(i) }
         None => ()
@@ -484,7 +499,7 @@ pub fn Document::elements_by_attr(self : Document, name : String) -> Array[Int] 
   let out : Array[Int] = []
   let n = self.nodes.length()
   for i in 0..<n {
-    if is_element_kind(self.nodes[i].kind) && self.has_attr(i, name) {
+    if is_element_kind(self.nodes[i].kind) && self.is_attached(i) && self.has_attr(i, name) {
       out.push(i)
     }
   }

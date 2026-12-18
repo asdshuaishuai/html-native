@@ -33,7 +33,7 @@
 - **触发**：启动时 `hx_run_load` 快照一次（不重复触发自身；修掉最初每轮重跑导致 HTTP 请求 4 倍的问题）；`--events`/真窗点击命中最近 hx 载体，EV_UP 后执行并换入；`every` 在交互循环按虚拟时钟（`now_ms`）调度，headless `--events` 的 `wait` 可驱动；`hx-trigger="load every 8s"` 两者都生效。
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
-- **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点）；`scan`/`form_encode`/`resolve_target` 过滤未附着节点，避免 ghost 触发；`by_id` 仍可能命中 ghost（`outerHTML` 后同 id 查找）；`prepend`/`outerHTML` 用 append/detach 变通。无 `insert_before`/节点删除 API（M4 可补）。
+- **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点），但 `Document::is_attached` 已加入，`by_id`/`elements`/`elements_by_*` 只返回附着节点（`outerHTML` 后旧 id 不再命中；hx 局部过滤已删，改用 doc 方法）；`prepend`/`outerHTML` 仍用 append/detach 变通。无 `insert_before`/节点删除 API（M4 可补）。
 - 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **29/29**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
@@ -59,5 +59,5 @@
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
 - **KV/系统**：store 已落盘 `~/.html-native/store/default.json`（JSON 转义；简单值兼容 C99；非原子写/无并发锁）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
 - **hx 语义**：点击只对 trigger 含 click/缺省的载体执行（htmx 语义；C99 任意点击最近载体即执行）；`load` 为启动快照一次（新换入内容里的 load 不自动跑）；`form_encode` 编码整文档（非单 form）；`select` 不提交；`hx-include` 局部范围不支持。
-- **DOM**：无真实节点删除/insert_before；ghost 节点对 `by_id` 可见；outerHTML 同 id 替换后查找可能命中 ghost（M4 修 DOM API）。
+- **DOM**：无真实节点删除/`insert_before`；ghost 节点仍在 `nodes` 数组但查询接口已过滤（`is_attached`）；`elem_index` 在 detach/append 后未全量重算（nth-child 受 DOM 变更影响）；`outerHTML` 顺序用 append/detach 变通。
 - **M4 计划**：非阻塞网络状态机 + HTTPS 决策；完整 daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。
