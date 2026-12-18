@@ -358,3 +358,8 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 
 - `HN_FORCE_STUB=1 host/build.sh --no-mb`：Darwin 上也强制 `hn_window_stub.c` + `hn_text_stub.c`，不链接 Cocoa/CoreText，跳过 MoonBit native host；用于验证非 macOS 可移植路径能编译并 headless 渲染（`examples/inline-flow.html` 700×340，位图文本回退，rc=0）。详见 `docs/phase2-platforms.md`。
 - Linux/Windows 真窗口/文本后端未实现；stub 仅 headless。
+
+
+## 文本 fast path（M4 性能）
+
+- `hn_text_macos.c`：`text_len <= 12` 且全为可打印 ASCII、`CTFontGetGlyphsForCharacters` 全部有字形时，走 `CTFontGetAdvancesForGlyphs` 直出（无 CTLine/attributed-string、无 kerning）；缺字形回退完整 CTLine。冷启动 2000 卡首帧 372→348ms；对等/回归无变化（见 `docs/phase2-performance.md`）。

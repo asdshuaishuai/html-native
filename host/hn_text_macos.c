@@ -422,6 +422,41 @@ static void write_shape_header(uint8_t *out, int32_t glyph_count,
   put_i32(out + 28, 0); /* reserved */
 }
 
+/* Short ASCII fast path: per-char glyphs + advances from CoreText without
+ * CTLine/attributed-string overhead (no kerning; ASCII short tokens like
+ * numbers/labels). Falls back to full CTLine on any missing glyph. */
+static int32_t fast_shape_ascii(CTFontRef base, const uint8_t *text, int32_t len,
+                                uint8_t *out, int32_t out_cap) {
+  int32_t need = HN_TEXT_SHAPE_HEADER + len * HN_TEXT_GLYPH_RECORD;
+  if (out_cap < need) return HN_TEXT_ERR_BAD_ARG;
+  int32_t fid = font_intern(base);
+  if (fid <= 0) return -1;
+  UniChar u[16];
+  CGGlyph g[16];
+  CGSize adv[16];
+  for (int32_t i = 0; i < len; i++) u[i] = (UniChar)text[i];
+  if (!CTFontGetGlyphsForCharacters(base, u, g, len)) return -1;
+  CTFontGetAdvancesForGlyphs(base, kCTFontOrientationDefault, g, adv, len);
+  int32_t asc = q8_floor_nonneg(CTFontGetAscent(base));
+  int32_t desc = q8_floor_nonneg(CTFontGetDescent(base));
+  int32_t gap = q8_floor_nonneg(CTFontGetLeading(base));
+  int32_t total = 0;
+  for (int32_t i = 0; i < len; i++) {
+    int32_t a = (int32_t)llround((double)adv[i].width * 256.0);
+    if (a < 0) a = 0;
+    uint8_t *p = out + HN_TEXT_SHAPE_HEADER + i * HN_TEXT_GLYPH_RECORD;
+    put_i32(p + 0, (int32_t)g[i]);
+    put_i32(p + 4, fid);
+    put_i32(p + 8, a);
+    put_i32(p + 12, 0);
+    put_i32(p + 16, 0);
+    put_i32(p + 20, (int32_t)i);
+    total += a;
+  }
+  write_shape_header(out, len, asc, desc, gap, total);
+  return need;
+}
+
 int32_t hn_text_shape(const uint8_t *text, int32_t text_len,
                       const uint8_t *family, int32_t family_len,
                       int32_t size_q8, int32_t weight, int32_t italic,
@@ -449,6 +484,23 @@ int32_t hn_text_shape(const uint8_t *text, int32_t text_len,
   CTFontRef base =
       create_base_font(family, family_len, size, weight, italic);
   if (!base) return HN_TEXT_ERR_INTERNAL;
+
+  if (text_len > 0 && text_len <= 12) {
+    bool ascii = true;
+    for (int32_t i = 0; i < text_len; i++) {
+      if (text[i] < 0x20 || text[i] > 0x7E) {
+        ascii = false;
+        break;
+      }
+    }
+    if (ascii) {
+      int32_t frc = fast_shape_ascii(base, text, text_len, out, out_cap);
+      if (frc >= 0) {
+        CFRelease(base);
+        return frc;
+      }
+    }
+  }
 
   int32_t rc = HN_TEXT_ERR_INTERNAL;
   int32_t *u16map = NULL;
