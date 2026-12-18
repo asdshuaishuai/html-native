@@ -233,4 +233,4 @@ bash spikes/phase0/run_e2e.sh --no-build
 
 ## M4 纯 wasm 文本栈（起步）
 
-- `engine/font`（纯 MoonBit）：`Font::parse` 解析 TTF/OTF/TTC(first face) 的 `head/hhea/maxp/hmtx/cmap(0/4/12)`，提供 `units_per_em/ascent/descent/line_gap/glyph_id/advance/measure`；`glyph_points`/`raster_glyph` 支持 glyf 简单轮廓 + 4×4 超采样 alpha 位图（Arial `'A'@32` 测试）；native 3 tests。**尚未** 复合字形/CFF、精确二次曲线、整形/kerning、图集、fallback、接入 layout/paint；引擎仍用宿主 `hn:os/text`。见 `docs/phase2-text-stack.md`。
+- `engine/font`（纯 MoonBit）：`Font::parse` 解析 TTF/OTF/TTC(first face) 的 `head/hhea/maxp/hmtx/cmap(0/4/12)`，提供 `units_per_em/ascent/descent/line_gap/glyph_id/advance/measure`；`glyph_points`/`raster_glyph` 支持 glyf 简单/复合轮廓（XY 偏移/scale/2x2）、二次贝塞尔线性化 + 4×4 超采样 alpha 位图（Arial `'A'`/`É` 测试）；native 3 tests。**尚未** CFF、复合点对齐、整形/kerning、图集、fallback、接入 layout/paint；引擎仍用宿主 `hn:os/text`。见 `docs/phase2-text-stack.md`。

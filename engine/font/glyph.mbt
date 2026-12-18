@@ -60,10 +60,12 @@ fn glyph_offset(f : Font, gid : Int) -> Int {
   }
 }
 
-/// 解析 glyph 的轮廓点（字体单位）。复合字形/无轮廓返回 None。
-pub fn Font::glyph_points(self : Font, cp : Int) -> Array[Array[GlyphPoint]]? {
-  let gid = self.glyph_id(cp)
-  if gid <= 0 || gid >= self.num_glyphs {
+fn f2dot14(b : Bytes, o : Int) -> Float {
+  Float::from_int(i16s(b, o)) / (16384.0 : Float)
+}
+
+fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoint]]? {
+  if depth > 8 || gid <= 0 || gid >= self.num_glyphs {
     return None
   }
   let b = self.bytes
@@ -72,104 +74,233 @@ pub fn Font::glyph_points(self : Font, cp : Int) -> Array[Array[GlyphPoint]]? {
     return None
   }
   let ncont = i16s(b, off)
-  if ncont <= 0 || ncont > 64 {
+  if ncont < 0 {
+    // 复合字形：逐组件解析 + 变换（仅支持 ARGS_ARE_XY_VALUES；不支持点对齐）
+    let mut p = off + 10
+    let out : Array[Array[GlyphPoint]] = []
+    let mut more = true
+    while more {
+      if p + 4 > b.length() {
+        return None
+      }
+      let flags = u16s(b, p)
+      let cgid = u16s(b, p + 2)
+      p += 4
+      let mut dx : Float = 0.0
+      let mut dy : Float = 0.0
+      if (flags & 1) != 0 {
+        if p + 4 > b.length() { return None }
+        dx = Float::from_int(i16s(b, p))
+        dy = Float::from_int(i16s(b, p + 2))
+        p += 4
+      } else {
+        if p + 2 > b.length() { return None }
+        let ax = u8s(b, p)
+        let ay = u8s(b, p + 1)
+        dx = Float::from_int(if ax >= 128 { ax - 256 } else { ax })
+        dy = Float::from_int(if ay >= 128 { ay - 256 } else { ay })
+        p += 2
+      }
+      if (flags & 2) == 0 {
+        return None // 点对齐复合暂不支持
+      }
+      let mut a : Float = 1.0
+      let mut bb : Float = 0.0
+      let mut cc : Float = 0.0
+      let mut d : Float = 1.0
+      if (flags & 8) != 0 {
+        if p + 2 > b.length() { return None }
+        let sc = f2dot14(b, p)
+        p += 2
+        a = sc
+        d = sc
+      } else if (flags & 64) != 0 {
+        if p + 4 > b.length() { return None }
+        a = f2dot14(b, p)
+        d = f2dot14(b, p + 2)
+        p += 4
+      } else if (flags & 128) != 0 {
+        if p + 8 > b.length() { return None }
+        a = f2dot14(b, p)
+        bb = f2dot14(b, p + 2)
+        cc = f2dot14(b, p + 4)
+        d = f2dot14(b, p + 6)
+        p += 8
+      }
+      match self.glyph_points_gid(cgid, depth + 1) {
+        Some(comp) =>
+          for contour in comp {
+            let nc : Array[GlyphPoint] = []
+            for pt in contour {
+              nc.push({
+                x: a * pt.x + cc * pt.y + dx,
+                y: bb * pt.x + d * pt.y + dy,
+                on: pt.on,
+              })
+            }
+            out.push(nc)
+          }
+        None => ()
+      }
+      more = (flags & 32) != 0
+    }
+    if out.length() == 0 {
+      return None
+    }
+    Some(out)
+  } else if ncont == 0 {
     return None
-  }
-  let mut p = off + 10
-  if p + ncont * 2 + 2 > b.length() {
-    return None
-  }
-  let ends : Array[Int] = []
-  for i = 0; i < ncont; i = i + 1 {
-    ends.push(u16s(b, p + i * 2))
-  }
-  p += ncont * 2
-  let npts = ends[ncont - 1] + 1
-  if npts <= 0 || npts > 4096 {
-    return None
-  }
-  let ilen = u16s(b, p)
-  p += 2 + ilen
-  if p > b.length() {
-    return None
-  }
-  // flags
-  let flags : Array[Int] = []
-  while flags.length() < npts && p < b.length() {
-    let fl = u8s(b, p)
-    p += 1
-    flags.push(fl)
-    if (fl & 8) != 0 && p < b.length() {
-      let rep = u8s(b, p)
+  } else {
+    if ncont > 64 {
+      return None
+    }
+    let mut p = off + 10
+    if p + ncont * 2 + 2 > b.length() {
+      return None
+    }
+    let ends : Array[Int] = []
+    for i = 0; i < ncont; i = i + 1 {
+      ends.push(u16s(b, p + i * 2))
+    }
+    p += ncont * 2
+    let npts = ends[ncont - 1] + 1
+    if npts <= 0 || npts > 4096 {
+      return None
+    }
+    let ilen = u16s(b, p)
+    p += 2 + ilen
+    if p > b.length() {
+      return None
+    }
+    let flags : Array[Int] = []
+    while flags.length() < npts && p < b.length() {
+      let fl = u8s(b, p)
       p += 1
-      let mut r = 0
-      while r < rep && flags.length() < npts {
-        flags.push(fl)
-        r += 1
+      flags.push(fl)
+      if (fl & 8) != 0 && p < b.length() {
+        let rep = u8s(b, p)
+        p += 1
+        let mut r = 0
+        while r < rep && flags.length() < npts {
+          flags.push(fl)
+          r += 1
+        }
       }
     }
-  }
-  if flags.length() < npts {
-    return None
-  }
-  // x coords
-  let xs : Array[Int] = []
-  let mut x = 0
-  for i = 0; i < npts; i = i + 1 {
-    let fl = flags[i]
-    if (fl & 2) != 0 {
-      if p >= b.length() { return None }
-      let dx = u8s(b, p)
-      p += 1
-      if (fl & 16) != 0 { x += dx } else { x -= dx }
-    } else if (fl & 16) == 0 {
-      if p + 2 > b.length() { return None }
-      x += i16s(b, p)
-      p += 2
+    if flags.length() < npts {
+      return None
     }
-    xs.push(x)
-  }
-  // y coords
-  let ys : Array[Int] = []
-  let mut y = 0
-  for i = 0; i < npts; i = i + 1 {
-    let fl = flags[i]
-    if (fl & 4) != 0 {
-      if p >= b.length() { return None }
-      let dy = u8s(b, p)
-      p += 1
-      if (fl & 32) != 0 { y += dy } else { y -= dy }
-    } else if (fl & 32) == 0 {
-      if p + 2 > b.length() { return None }
-      y += i16s(b, p)
-      p += 2
+    let xs : Array[Int] = []
+    let mut x = 0
+    for i = 0; i < npts; i = i + 1 {
+      let fl = flags[i]
+      if (fl & 2) != 0 {
+        if p >= b.length() { return None }
+        let dx = u8s(b, p)
+        p += 1
+        if (fl & 16) != 0 { x += dx } else { x -= dx }
+      } else if (fl & 16) == 0 {
+        if p + 2 > b.length() { return None }
+        x += i16s(b, p)
+        p += 2
+      }
+      xs.push(x)
     }
-    ys.push(y)
-  }
-  // 拆分 contours
-  let out : Array[Array[GlyphPoint]] = []
-  let mut start = 0
-  for e in ends {
-    let c : Array[GlyphPoint] = []
-    let mut i = start
-    while i <= e && i < npts {
-      c.push({ x: Float::from_int(xs[i]), y: Float::from_int(ys[i]), on: (flags[i] & 1) != 0 })
-      i += 1
+    let ys : Array[Int] = []
+    let mut y = 0
+    for i = 0; i < npts; i = i + 1 {
+      let fl = flags[i]
+      if (fl & 4) != 0 {
+        if p >= b.length() { return None }
+        let dy = u8s(b, p)
+        p += 1
+        if (fl & 32) != 0 { y += dy } else { y -= dy }
+      } else if (fl & 32) == 0 {
+        if p + 2 > b.length() { return None }
+        y += i16s(b, p)
+        p += 2
+      }
+      ys.push(y)
     }
-    out.push(c)
-    start = e + 1
+    let out : Array[Array[GlyphPoint]] = []
+    let mut start = 0
+    for e in ends {
+      let c : Array[GlyphPoint] = []
+      let mut i = start
+      while i <= e && i < npts {
+        c.push({ x: Float::from_int(xs[i]), y: Float::from_int(ys[i]), on: (flags[i] & 1) != 0 })
+        i += 1
+      }
+      out.push(c)
+      start = e + 1
+    }
+    Some(out)
   }
-  Some(out)
+}
+
+/// 解析 glyph 的轮廓点（字体单位）；支持简单与复合字形；CFF/空字形返回 None。
+pub fn Font::glyph_points(self : Font, cp : Int) -> Array[Array[GlyphPoint]]? {
+  let gid = self.glyph_id(cp)
+  self.glyph_points_gid(gid, 0)
+}
+
+fn quad_push(out : Array[(Float, Float)], p0 : (Float, Float), c : (Float, Float), p1 : (Float, Float)) -> Unit {
+  let segs = 8
+  let mut i = 1
+  while i <= segs {
+    let t = Float::from_int(i) / Float::from_int(segs)
+    let mt = (1.0 : Float) - t
+    let x = mt * mt * p0.0 + (2.0 : Float) * mt * t * c.0 + t * t * p1.0
+    let y = mt * mt * p0.1 + (2.0 : Float) * mt * t * c.1 + t * t * p1.1
+    out.push((x, y))
+    i += 1
+  }
 }
 
 fn flatten_contour(c : Array[GlyphPoint]) -> Array[(Float, Float)] {
-  // 简化：直接取轮廓点（含 off-curve 控制点）作折线并闭合；4×4 超采样下可接受。
+  // TrueType 二次贝塞尔：on 点直线；on→off→on 二次曲线；off→off 取中点；8 段线性化。
+  let n = c.length()
   let out : Array[(Float, Float)] = []
-  for p in c {
-    out.push((p.x, p.y))
+  if n == 0 {
+    return out
   }
-  if out.length() > 0 {
-    out.push(out[0])
+  let mut cur : (Float, Float) = (0.0, 0.0)
+  let mut start_idx = 0
+  if c[0].on {
+    cur = (c[0].x, c[0].y)
+    start_idx = 1
+  } else if c[n - 1].on {
+    cur = (c[n - 1].x, c[n - 1].y)
+    start_idx = 0
+  } else {
+    cur = ((c[0].x + c[n - 1].x) * (0.5 : Float), (c[0].y + c[n - 1].y) * (0.5 : Float))
+    start_idx = 0
+  }
+  out.push(cur)
+  let mut done = 0
+  let mut i = 0
+  while done < n {
+    let p = c[(start_idx + i) % n]
+    if p.on {
+      out.push((p.x, p.y))
+      cur = (p.x, p.y)
+      i += 1
+      done += 1
+    } else {
+      let nxt = c[(start_idx + i + 1) % n]
+      if nxt.on {
+        quad_push(out, cur, (p.x, p.y), (nxt.x, nxt.y))
+        cur = (nxt.x, nxt.y)
+        i += 2
+        done += 2
+      } else {
+        let mid = ((p.x + nxt.x) * (0.5 : Float), (p.y + nxt.y) * (0.5 : Float))
+        quad_push(out, cur, (p.x, p.y), mid)
+        cur = mid
+        i += 1
+        done += 1
+      }
+    }
   }
   out
 }

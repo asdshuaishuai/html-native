@@ -100,6 +100,15 @@ test "glyph points + raster Arial A" {
   assert_true(ink > 30)
   // 空格无轮廓/空字形
   assert_true(f.raster_glyph(' '.to_int(), 32.0) is None)
-  // 复合字形/缺失 → None 或 Some（不崩溃）
-  let _ = f.raster_glyph(0x00C9, 32.0)
+  // 复合字形 É (U+00C9)：Arial 用 A + acute 复合；应解析出轮廓并光栅出墨
+  let comp = f.glyph_points(0x00C9).unwrap()
+  assert_true(comp.length() >= 2)
+  let ge = f.raster_glyph(0x00C9, 32.0).unwrap()
+  let mut ink_e = 0
+  for i = 0; i < ge.alpha.length(); i = i + 1 {
+    if ge.alpha[i].to_int() > 128 {
+      ink_e += 1
+    }
+  }
+  assert_true(ink_e > 30)
 }
