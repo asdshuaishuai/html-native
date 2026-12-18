@@ -1792,9 +1792,127 @@ typedef struct {
   char value[HN_STORE_VAL_MAX];
 } hn_store_entry_t;
 
-/* Process-internal key/value store (M3 does not persist to disk). */
+/* Process key/value store; persisted as JSON at ~/.html-native/store/default.json
+ * (C99 store namespace "default"; M3 首版同格式的转义安全实现)。 */
 static hn_store_entry_t sys_store[HN_STORE_MAX_ENTRIES];
 static int sys_store_count = 0;
+
+static bool sys_store_path(char *out, size_t cap) {
+  const char *home = getenv("HOME");
+  if (!home || !*home) return false;
+  snprintf(out, cap, "%s/.html-native/store/default.json", home);
+  return true;
+}
+
+static void sys_json_escape(const char *in, char *out, size_t cap) {
+  size_t o = 0;
+  for (const unsigned char *p = (const unsigned char *)in; *p && o + 7 < cap; p++) {
+    if (*p == '"' || *p == '\\') {
+      out[o++] = '\\';
+      out[o++] = (char)*p;
+    } else if (*p == '\n') {
+      out[o++] = '\\'; out[o++] = 'n';
+    } else if (*p == '\r') {
+      out[o++] = '\\'; out[o++] = 'r';
+    } else if (*p == '\t') {
+      out[o++] = '\\'; out[o++] = 't';
+    } else if (*p < 0x20) {
+      o += (size_t)snprintf(out + o, cap - o, "\\u%04x", (unsigned)*p);
+    } else {
+      out[o++] = (char)*p;
+    }
+  }
+  if (cap) out[o < cap ? o : cap - 1] = 0;
+}
+
+/* Decode one JSON string at *pp into out (unescape); advances *pp past quote. */
+static bool sys_json_read_string(const char **pp, char *out, size_t cap) {
+  const char *p = *pp;
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+  if (*p != '"') return false;
+  p++;
+  size_t o = 0;
+  while (*p && *p != '"') {
+    unsigned char c = (unsigned char)*p++;
+    if (c == '\\' && *p) {
+      c = (unsigned char)*p++;
+      if (c == 'n') c = '\n';
+      else if (c == 'r') c = '\r';
+      else if (c == 't') c = '\t';
+      else if (c == 'u') {
+        unsigned v = 0;
+        for (int k = 0; k < 4 && *p; k++, p++) {
+          char h = *p;
+          v = v * 16 + (unsigned)(h >= '0' && h <= '9' ? h - '0' : (h >= 'a' && h <= 'f' ? h - 'a' + 10 : (h >= 'A' && h <= 'F' ? h - 'A' + 10 : 0)));
+        }
+        c = (unsigned char)(v & 0xff);
+      }
+    }
+    if (o + 1 < cap) out[o++] = (char)c;
+  }
+  if (*p != '"') return false;
+  out[o] = 0;
+  *pp = p + 1;
+  return true;
+}
+
+static void sys_store_load(void) {
+  char path[1024];
+  if (!sys_store_path(path, sizeof(path))) return;
+  FILE *f = fopen(path, "rb");
+  if (!f) return;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (n <= 0 || n > 1024 * 1024) { fclose(f); return; }
+  char *buf = (char *)malloc((size_t)n + 1);
+  if (!buf) { fclose(f); return; }
+  size_t got = fread(buf, 1, (size_t)n, f);
+  fclose(f);
+  buf[got] = 0;
+  const char *p = buf;
+  while (*p) {
+    while (*p && *p != '"') p++;
+    if (!*p) break;
+    char key[HN_STORE_KEY_MAX], val[HN_STORE_VAL_MAX];
+    if (!sys_json_read_string(&p, key, sizeof(key))) break;
+    while (*p && *p != ':') p++;
+    if (!*p) break;
+    p++;
+    if (!sys_json_read_string(&p, val, sizeof(val))) break;
+    if (sys_store_count < HN_STORE_MAX_ENTRIES && key[0]) {
+      snprintf(sys_store[sys_store_count].key, sizeof(sys_store[sys_store_count].key), "%s", key);
+      snprintf(sys_store[sys_store_count].value, sizeof(sys_store[sys_store_count].value), "%s", val);
+      sys_store_count++;
+    }
+  }
+  free(buf);
+}
+
+static void sys_store_save(void) {
+  char path[1024];
+  if (!sys_store_path(path, sizeof(path))) return;
+  char dir[1024];
+  snprintf(dir, sizeof(dir), "%s", path);
+  char *slash = strrchr(dir, '/');
+  if (slash) {
+    *slash = 0;
+    char cmd[1100];
+    snprintf(cmd, sizeof(cmd), "%s/.html-native/store", getenv("HOME") ? getenv("HOME") : "");
+    (void)mkdir(cmd, 0700);
+  }
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  fputc('{', f);
+  for (int i = 0; i < sys_store_count; i++) {
+    char ek[HN_STORE_KEY_MAX * 2 + 8], ev[HN_STORE_VAL_MAX * 2 + 8];
+    sys_json_escape(sys_store[i].key, ek, sizeof(ek));
+    sys_json_escape(sys_store[i].value, ev, sizeof(ev));
+    fprintf(f, "%s\"%s\":\"%s\"", i ? "," : "", ek, ev);
+  }
+  fputc('}', f);
+  fclose(f);
+}
 
 static const char *sys_store_get(const char *key, char *out, size_t cap) {
   for (int i = 0; i < sys_store_count; i++) {
@@ -1810,6 +1928,7 @@ static void sys_store_set(const char *key, const char *value) {
   for (int i = 0; i < sys_store_count; i++) {
     if (strcmp(sys_store[i].key, key) == 0) {
       snprintf(sys_store[i].value, sizeof(sys_store[i].value), "%s", value);
+      sys_store_save();
       return;
     }
   }
@@ -1823,6 +1942,7 @@ static void sys_store_set(const char *key, const char *value) {
   snprintf(sys_store[sys_store_count].value,
            sizeof(sys_store[sys_store_count].value), "%s", value);
   sys_store_count++;
+  sys_store_save();
 }
 
 /* HTML-escape < > & (same subset as rt/hn_sys.c esc_html). */
@@ -2750,6 +2870,7 @@ static int run_guest(hn_host_t *st) {
   char err[512];
 
   st->t_start_ns = now_ns();
+  sys_store_load();
   /* M3: writing to a closed socket / pbcopy pipe must return EPIPE, not kill
      the host process with SIGPIPE. */
   signal(SIGPIPE, SIG_IGN);

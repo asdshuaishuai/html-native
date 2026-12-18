@@ -57,6 +57,9 @@ run post examples/hx-test-post.html 380 220 $'move 100 54\ndown 100 54\nup 100 5
 check "post store/set echo hello-hx" "grepq post 'hx: POST sys://store/set.*ok=true.*text=\"hello-hx\"'"
 check "get store/get readback hello-hx" "grepq post 'hx: GET sys://store/get.*text=\"hello-hx\"'"
 
+run storeget spikes/hx/store-get.html 360 120 "" .
+check "store persisted across processes (note=hello-hx)" "grepq storeget 'hx: GET sys://store/get\\?key=note.*ok=true.*text=\"hello-hx\"'"
+
 echo "== hx-test-swap (innerHTML/append/prepend/outerHTML) =="
 run swap examples/hx-test-swap.html 420 320 $'move 200 20\ndown 200 20\nup 200 20\nwait 150\nmove 200 100\ndown 200 100\nup 200 100\nwait 150\nmove 200 196\ndown 200 196\nup 200 196\nwait 150\nmove 200 276\ndown 200 276\nup 200 276\nwait 150\nclose'
 check "innerHTML -> swap=0 text=1" "grepq swap 'swap=0 ok=true text=\"1\"'"
