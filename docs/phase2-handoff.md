@@ -1,0 +1,65 @@
+# M3+M4 收尾交接报告（2026-12-19，goal round 24/24）
+
+> **状态：计划未全部完成。** M3 核心链路与 M4 多个切片已落地并推送；完整 C99 daemon/CLI、能力沙箱、非阻塞网络/HTTPS、纯 wasm 文本全栈（CJK/kerning/fallback/默认切换）、Linux/Windows 真宿主、C99 切换门禁、`.hnapp`/签名、冷启动首帧性能仍未完成。目标保持 active（已达 max rounds 24），本文件是后续会话的交接清单。
+
+## 1. 提交（分支 `feat/moonbit-wasm-engine`，最新 `8f22ace` 之后本文件提交）
+- M1/M2：`c7c1794`、`21b34e0`、`b4753eb`（文本/IFC/PNG/主题/盒模型/对等）
+- M3：`b337a07`（hn:os/system+net、HTTP、hx）、`92012c0`（重定向）、`1d1637f`（host `--daemon` 子集）、`0c19a0d`（manifest hn-system）、`ac7d94c`（store 持久化）、`312beaf`（DOM is_attached）、`9d580f4`（insert_before）、`53d8e8e`（host sys 默认拒绝 + set_policy）、`8f22ace`（daemon.py inline/update）
+- M4：`48b7bad`（hn-scene OBJ）、`9707249`（geo/camera/light）、`5b98e88`（OBJ 相机灯光统一）、`b1fe4d7`+`6ab1a55`（CSS transform 图层/父级透视，修正首次未接入）、`e42345d`（3D 命中）、`2563ac6`（preserve-3d 深度排序）、`f4b5b7d`+`cfffba5`+`2eb47cc`+`1124824`（性能：2000 卡 81→13.25ms/帧）、`571bbc4`（短 ASCII 宿主 fast path）、`0f14211`+`adba88d`+`fa6205a`+`9afbe4b`（纯 wasm 字体度量/glyf/光栅/接入）、`e4adefb`（stub 平台路径）
+
+## 2. 最终验证矩阵（2026-12-19 实测）
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 引擎单测 | `cd engine && moon test --target native` | **107/107**（M2 89 + net 8 + hx 7 + font 3） |
+| wasm 构建 | `cd engine && moon build --target wasm --release` | 通过 |
+| M1/M2 回归 | `spikes/window/run_e2e.sh --no-build` | **146/146 + 114/114** |
+| hx/sys 集成 | `spikes/hx/run_e2e.sh --no-build` | **29/29** |
+| host ABI | `spikes/net/run_e2e.sh` | **252/252**（C + MB host 各 126） |
+| daemon 单页 | `python3 spikes/daemon/run_e2e.py` | **9/9** |
+| daemon 多应用 | `python3 spikes/daemon/run_multi.py` | **21/21** |
+| 纯 wasm 字体 | `demos/font-wasm/run_e2e.sh` | PASS（Arial 文本正立渲染） |
+| C99 对等（严格） | `spikes/parity/run_parity.sh --compare-only` | 0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED（`REPORT.md`） |
+| C99 对等（文本感知 10%/25%） | `--pass-threshold 0.10 --partial-threshold 0.25` | 2 PASS / 7 PARTIAL / 1 FAIL（`REPORT-m2-text-aware.md`） |
+
+## 3. 已落地能力
+- **M3 网络/交互**：`hn:os/system request`（sys:// 路由、store 持久化 `~/.html-native/store/default.json`）、`hn:os/net`（阻塞 TCP、allowlist、fd 表 16、超时）、`hn:os/system set_policy`（host 默认拒绝，引擎按 manifest `hn-system` 同步；`spikes/net` guest 显式 `*`）；引擎 `engine/net` HTTP/1.1（GET/POST/PUT/PATCH、chunked、严格状态行、重定向 ≤3 跳、10MB 上限、`hn-net` 白名单）；`hx-*`（get/post/target/swap/trigger load/click/every、表单、sys://、`hn-system`/`hn-net` 拒绝、DOM 换入重排重绘）；`--daemon` 单页 stdin JSON-lines + `daemon.py` Unix socket 多应用子集（open path/inline html、update 重启、event/shot/close/list）。
+- **M4 3D**：`<hn-scene>` OBJ（自动居中缩放/相机/灯光/线框/自旋）+ 内置几何 sphere/cylinder/plane/box + camera/target/fov + hn-light；CSS transform 图层（translate/scale/rotate/perspective、transform-origin、父级 perspective、离屏图层 + 透视合成）、变换后命中（css_hit_test）、preserve-3d 直接子元素深度排序。
+- **M4 性能**：视口裁剪（文本 run、run map、overflow-hidden 子树+阴影范围）、跳过 body 重复整屏背景、布局文本测量缓存、宿主短 ASCII shape fast path；2000 卡（8009 元素）parse 10–12ms、首帧 348ms、稳态 **13.25ms/帧（≈75fps，稳态 60fps 达标）**；CSS3D demo 首帧 33ms/hover ~21ms；pseudo3d hover ~45ms。
+- **M4 纯 wasm 文本（opt-in）**：`engine/font` TTF/OTF/TTC 度量 + glyf 简单/复合轮廓 + 二次贝塞尔 + 4×4 alpha 光栅；`<meta name="hn-font" content="Arial.ttf">` 时引擎走 wasm 度量/光栅/绘制，不调用 `hn:os/text`；默认仍 CoreText。
+- **M4 平台**：`HN_FORCE_STUB=1 host/build.sh --no-mb` 在 macOS 验证 stub 路径可编译并 headless 渲染（位图文本回退）；Linux/Windows 真宿主未实现。
+- **DOM**：`is_attached` 查询过滤、`insert_before` + `elem_index` 重算、hx prepend/outerHTML 用 insert_before；ghost 节点仍在 nodes 数组。
+
+## 4. 未完成清单（按优先级）
+### P0（计划出口必需）
+1. **完整 daemon/CLI 兼容**：`text/eval/dom/resident`、窗口 spawn、热重载/状态保留、peer 鉴权、多客户端并发、`hn` CLI 逐字节协议；`.hnapp`/签名。
+2. **能力沙箱**：`set_policy` 为合作式（guest 可自设）；需 host CLI 授权/能力句柄、`hn-kv`/`hn-clipboard`/`hn-notify` 独立权限、审计/拒绝计数；`sys://` 默认拒绝的产品决策（当前未声明→`*` 兼容 C99）。
+3. **网络**：非阻塞 socket + 事件循环、HTTPS/TLS 决策、keep-alive/gzip/连接池、IPv6、重定向/超时策略完善；`hx-vals`/`hx-headers`/`hx-include`/`hx-confirm`/`hx-push-url`/SSE/WS。
+4. **纯 wasm 文本全栈**：CFF/OTF、复合点对齐、kerning/GPOS/连字/BiDi、CJK 字体/fallback、图集、从 app.asset 加载多字体、**默认切换**与对等门禁（当前 opt-in + Arial demo）。
+5. **M4 性能**：冷启动首帧 348ms（style/layout/text shape）未达标；2000 卡稳态 13.25ms 已达标但需自动阈值/CI；transform 图层无缓存/脏区；CSS3D demo hover 21ms。
+6. **平台**：Linux/Windows 真窗口/文本后端、GPU（Metal/GL/D3D）、HiDPI；当前仅 stub headless 验证。
+7. **C99 切换门禁**：默认引擎切换、C99 退役/测试 oracle 保留、对等报告文本口径差异（严格 0 PASS；C99 FreeType 单 face/整数 advance 无 shaping vs CoreText）。
+
+### P1
+- 3D：嵌套 preserve-3d 层级合成、z-buffer/平面相交、父级透视命中一致、transform 动画/过渡、`skew/rotate3d/matrix*`、backface。
+- DOM：节点真删除、append/detach 全量 reindex、hx ghost 清理、`select` 表单、`input` 键入值写回。
+- 性能：文本 run 缓存/图集、组件/脏区、flex-wrap、冷启动预热/批处理。
+- 对等：ui-kit 布局/pre/inline-block、image-lab GIF/Lottie、webpage marker/行高、showcase 阴影/圆角、表单控件（inputs 对照）。
+
+## 5. 复现命令
+```
+host/build.sh
+(cd engine && moon test --target native && moon build --target wasm --release)
+bash spikes/window/run_e2e.sh --no-build
+bash spikes/hx/run_e2e.sh --no-build
+bash spikes/net/run_e2e.sh
+python3 spikes/daemon/run_e2e.py && python3 spikes/daemon/run_multi.py
+bash demos/font-wasm/run_e2e.sh
+bash spikes/parity/run_parity.sh --compare-only
+./host/build/hn-host --page demos/bench/cards2000.html --app-root demos/bench --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm --out /tmp/cards.png --width 1280 --height 900 --timeout-ms 60000
+```
+
+## 6. 交接注意
+- `host/build.sh` 在 MoonBit native 构建前 `touch host/moonbit/shim.c`（否则 C 侧 include 改动不重编）；`HN_FORCE_STUB=1` 会覆盖 `build/hn-host` 为 stub 版本，之后需正常 `host/build.sh` 恢复。
+- `spikes/daemon/out/`、`spikes/hx/out/`、`spikes/net/out/` 均不入库；store 持久化文件在 `~/.html-native/store/default.json`（测试会写入 note/name 等键）。
+- `demos/font-wasm` 依赖 macOS 系统 Arial 路径（`/System/Library/Fonts/Supplemental/Arial.ttf`，字体不入库）；缺失时自动回退宿主文本并日志报错。
+- 对等报告：`spikes/parity/REPORT.md`（严格）、`REPORT-m2-text-aware.md`（文本感知）；golden 在 `spikes/parity/golden/`。
