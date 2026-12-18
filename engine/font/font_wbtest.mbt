@@ -76,3 +76,30 @@ test "ttf parse rejects garbage" {
     assert_true(Font::parse(Bytes::from_array(cut)) is None)
   }
 }
+
+///|
+test "glyph points + raster Arial A" {
+  let b = font_test_read_file("/System/Library/Fonts/Supplemental/Arial.ttf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  let pts = f.glyph_points('A'.to_int()).unwrap()
+  assert_true(pts.length() >= 1)
+  assert_true(pts[0].length() >= 3)
+  let g = f.raster_glyph('A'.to_int(), 32.0).unwrap()
+  assert_true(g.width > 8 && g.width < 40)
+  assert_true(g.height > 10 && g.height < 40)
+  assert_true(g.bearing_y > 0)
+  let mut ink = 0
+  for i = 0; i < g.alpha.length(); i = i + 1 {
+    if g.alpha[i].to_int() > 128 {
+      ink += 1
+    }
+  }
+  assert_true(ink > 30)
+  // 空格无轮廓/空字形
+  assert_true(f.raster_glyph(' '.to_int(), 32.0) is None)
+  // 复合字形/缺失 → None 或 Some（不崩溃）
+  let _ = f.raster_glyph(0x00C9, 32.0)
+}

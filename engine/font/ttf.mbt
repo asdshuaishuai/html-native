@@ -14,6 +14,9 @@ pub(all) struct Font {
   hmtx_off : Int
   cmap_off : Int
   cmap_format : Int
+  glyf_off : Int
+  loca_off : Int
+  loca_long : Bool
 }
 
 fn u8(b : Bytes, o : Int) -> Int {
@@ -114,6 +117,8 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let maxp = find_table(bytes, base, tag('m', 'a', 'x', 'p'))
   let hmtx = find_table(bytes, base, tag('h', 'm', 't', 'x'))
   let cmap = find_table(bytes, base, tag('c', 'm', 'a', 'p'))
+  let glyf = find_table(bytes, base, tag('g', 'l', 'y', 'f'))
+  let loca = find_table(bytes, base, tag('l', 'o', 'c', 'a'))
   if head < 0 || hhea < 0 || maxp < 0 || hmtx < 0 || cmap < 0 {
     return None
   }
@@ -129,6 +134,7 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let gap = i16(bytes, hhea + 8)
   let num_hmetrics = u16(bytes, hhea + 34)
   let num_glyphs = u16(bytes, maxp + 4)
+  let loca_long = u16(bytes, head + 50) != 0
   if num_hmetrics <= 0 || num_glyphs <= 0 {
     return None
   }
@@ -147,6 +153,9 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     hmtx_off: hmtx,
     cmap_off,
     cmap_format: cmap_fmt,
+    glyf_off: glyf,
+    loca_off: loca,
+    loca_long,
   })
 }
 
