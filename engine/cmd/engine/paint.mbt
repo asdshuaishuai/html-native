@@ -809,17 +809,36 @@ fn paint_scene(
           let rot_key2 = (if rot.length() >= 1 { rot[0].to_string() } else { "0" }) + "," + (if rot.length() >= 2 { rot[1].to_string() } else { "0" }) + "," + (if rot.length() >= 3 { rot[2].to_string() } else { "0" })
           let key = "obj|" + box_key(b) + "|" + src + "|" + rot_key2 + "|" + (spin_t * spin).to_string() + "|" + (spin_t * spin_x).to_string() + "|" + wire.to_string() + "|" + mcol.r.to_string() + "," + mcol.g.to_string() + "," + mcol.b.to_string() + "," + mcol.a.to_string() + "|" + bg.r.to_string() + "," + bg.g.to_string() + "," + bg.b.to_string() + "," + bg.a.to_string()
           render_component_cached(canvas, node, b, key, animated, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
+            let ex = if cam_eye.length() >= 3 { cam_eye[0] } else { 0.0 }
+            let ey = if cam_eye.length() >= 3 { cam_eye[1] } else { 1.2 }
+            let ez = if cam_eye.length() >= 3 { cam_eye[2] } else { 3.2 }
+            let tx = if cam_target.length() >= 3 { cam_target[0] } else { 0.0 }
+            let ty = if cam_target.length() >= 3 { cam_target[1] } else { 0.0 }
+            let tz = if cam_target.length() >= 3 { cam_target[2] } else { 0.0 }
             let cam = @scene.Camera::perspective(
-              @scene.vec3(0.0, 1.2, 3.2),
-              @scene.vec3(0.0, 0.0, 0.0),
+              @scene.vec3(Float::from_double(ex), Float::from_double(ey), Float::from_double(ez)),
+              @scene.vec3(Float::from_double(tx), Float::from_double(ty), Float::from_double(tz)),
               @scene.vec3(0.0, 1.0, 0.0),
-              45.0,
+              Float::from_double(fov),
               0.1,
               100.0,
             )
             let scene = @scene.Scene::new(cam)
             scene.background = bg
             scene.wireframe = wire
+            if lights.length() > 0 {
+              scene.clear_lights()
+              let a = match ambient_opt { Some(v) => v; None => 0.25 }
+              scene.set_ambient(Float::from_double(a), Float::from_double(a), Float::from_double(a))
+              for l in lights {
+                scene.add_dir_light(Float::from_double(l.0), Float::from_double(l.1), Float::from_double(l.2), Float::from_double(l.3), Float::from_double(l.3), Float::from_double(l.3))
+              }
+            } else {
+              match ambient_opt {
+                Some(a) => scene.set_ambient(Float::from_double(a), Float::from_double(a), Float::from_double(a))
+                None => ()
+              }
+            }
             let _ = scene.add_node(mesh, mat, model)
             let _ = @scene.render_scene(c, scene, vp)
           })
