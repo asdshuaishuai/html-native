@@ -5,7 +5,56 @@ fn bytes_to_string(b : Bytes) -> String {
   @utf8.decode_lossy(b)
 }
 
+// manifest <meta name="hn-system" content="deny|host,uptime,store,...|*"> 的 sys:// 路由权限。
+// 未声明 = 全允许（对齐 C99 示例/旧行为）；"deny"/"none" = 全部拒绝；逗号列表 = 仅允许这些路由前缀。
+let hx_system_allow : Ref[Array[String]] = { val: [] }
+
+pub fn set_system_allow(spec : String) -> Unit {
+  let arr : Array[String] = []
+  for part in spec.split(",") {
+    let p = part.trim().to_owned().to_lower()
+    if p != "" {
+      arr.push(p)
+    }
+  }
+  hx_system_allow.val = arr
+}
+
+fn system_route_allowed(url : String) -> Bool {
+  if hx_system_allow.val.length() == 0 {
+    return true
+  }
+  let rest = if url.length() > 6 { url[6:].to_owned() } else { "" }
+  let mut end = rest.length()
+  let mut i = 0
+  while i < rest.length() {
+    let c = rest[i].to_int()
+    if c == 63 || c == 47 {
+      end = i
+      break
+    }
+    i += 1
+  }
+  let route = rest[0:end].to_lower()
+  for a in hx_system_allow.val {
+    if a == "*" {
+      return true
+    }
+    if a == "deny" || a == "none" {
+      return false
+    }
+    if route == a || route.has_prefix(a + "/") || a.has_prefix(route + "/") {
+      return true
+    }
+  }
+  false
+}
+
 fn system_fetch(url : String, body : String) -> String? {
+  if !system_route_allowed(url) {
+    log_str("hx: sys route not allowed by manifest hn-system: " + url)
+    return None
+  }
   let ub = to_byte_array(url)
   let bb = to_byte_array(body)
   let mut cap = 16384

@@ -74,6 +74,10 @@ fn main {
     Some(v) => set_net_allow(v)
     None => ()
   }
+  match manifest.get("hn-system") {
+    Some(v) => set_system_allow(v)
+    None => ()
+  }
   let interactive = app_interactive() != 0
   let mut in_window = false
   let t_win0 = now_ms()

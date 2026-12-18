@@ -73,6 +73,14 @@ run external examples/hx-test-external.html 360 140 ""
 check "ftp scheme rejected" "grepq external 'hx: fetch unsupported scheme: \"ftp://example.com/fragment\"'"
 check "placeholder remains (no hx ok)" "! grepq external 'ok=true'"
 
+echo "== manifest hn-system permission (deny / route allowlist) =="
+run permdeny spikes/hx/perm-system-deny.html 360 140 ""
+check "hn-system=deny rejects sys://host" "grepq permdeny 'sys route not allowed by manifest hn-system: sys://host'"
+check "hn-system=deny: no hx ok" "! grepq permdeny 'ok=true'"
+run permallow spikes/hx/perm-system-allow.html 360 180 ""
+check "hn-system=host allows host" "grepq permallow 'hx: GET sys://host.*ok=true'"
+check "hn-system=host rejects uptime" "grepq permallow 'sys route not allowed by manifest hn-system: sys://uptime'"
+
 echo "== hx http:// local server (allowlist / deny) =="
 python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
 SPID=$!

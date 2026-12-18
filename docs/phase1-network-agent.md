@@ -34,7 +34,7 @@
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
 - **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点）；`scan`/`form_encode`/`resolve_target` 过滤未附着节点，避免 ghost 触发；`by_id` 仍可能命中 ghost（`outerHTML` 后同 id 查找）；`prepend`/`outerHTML` 用 append/detach 变通。无 `insert_before`/节点删除 API（M4 可补）。
-- 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **24/24**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **28/28**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
 ## 4. 验证
@@ -42,7 +42,7 @@
 | 项 | 结果 |
 |---|---|
 | `cd engine && moon test --target native` | **103/103**（M2 89 + net 8 + hx 6） |
-| `spikes/hx/run_e2e.sh --no-build` | **24/24**（sys:// hx 6 场景 + http allow/deny/manifest/redirect） |
+| `spikes/hx/run_e2e.sh --no-build` | **28/28**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hn-system deny/路由白名单） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `python3 spikes/daemon/run_e2e.py` | **9/9**（`--daemon` stdin JSON-lines：ping/event/shot/close + 点击后 hx 换入帧变化 + unsupported op） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
@@ -54,7 +54,7 @@
 ## 5. 未完成 / 后续（诚实清单）
 
 - **daemon/CLI 协议**：`--daemon` **最小子集已实现**（headless 单页 stdin JSON-lines：`ping`/`event`（move/down/up/click/scroll，坐标命中）/`shot`（PNG/PPM）/`close`；`spikes/daemon/run_e2e.py` 9/9）。**未实现**：C99 多应用 `open/update/list/text/eval/dom`、Unix socket/多客户端、窗口 spawn、按 `target` id 事件、`hn` CLI 兼容；`.hnapp`、签名、daemon socket 鉴权未做。当前 agent 入口为 `hn-host --page … --out … [--events …]`/真窗 `--window`/`--daemon` 子集。
-- **权限模型**：仅 `hn:os/net` allowlist（CLI/env + manifest `hn-net`）强制；`sys://` 默认允许；`hn-system`/`hn-kv`/`hn-clipboard`/`hn-notify` 的 manifest 默认拒绝/授权未接入。
+- **权限模型**：已接入 `hn:os/net` allowlist（CLI/env + manifest `hn-net`，host 强制 + 引擎侧限制）与 manifest `hn-system`（`deny`/`none` 全拒；逗号路由白名单如 `host,uptime,store`；`*`/未声明=全允许，保持 C99 示例兼容）。**未做**：默认拒绝（C99 兼容需要示例补 meta）、`hn-kv`/`hn-clipboard`/`hn-notify` 独立权限、能力审计日志/拒绝计数。
 - **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
 - **KV/系统**：store 仅进程内内存（不落盘）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
