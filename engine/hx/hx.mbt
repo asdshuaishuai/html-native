@@ -1,0 +1,405 @@
+// engine/hx — M3 hx-* 纯逻辑：触发/目标/swap/表单编码/DOM 片段导入。
+// 契约见 docs/phase1-network-agent.md 与 engine/cmd/engine/hx_runtime.mbt。
+
+pub const SWAP_INNER : Int = 0
+pub const SWAP_OUTER : Int = 1
+pub const SWAP_APPEND : Int = 2
+pub const SWAP_PREPEND : Int = 3
+
+pub(all) struct HxCarrier {
+  node : Int
+  method : String
+  url : String
+  target : String
+  swap : Int
+  load : Bool
+  click : Bool
+  every_ms : Int
+}
+
+pub fn swap_mode(s : String) -> Int {
+  match s.trim().to_owned() {
+    "outerHTML" | "outerhtml" => SWAP_OUTER
+    "append" | "beforeend" => SWAP_APPEND
+    "prepend" | "afterbegin" => SWAP_PREPEND
+    _ => SWAP_INNER
+  }
+}
+
+/// 解析 hx-trigger 文本：load / click / every Ns|Nms（空格分隔；未知 token 忽略）。
+pub fn parse_trigger(trigger : String) -> (Bool, Bool, Int) {
+  let t = trigger.trim()
+  if t == "" {
+    return (false, true, 0)
+  }
+  let mut load = false
+  let mut click = false
+  let mut every = 0
+  let norm = t.replace(old=",", new=" ").replace(old="\t", new=" ")
+  let toks : Array[String] = []
+  for tv in norm.split(" ") {
+    let s = tv.to_owned()
+    if s != "" {
+      toks.push(s)
+    }
+  }
+  let mut i = 0
+  while i < toks.length() {
+    let tk = toks[i].trim().to_owned()
+    if tk == "load" {
+      load = true
+    } else if tk == "click" || tk == "submit" || tk == "change" || tk == "input" {
+      // M3 首版：click/submit 都按点击处理；change/input 未实现事件源
+      if tk == "click" || tk == "submit" {
+        click = true
+      }
+    } else if tk == "every" {
+      i += 1
+      if i < toks.length() {
+        let spec = toks[i].trim().to_owned()
+        if spec.ends_with("ms") {
+          let n = parse_int_prefix(spec[0:spec.length() - 2].to_owned())
+          every = n
+        } else if spec.ends_with("s") {
+          let n = parse_int_prefix(spec[0:spec.length() - 1].to_owned())
+          every = n * 1000
+        } else {
+          // 无单位按秒（C99 strtod 口径的整数简化）
+          every = parse_int_prefix(spec) * 1000
+        }
+      }
+    } else if tk.starts_with("every") && tk.length() > 5 {
+      // 容错：every1s
+      let spec = tk[5:].to_owned()
+      if spec.ends_with("ms") {
+        every = parse_int_prefix(spec[0:spec.length() - 2].to_owned())
+      } else if spec.ends_with("s") {
+        every = parse_int_prefix(spec[0:spec.length() - 1].to_owned()) * 1000
+      }
+    }
+    i += 1
+  }
+  if every > 0 {
+    if every < 50 {
+      every = 50
+    }
+    if every > 3600000 {
+      every = 3600000
+    }
+  }
+  (load, click, every)
+}
+
+fn parse_int_prefix(s : String) -> Int {
+  let mut n = 0
+  let mut any = false
+  for ch in s {
+    let c = ch.to_int()
+    if c >= 48 && c <= 57 {
+      n = n * 10 + (c - 48)
+      any = true
+    } else {
+      break
+    }
+  }
+  if any { n } else { 0 }
+}
+
+fn is_attached(doc : @dom.Document, node : Int) -> Bool {
+  let mut cur = node
+  while cur >= 0 {
+    let p = doc.parent(cur)
+    if p < 0 {
+      // 根节点（html/body/document 根）没有 parent；仅接受可达 html 的节点
+      return cur == doc.html || cur == doc.body || cur == 0
+    }
+    cur = p
+  }
+  false
+}
+
+pub fn scan(doc : @dom.Document) -> Array[HxCarrier] {
+  let out : Array[HxCarrier] = []
+  for id in doc.elements() {
+    if !is_attached(doc, id) {
+      continue
+    }
+    let mut post = false
+    let mut url = ""
+    match doc.get_attr(id, "hx-post") {
+      Some(v) => if v != "" {
+        post = true
+        url = v
+      }
+      None => ()
+    }
+    if !post {
+      match doc.get_attr(id, "hx-get") {
+        Some(v) => if v != "" { url = v }
+        None => ()
+      }
+    }
+    if url == "" {
+      continue
+    }
+    let target = match doc.get_attr(id, "hx-target") { Some(v) => v; None => "" }
+    let swap = match doc.get_attr(id, "hx-swap") { Some(v) => swap_mode(v); None => SWAP_INNER }
+    let trig = match doc.get_attr(id, "hx-trigger") { Some(v) => v; None => "" }
+    let (load, click, every) = parse_trigger(trig)
+    out.push({
+      node: id,
+      method: if post { "POST" } else { "GET" },
+      url,
+      target,
+      swap,
+      load,
+      click,
+      every_ms: every,
+    })
+  }
+  out
+}
+
+pub fn find_carrier(doc : @dom.Document, node : Int) -> Int {
+  let mut cur = node
+  while cur >= 0 {
+    if doc.is_element(cur) {
+      let has_post = match doc.get_attr(cur, "hx-post") { Some(v) => v != ""; None => false }
+      let has_get = match doc.get_attr(cur, "hx-get") { Some(v) => v != ""; None => false }
+      if has_post || has_get {
+        return cur
+      }
+    }
+    cur = doc.parent(cur)
+  }
+  -1
+}
+
+pub fn resolve_target(doc : @dom.Document, carrier : Int, target : String) -> Int {
+  let t = target.trim().to_owned()
+  if t == "" || t == "this" {
+    if carrier >= 0 {
+      match doc.get_attr(carrier, "id") {
+        Some(v) => if v != "" { return carrier }
+        None => ()
+      }
+    }
+    return -1
+  }
+  let id = if t.starts_with("#") { t[1:].to_owned() } else { t }
+  if id == "" {
+    return -1
+  }
+  for n in doc.elements() {
+    if is_attached(doc, n) {
+      match doc.get_attr(n, "id") {
+        Some(v) => if v == id {
+          return n
+        }
+        None => ()
+      }
+    }
+  }
+  -1
+}
+
+pub fn url_encode(s : String) -> String {
+  let b = @utf8.encode(s)
+  let sb = StringBuilder()
+  for i = 0; i < b.length(); i = i + 1 {
+    let c = b[i].to_int() & 0xFF
+    let keep = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 95 || c == 46 || c == 126
+    if keep {
+      sb.write_char(c.unsafe_to_char())
+    } else {
+      let hex = "0123456789ABCDEF"
+      sb.write_char('%')
+      sb.write_char(hex[(c >> 4) & 15].to_int().unsafe_to_char())
+      sb.write_char(hex[c & 15].to_int().unsafe_to_char())
+    }
+  }
+  sb.to_string()
+}
+
+pub fn url_decode(s : String) -> String {
+  let out : Array[Byte] = []
+  let b = @utf8.encode(s)
+  let mut i = 0
+  while i < b.length() {
+    let c = b[i].to_int() & 0xFF
+    if c == 37 && i + 2 < b.length() {
+      let h1 = hexval(b[i + 1].to_int() & 0xFF)
+      let h2 = hexval(b[i + 2].to_int() & 0xFF)
+      if h1 >= 0 && h2 >= 0 {
+        out.push((h1 * 16 + h2).to_byte())
+        i += 3
+        continue
+      }
+    }
+    if c == 43 {
+      out.push(b' ')
+    } else {
+      out.push(b[i])
+    }
+    i += 1
+  }
+  let arr : FixedArray[Byte] = FixedArray::make(out.length(), 0)
+  for k = 0; k < out.length(); k = k + 1 {
+    arr[k] = out[k]
+  }
+  @utf8.decode_lossy(Bytes::from_array(arr))
+}
+
+fn hexval(c : Int) -> Int {
+  if c >= 48 && c <= 57 {
+    c - 48
+  } else if c >= 65 && c <= 70 {
+    c - 55
+  } else if c >= 97 && c <= 102 {
+    c - 87
+  } else {
+    -1
+  }
+}
+
+pub fn join_query(url : String, form : String) -> String {
+  let f = form.trim().to_owned()
+  if f == "" {
+    return url
+  }
+  if url.contains("?") {
+    if url.ends_with("?") || url.ends_with("&") {
+      url + f
+    } else {
+      url + "&" + f
+    }
+  } else {
+    url + "?" + f
+  }
+}
+
+fn form_walk(doc : @dom.Document, node : Int, parts : Array[String]) -> Unit {
+  if doc.is_element(node) {
+    let tag = doc.tag(node)
+    let name = match doc.get_attr(node, "name") { Some(v) => v; None => "" }
+    if name != "" && !doc.has_attr(node, "disabled") {
+      if tag == "input" {
+        let ty = match doc.get_attr(node, "type") { Some(v) => v.to_lower(); None => "text" }
+        let ok = if ty == "checkbox" || ty == "radio" {
+          doc.has_attr(node, "checked")
+        } else {
+          ty != "submit" && ty != "button" && ty != "reset" && ty != "file" && ty != "image"
+        }
+        if ok {
+          let mut value = match doc.get_attr(node, "value") { Some(v) => v; None => "" }
+          if (ty == "checkbox" || ty == "radio") && value == "" && !doc.has_attr(node, "value") {
+            value = "on"
+          }
+          parts.push(url_encode(name) + "=" + url_encode(value))
+        }
+      } else if tag == "textarea" {
+        let txt = doc.text_content(node)
+        let value = if txt != "" {
+          txt
+        } else {
+          match doc.get_attr(node, "value") { Some(v) => v; None => "" }
+        }
+        parts.push(url_encode(name) + "=" + url_encode(value))
+      }
+    }
+  }
+  for k in doc.children(node) {
+    form_walk(doc, k, parts)
+  }
+}
+
+/// 收集文档内所有 input/textarea（树序；C99 口径：整文档表单值；name=value&...）。
+pub fn form_encode(doc : @dom.Document) -> String {
+  let parts : Array[String] = []
+  if doc.body >= 0 {
+    form_walk(doc, doc.body, parts)
+  }
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < parts.length() {
+    if i > 0 {
+      sb.write_char('&')
+    }
+    sb.write_string(parts[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+fn import_children(doc : @dom.Document, parent : Int, src : @dom.Document, src_parent : Int) -> Unit {
+  for k in src.children(src_parent) {
+    if src.is_element(k) {
+      let nid = doc.create_element(src.tag(k), [])
+      for (an, av) in src.attrs(k) {
+        doc.set_attr(nid, an, av)
+      }
+      doc.append_child(parent, nid)
+      import_children(doc, nid, src, k)
+    } else if src.is_text(k) {
+      let t = src.text_content(k)
+      if t != "" {
+        doc.append_text(parent, t)
+      }
+    }
+  }
+}
+
+fn detach_children(doc : @dom.Document, node : Int) -> Unit {
+  for k in doc.children(node) {
+    doc.detach(k)
+  }
+}
+
+/// 把响应片段换入目标：INNER/APPEND/PREPEND/OUTER（OUTER 用 detach+append 保持兄弟顺序）。
+pub fn apply_swap(doc : @dom.Document, target : Int, mode : Int, fragment_html : String) -> Bool {
+  if target < 0 || !doc.is_element(target) {
+    return false
+  }
+  let src = @html.parse(fragment_html)
+  let src_body = src.body
+  if mode == SWAP_INNER {
+    detach_children(doc, target)
+    import_children(doc, target, src, src_body)
+    true
+  } else if mode == SWAP_APPEND {
+    import_children(doc, target, src, src_body)
+    true
+  } else if mode == SWAP_PREPEND {
+    let old : Array[Int] = []
+    for k in doc.children(target) {
+      old.push(k)
+    }
+    detach_children(doc, target)
+    import_children(doc, target, src, src_body)
+    for k in old {
+      doc.append_child(target, k)
+    }
+    true
+  } else {
+    // OUTER：先摘除 target 后续兄弟，保证 append 导入后顺序正确
+    let parent = doc.parent(target)
+    if parent < 0 {
+      return false
+    }
+    let after : Array[Int] = []
+    let mut nxt = doc.next_sibling(target)
+    while nxt >= 0 {
+      after.push(nxt)
+      nxt = doc.next_sibling(nxt)
+    }
+    for k in after {
+      doc.detach(k)
+    }
+    doc.detach(target)
+    import_children(doc, parent, src, src_body)
+    for k in after {
+      doc.append_child(parent, k)
+    }
+    true
+  }
+}

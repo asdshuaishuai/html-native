@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# M3 hx-* / sys:// end-to-end (headless, synthetic events)
+#
+#   spikes/hx/run_e2e.sh [--no-build]
+#
+# Uses examples/hx-test-*.html (no external network; sys:// local routes).
+# Requires host/build/hn-host + engine wasm (builds via host/build.sh + moon build if missing).
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+ROOT="$PWD"
+HOST="${HN_HOST:-host/build/hn-host}"
+ENGINE="${HN_ENGINE:-engine/_build/wasm/release/build/cmd/engine/engine.wasm}"
+OUT="spikes/hx/out"
+mkdir -p "$OUT"
+PASS=0; FAIL=0
+
+if [ "${1:-}" != "--no-build" ]; then
+  host/build.sh >/dev/null 2>&1 || { echo "[hx] host build failed"; exit 1; }
+  ( cd engine && moon build --target wasm --release >/dev/null 2>&1 ) || { echo "[hx] engine build failed"; exit 1; }
+fi
+
+check() { # name condition
+  if eval "$2"; then PASS=$((PASS+1)); echo "  ok   $1"; else FAIL=$((FAIL+1)); echo "  FAIL $1"; fi
+}
+
+run() { # name page w h events [app_root] [extra...]
+  local name="$1" page="$2" w="$3" h="$4" events="${5:-}" app_root="${6:-examples}"
+  local extra=()
+  if [ "$#" -gt 6 ]; then shift 6; extra=("$@"); fi
+  local args=(--page "$page" --app-root "$app_root" --wasm "$ENGINE" --out "$OUT/$name.png" --width "$w" --height "$h" --timeout-ms 8000)
+  if [ "${#extra[@]}" -gt 0 ]; then
+    args+=("${extra[@]}")
+  fi
+  if [ -n "$events" ]; then
+    printf '%s\n' "$events" > "$OUT/$name.events"
+    args+=(--events "$OUT/$name.events")
+  fi
+  "$HOST" "${args[@]}" > "$OUT/$name.log" 2>&1
+  echo "  rc=$? $name"
+}
+grepq() { grep -qE "$2" "$OUT/$1.log"; }
+
+echo "== hx-test-get (click hx-get sys://host -> #out) =="
+run get examples/hx-test-get.html 360 180 $'move 180 34\ndown 180 34\nup 180 34\nwait 250\nclose'
+check "click triggers GET sys://host" "grepq get 'hx: GET sys://host.*ok=true'"
+check "out replaced (hostname text, no placeholder)" "grepq get 'hx: GET sys://host.*text=\"[^\"]+\"' && ! grepq get 'placeholder:等待换入'"
+check "frame written" "[ -s '$OUT/get.png' ]"
+
+echo "== hx-test-load (auto hx-get sys://uptime on load) =="
+run load examples/hx-test-load.html 360 140 ""
+check "load triggers GET sys://uptime" "grepq load 'hx: GET sys://uptime.*ok=true'"
+check "uptime text present" "grepq load 'hx: GET sys://uptime.*text=\"[0-9]+ s'"
+check "frame written" "[ -s '$OUT/load.png' ]"
+
+echo "== hx-test-post (form value -> store/set; store/get) =="
+run post examples/hx-test-post.html 380 220 $'move 100 54\ndown 100 54\nup 100 54\nwait 250\nmove 100 144\ndown 100 144\nup 100 144\nwait 250\nclose'
+check "post store/set echo hello-hx" "grepq post 'hx: POST sys://store/set.*ok=true.*text=\"hello-hx\"'"
+check "get store/get readback hello-hx" "grepq post 'hx: GET sys://store/get.*text=\"hello-hx\"'"
+
+echo "== hx-test-swap (innerHTML/append/prepend/outerHTML) =="
+run swap examples/hx-test-swap.html 420 320 $'move 200 20\ndown 200 20\nup 200 20\nwait 150\nmove 200 100\ndown 200 100\nup 200 100\nwait 150\nmove 200 196\ndown 200 196\nup 200 196\nwait 150\nmove 200 276\ndown 200 276\nup 200 276\nwait 150\nclose'
+check "innerHTML -> swap=0 text=1" "grepq swap 'swap=0 ok=true text=\"1\"'"
+check "append -> swap=2 text=append:起点|1" "grepq swap 'swap=2 ok=true text=\"append:起点\|1\"'"
+check "prepend -> swap=3 text=1prepend:起点" "grepq swap 'swap=3 ok=true text=\"1prepend:起点\"'"
+check "outerHTML ok" "grepq swap 'swap=1 ok=true'"
+
+echo "== hx-test-every (poll every 1s) =="
+run every examples/hx-test-every.html 360 140 $'wait 1400\nclose'
+check "every triggers uptime after ~1s" "grepq every 'hx: GET sys://uptime.*ok=true'"
+
+echo "== hx-test-external (ftp rejected, placeholder kept) =="
+run external examples/hx-test-external.html 360 140 ""
+check "ftp scheme rejected" "grepq external 'hx: fetch unsupported scheme: \"ftp://example.com/fragment\"'"
+check "placeholder remains (no hx ok)" "! grepq external 'ok=true'"
+
+echo "== hx http:// local server (allowlist / deny) =="
+python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
+SPID=$!
+trap 'kill $SPID 2>/dev/null' EXIT
+sleep 0.7
+run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
+check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
+check "allow: POST http ok (form body)" "grepq httpallow 'hx: POST http://127.0.0.1:18080/post.*ok=true.*POST:value=net-ok'"
+check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_server.log') -eq 2 ]"
+run httpdeny spikes/hx/http.html 420 200 "" .
+check "deny: connect rejected (-3)" "grepq httpdeny 'net.connect failed rc=-3'"
+check "deny: no hx ok" "! grepq httpdeny 'ok=true'"
+run httpmanifest spikes/hx/http-manifest.html 420 200 "" . --allow-host 127.0.0.1,localhost
+check "manifest hn-net denies non-listed host in engine" "grepq httpmanifest 'host not allowed by manifest hn-net: 127.0.0.1'"
+check "manifest deny: no hx ok" "! grepq httpmanifest 'ok=true'"
+kill $SPID 2>/dev/null
+trap - EXIT
+
+echo "== RESULT: $PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

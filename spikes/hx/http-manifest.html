@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="hn-window" content="420x200"><meta name="hn-title" content="hx http">
+<meta name="hn-theme" content="dark"><meta name="hn-net" content="example.com">
+<style>
+  body { margin: 16; display: flex; flex-direction: column; gap: 10; }
+  input { background: #10151f; border: 1 solid #262e3d; border-radius: 6; padding: 6 8; color: #e8eaf0; font-size: 13; }
+  .box { background: #10151f; border: 1 solid #262e3d; border-radius: 8; padding: 8; min-height: 28; font-size: 12; color: #9aa3b5; }
+</style></head>
+<body>
+  <input id="v" name="value" value="net-ok">
+  <div class="box" id="g" hx-get="http://127.0.0.1:18080/get?x=1" hx-target="g" hx-trigger="load">get:placeholder</div>
+  <div class="box" id="p" hx-post="http://127.0.0.1:18080/post" hx-target="p" hx-trigger="load">post:placeholder</div>
+</body></html>

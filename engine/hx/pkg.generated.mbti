@@ -1,0 +1,53 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/hx"
+
+import {
+  "hn/engine/dom",
+}
+
+// Values
+pub const SWAP_APPEND : Int32 = 2
+
+pub const SWAP_INNER : Int32 = 0
+
+pub const SWAP_OUTER : Int32 = 1
+
+pub const SWAP_PREPEND : Int32 = 3
+
+pub fn apply_swap(@dom.Document, Int32, Int32, String) -> Bool
+
+pub fn find_carrier(@dom.Document, Int32) -> Int32
+
+pub fn form_encode(@dom.Document) -> String
+
+pub fn join_query(String, String) -> String
+
+pub fn parse_trigger(String) -> (Bool, Bool, Int32)
+
+pub fn resolve_target(@dom.Document, Int32, String) -> Int32
+
+pub fn scan(@dom.Document) -> Array[HxCarrier]
+
+pub fn swap_mode(String) -> Int32
+
+pub fn url_decode(String) -> String
+
+pub fn url_encode(String) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct HxCarrier {
+  node : Int32
+  method : String
+  url : String
+  target : String
+  swap : Int32
+  load : Bool
+  click : Bool
+  every_ms : Int32
+}
+
+// Type aliases
+
+// Traits

@@ -19,6 +19,16 @@
  *   hn:os/window open/set_title/set_click_through/cursor/close
  *   hn:os/event next(out_ptr, out_cap, timeout_ms) -> i32
  *
+ * M3 (`hn:os` ABI v0.4, additive):
+ *   hn:os/system request(url_ptr, url_len, body_ptr, body_len, out_ptr, out_cap) -> i32
+ *   hn:os/net    connect(host_ptr, host_len, port) -> i32
+ *   hn:os/net    read(fd, out_ptr, out_cap) -> i32
+ *   hn:os/net    write(fd, ptr, len) -> i32
+ *   hn:os/net    close(fd) -> ()
+ *   `--allow-host h1,h2` / $HN_ALLOW_HOST gates net.connect ("*" = all, empty =
+ *   deny all); sys:// local bridge routes are always allowed. Raw TCP only
+ *   (no TLS); blocking M3 client with 5 s connect / 10 s IO timeouts.
+ *
  * M1 interactive mode (`--window` and/or `--events`):
  *   - `app.interactive()` = 1; window.open() creates the native window (or
  *     returns -1 when no window capability: `--events` headless).
@@ -33,7 +43,11 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <netdb.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,7 +55,10 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -67,6 +84,18 @@
 #define HN_MAX_ASSET_NAME 4096
 #define HN_MAX_LOG_BYTES (1024u * 1024u)
 
+/* M3: sys:// local bridge + raw TCP limits. */
+#define HN_SYS_MAX_URL 8192
+#define HN_SYS_MAX_BODY (64u * 1024u)
+#define HN_SYS_FRAG_CAP 8192
+#define HN_SYS_CLIP_BYTES 4096
+#define HN_STORE_MAX_ENTRIES 64
+#define HN_STORE_KEY_MAX 256
+#define HN_STORE_VAL_MAX 1024
+#define HN_NET_MAX_FDS 16
+#define HN_NET_CONNECT_TIMEOUT_MS 5000
+#define HN_NET_IO_TIMEOUT_S 10
+
 /* Return codes of the hn:os functions (negative = error). */
 #define HN_OK 0
 #define HN_ERR_NOT_FOUND (-1)
@@ -77,6 +106,11 @@
 #define HN_ERR_VIEWPORT (-6)
 #define HN_ERR_OOM (-7)
 #define HN_ERR_TIMEOUT (-8)
+
+/* hn:os/net error codes (engine/README.md ABI v0.4). */
+#define HN_NET_ERR_FAIL (-1)
+#define HN_NET_ERR_ARG (-2)
+#define HN_NET_ERR_DENIED (-3)
 
 #define HN_WASM_REL_PATH "engine/_build/wasm/release/build/cmd/engine/engine.wasm"
 
@@ -127,6 +161,7 @@ typedef struct {
   bool window_mode;  /* --window: native window capability */
   bool interactive;  /* --window || --events */
   bool frames_limited;
+  const char *allow_host; /* --allow-host list; NULL -> $HN_ALLOW_HOST */
   int32_t width;
   int32_t height;
   int32_t frames;
@@ -178,6 +213,9 @@ typedef struct {
   int next_timeouts;
   int script_events;
   int win_events;
+
+  /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
+  int net_fds[HN_NET_MAX_FDS + 1];
 
   /* timings */
   int64_t t_start_ns;
@@ -1529,6 +1567,728 @@ static wasm_trap_t *cb_text_raster_glyph(void *env, wasmtime_caller_t *caller,
 }
 
 /* ------------------------------------------------------------------------- */
+/* M3: hn:os/system (sys:// local bridge, aligned with rt/hn_sys.c)          */
+
+typedef struct {
+  char key[HN_STORE_KEY_MAX];
+  char value[HN_STORE_VAL_MAX];
+} hn_store_entry_t;
+
+/* Process-internal key/value store (M3 does not persist to disk). */
+static hn_store_entry_t sys_store[HN_STORE_MAX_ENTRIES];
+static int sys_store_count = 0;
+
+static const char *sys_store_get(const char *key, char *out, size_t cap) {
+  for (int i = 0; i < sys_store_count; i++) {
+    if (strcmp(sys_store[i].key, key) == 0) {
+      snprintf(out, cap, "%s", sys_store[i].value);
+      return out;
+    }
+  }
+  return NULL;
+}
+
+static void sys_store_set(const char *key, const char *value) {
+  for (int i = 0; i < sys_store_count; i++) {
+    if (strcmp(sys_store[i].key, key) == 0) {
+      snprintf(sys_store[i].value, sizeof(sys_store[i].value), "%s", value);
+      return;
+    }
+  }
+  if (sys_store_count >= HN_STORE_MAX_ENTRIES) {
+    fprintf(stderr, "[hn:os] store: table full (%d entries); dropping key \"%s\"\n",
+            HN_STORE_MAX_ENTRIES, key);
+    return;
+  }
+  snprintf(sys_store[sys_store_count].key, sizeof(sys_store[sys_store_count].key),
+           "%s", key);
+  snprintf(sys_store[sys_store_count].value,
+           sizeof(sys_store[sys_store_count].value), "%s", value);
+  sys_store_count++;
+}
+
+/* HTML-escape < > & (same subset as rt/hn_sys.c esc_html). */
+static void sys_esc_html(const char *s, char *out, size_t cap) {
+  if (!out || cap == 0) return;
+  size_t i = 0;
+  for (; *s && i + 6 < cap; s++) {
+    switch (*s) {
+    case '<': memcpy(out + i, "&lt;", 4); i += 4; break;
+    case '>': memcpy(out + i, "&gt;", 4); i += 4; break;
+    case '&': memcpy(out + i, "&amp;", 5); i += 5; break;
+    default: out[i++] = *s;
+    }
+  }
+  out[i] = 0;
+}
+
+static int hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+/* Decode one application/x-www-form-urlencoded value up to '&' or end:
+   %XX -> byte, '+' -> space; truncates to cap-1 bytes. */
+static void url_decode(const char *src, size_t len, char *out, size_t cap) {
+  const char *end = src + len;
+  size_t i = 0;
+  while (src < end && *src != '&' && i + 1 < cap) {
+    if (*src == '+') {
+      out[i++] = ' ';
+      src++;
+    } else if (*src == '%' && src + 2 < end) {
+      int hi = hex_digit(src[1]), lo = hex_digit(src[2]);
+      if (hi >= 0 && lo >= 0) {
+        out[i++] = (char)((hi << 4) | lo);
+        src += 3;
+      } else {
+        out[i++] = *src++;
+      }
+    } else {
+      out[i++] = *src++;
+    }
+  }
+  out[i] = 0;
+}
+
+/* Extract URL-decoded parameter `key` from a query string or form body
+   (`q` may be NULL or start with '?'). Returns 1 when present. */
+static int qparam(const char *q, const char *key, char *out, size_t cap) {
+  if (!q || !key || !out || cap == 0) return 0;
+  size_t kl = strlen(key);
+  const char *p = q;
+  while (*p) {
+    while (*p == '&' || *p == '?') p++;
+    if (!strncmp(p, key, kl) && p[kl] == '=') {
+      const char *v = p + kl + 1;
+      const char *e = v;
+      while (*e && *e != '&') e++;
+      url_decode(v, (size_t)(e - v), out, cap);
+      return 1;
+    }
+    while (*p && *p != '&') p++;
+  }
+  return 0;
+}
+
+/* Match the complete route name, leaving the query for qparam. */
+static int route_is(const char *route, const char *name) {
+  size_t n = strlen(name);
+  return !strncmp(route, name, n) && (!route[n] || route[n] == '?');
+}
+
+static void sys_hostname(char *out, size_t cap) {
+  if (gethostname(out, cap) != 0) {
+    snprintf(out, cap, "unknown");
+    return;
+  }
+  out[cap - 1] = 0;
+  if (!*out) snprintf(out, cap, "unknown");
+}
+
+static double sys_uptime_s(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* 1-minute load average scaled to a percentage (C99 prints the same shape). */
+static double sys_cpu_load(void) {
+  double load = 0;
+  if (getloadavg(&load, 1) != 1) return -1;
+  return load * 100.0;
+}
+
+/* macOS: sysctlbyname (same approximation as rt/hn_sys.c); other platforms 0. */
+#ifdef __APPLE__
+extern int sysctlbyname(const char *, void *, size_t *, const void *, size_t);
+#endif
+
+static long sys_mem_used_mb(void) {
+#ifdef __APPLE__
+  uint64_t total = 0, free_pgs = 0, inactive = 0;
+  size_t sz = sizeof(total);
+  if (sysctlbyname("hw.memsize", &total, &sz, NULL, 0) != 0 || total == 0)
+    return 0;
+  sz = sizeof(free_pgs);
+  if (sysctlbyname("vm.page_free_count", &free_pgs, &sz, NULL, 0) != 0)
+    free_pgs = 0;
+  sz = sizeof(inactive);
+  if (sysctlbyname("vm.page_inactive_count", &inactive, &sz, NULL, 0) != 0)
+    inactive = 0;
+  long pg = 4096;
+  sz = sizeof(pg);
+  if (sysctlbyname("vm.pagesize", &pg, &sz, NULL, 0) != 0 || pg <= 0)
+    pg = 4096;
+  uint64_t avail = (free_pgs + inactive) * (uint64_t)pg;
+  return (long)((total > avail ? total - avail : 0) / 1048576);
+#else
+  return 0;
+#endif
+}
+
+static long sys_mem_total_mb(void) {
+#ifdef __APPLE__
+  uint64_t v = 0;
+  size_t sz = sizeof(v);
+  if (sysctlbyname("hw.memsize", &v, &sz, NULL, 0) != 0) return 0;
+  return (long)(v / 1048576);
+#else
+  return 0;
+#endif
+}
+
+static long sys_disk_free_gb(void) {
+  struct statvfs st;
+  if (statvfs("/", &st) != 0) return -1;
+  return (long)((double)st.f_bavail * (double)st.f_frsize / 1073741824.0);
+}
+
+/* -1 = unavailable. `pmset -g batt` is fast and needs no GUI session. */
+static int sys_battery_pct(void) {
+#ifdef __APPLE__
+  FILE *f = popen("pmset -g batt 2>/dev/null", "r");
+  if (!f) return -1;
+  char line[512];
+  int pct = -1;
+  while (fgets(line, sizeof(line), f)) {
+    char *pc = strchr(line, '%');
+    if (!pc) continue;
+    char *d = pc;
+    while (d > line && d[-1] >= '0' && d[-1] <= '9') d--;
+    if (d == pc) continue;
+    int v = atoi(d);
+    if (v >= 0 && v <= 100) {
+      pct = v;
+      break;
+    }
+  }
+  if (pclose(f) != 0) return -1;
+  return pct;
+#else
+  return -1;
+#endif
+}
+
+/* Clipboard via pbcopy/pbpaste (macOS; harmless failure elsewhere). */
+static int sys_clip_set(const char *text) {
+  FILE *f = popen("pbcopy", "w");
+  if (!f) return 0;
+  size_t n = strlen(text);
+  int ok = (n == 0 || fwrite(text, 1, n, f) == n);
+  if (pclose(f) != 0) ok = 0;
+  return ok;
+}
+
+static void sys_clip_get(char *out, size_t cap) {
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  FILE *f = popen("pbpaste", "r");
+  if (!f) return;
+  size_t n = 0;
+  int c;
+  while ((c = fgetc(f)) != EOF) {
+    if (n + 1 < cap) out[n++] = (char)c;
+  }
+  out[n] = 0;
+  if (pclose(f) != 0) out[0] = 0;
+}
+
+/* Build the HTML fragment for one sys:// route (without the "sys://" prefix).
+   `route` may include a query string; `form_body` is the optional
+   application/x-www-form-urlencoded request body. Returns a heap string or
+   NULL for an unknown route. Query params take precedence over body params;
+   both are URL-decoded (see qparam). */
+static char *sys_fragment(const char *route, const char *form_body) {
+  const char *q = strchr(route, '?');
+  char key[HN_STORE_KEY_MAX] = {0}, val[HN_STORE_VAL_MAX] = {0};
+  char *out = malloc(HN_SYS_FRAG_CAP);
+  if (!out) return NULL;
+  out[0] = 0;
+  if (route_is(route, "store/get")) {
+    if (qparam(q, "key", key, sizeof(key)) ||
+        qparam(form_body, "key", key, sizeof(key))) {
+      char v[HN_STORE_VAL_MAX] = {0};
+      char ev[HN_STORE_VAL_MAX * 6];
+      const char *got = sys_store_get(key, v, sizeof(v));
+      sys_esc_html(got ? got : "", ev, sizeof(ev));
+      snprintf(out, HN_SYS_FRAG_CAP, "<span id=\"store-value\">%s</span>", ev);
+    } else {
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>missing key</span>");
+    }
+  } else if (route_is(route, "store/set")) {
+    int hk = qparam(q, "key", key, sizeof(key)) ||
+             qparam(form_body, "key", key, sizeof(key));
+    int hv = qparam(q, "value", val, sizeof(val)) ||
+             qparam(form_body, "value", val, sizeof(val));
+    if (hk && hv) {
+      sys_store_set(key, val);
+      char ev[HN_STORE_VAL_MAX * 6];
+      sys_esc_html(val, ev, sizeof(ev));
+      snprintf(out, HN_SYS_FRAG_CAP, "<span id=\"store-value\">%s</span>", ev);
+    } else {
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>missing key/value</span>");
+    }
+  } else if (route_is(route, "store/count")) {
+    snprintf(out, HN_SYS_FRAG_CAP, "<span>1</span>");
+  } else if (route_is(route, "cpu")) {
+    double load = sys_cpu_load();
+    snprintf(out, HN_SYS_FRAG_CAP,
+             "<div style=\"font-size:20;font-weight:700;color:#7fdbca\">%.0f%%</div>"
+             "<div style=\"font-size:11;color:#6b7386\">CPU load average</div>",
+             load < 0 ? 0.0 : load);
+  } else if (route_is(route, "memory") || route_is(route, "mem")) {
+    long used = sys_mem_used_mb(), total = sys_mem_total_mb();
+    int pct = total > 0 ? (int)(used * 100 / total) : 0;
+    snprintf(out, HN_SYS_FRAG_CAP,
+             "<div style=\"font-size:20;font-weight:700;color:#7fdbca\">%ld MB</div>"
+             "<div style=\"font-size:11;color:#6b7386\">%ld MB total (%d%%)</div>",
+             used, total, pct);
+  } else if (route_is(route, "disk")) {
+    snprintf(out, HN_SYS_FRAG_CAP,
+             "<div style=\"font-size:20;font-weight:700;color:#7fdbca\">%ld GB</div>"
+             "<div style=\"font-size:11;color:#6b7386\">disk free</div>",
+             sys_disk_free_gb());
+  } else if (route_is(route, "uptime")) {
+    snprintf(out, HN_SYS_FRAG_CAP,
+             "<div style=\"font-size:20;font-weight:700;color:#7fdbca\">%.0f s</div>"
+             "<div style=\"font-size:11;color:#6b7386\">uptime</div>",
+             sys_uptime_s());
+  } else if (route_is(route, "host")) {
+    char hostname[256], escaped[1600];
+    sys_hostname(hostname, sizeof(hostname));
+    sys_esc_html(hostname, escaped, sizeof(escaped));
+    snprintf(out, HN_SYS_FRAG_CAP,
+             "<div style=\"font-size:16;font-weight:600;color:#e8eaf0\">%s</div>",
+             escaped);
+  } else if (route_is(route, "battery") || route_is(route, "power")) {
+    int pct = sys_battery_pct();
+    if (pct < 0) snprintf(out, HN_SYS_FRAG_CAP, "<span>battery unavailable</span>");
+    else snprintf(out, HN_SYS_FRAG_CAP, "<div>%d%%</div><div>battery</div>", pct);
+  } else if (route_is(route, "info")) {
+    /* Same order as rt/hn_sys.c: host, cpu, memory, disk, battery, uptime. */
+    static const char *routes[] = {"host", "cpu", "memory",
+                                   "disk", "battery", "uptime"};
+    size_t used = 0;
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+      char *item = sys_fragment(routes[i], NULL);
+      if (!item) {
+        free(out);
+        return NULL;
+      }
+      size_t n = strlen(item);
+      if (used + n < HN_SYS_FRAG_CAP) {
+        memcpy(out + used, item, n + 1);
+        used += n;
+      }
+      free(item);
+    }
+  } else if (route_is(route, "clipboard/get")) {
+    char text[HN_SYS_CLIP_BYTES] = {0};
+    char ev[HN_SYS_CLIP_BYTES * 6];
+    sys_clip_get(text, sizeof(text));
+    sys_esc_html(text, ev, sizeof(ev));
+    snprintf(out, HN_SYS_FRAG_CAP, "<div id=\"clip\">%s</div>", ev);
+  } else if (route_is(route, "clipboard/set")) {
+    char v[HN_SYS_CLIP_BYTES] = {0};
+    int ok = (qparam(q, "value", v, sizeof(v)) ||
+              qparam(form_body, "value", v, sizeof(v))) &&
+             sys_clip_set(v);
+    snprintf(out, HN_SYS_FRAG_CAP,
+             ok ? "<span>copied</span>" : "<span>clip unavailable</span>");
+  } else if (route_is(route, "open")) {
+    char target[2048] = {0};
+    int have = qparam(q, "url", target, sizeof(target)) ||
+               qparam(form_body, "url", target, sizeof(target));
+    if (have)
+      fprintf(stderr, "[hn:os] system.open: %s (no-op; GUI launch disabled)\n",
+              target);
+    snprintf(out, HN_SYS_FRAG_CAP, "<span></span>");
+  } else if (route_is(route, "notify")) {
+    char text[2048] = {0};
+    qparam(q, "text", text, sizeof(text));
+    fprintf(stderr, "[hn:os] system.notify: %s\n", text);
+    snprintf(out, HN_SYS_FRAG_CAP, "<span></span>");
+  } else {
+    free(out);
+    return NULL;
+  }
+  return out;
+}
+
+static wasm_trap_t *cb_system_request(void *env, wasmtime_caller_t *caller,
+                                      const wasmtime_val_t *args, size_t nargs,
+                                      wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t url_ptr = args[0].of.i32, url_len = args[1].of.i32;
+  int32_t body_ptr = args[2].of.i32, body_len = args[3].of.i32;
+  int32_t out_ptr = args[4].of.i32, out_cap = args[5].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_ERR_DENIED;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/system.request: guest memory export not found");
+  if (url_len <= 0 || url_len > HN_SYS_MAX_URL || url_ptr < 0 ||
+      !range_ok(mem_size, url_ptr, url_len)) {
+    fprintf(stderr, "[hn:os] system.request: bad url ptr=%d len=%d (mem=%zu)\n",
+            url_ptr, url_len, mem_size);
+    return NULL;
+  }
+  if (body_len < 0 || body_len > (int32_t)HN_SYS_MAX_BODY || body_ptr < 0 ||
+      (body_len > 0 && !range_ok(mem_size, body_ptr, body_len))) {
+    fprintf(stderr, "[hn:os] system.request: bad body ptr=%d len=%d\n", body_ptr,
+            body_len);
+    return NULL;
+  }
+  if (out_cap < 0 || out_ptr < 0 ||
+      (out_cap > 0 && !range_ok(mem_size, out_ptr, out_cap))) {
+    fprintf(stderr, "[hn:os] system.request: bad out ptr=%d cap=%d (mem=%zu)\n",
+            out_ptr, out_cap, mem_size);
+    results[0].of.i32 = HN_ERR_BAD_BUF;
+    return NULL;
+  }
+  char url[HN_SYS_MAX_URL + 1];
+  memcpy(url, base + (size_t)url_ptr, (size_t)url_len);
+  url[url_len] = 0;
+  if (memchr(url, '\0', (size_t)url_len) != NULL) {
+    fprintf(stderr, "[hn:os] system.request: url contains NUL\n");
+    return NULL;
+  }
+  char body[HN_SYS_MAX_BODY + 1];
+  body[0] = 0;
+  if (body_len > 0) {
+    memcpy(body, base + (size_t)body_ptr, (size_t)body_len);
+    body[body_len] = 0;
+    if (memchr(body, '\0', (size_t)body_len) != NULL) {
+      fprintf(stderr, "[hn:os] system.request: body contains NUL\n");
+      return NULL;
+    }
+  }
+  if (strncmp(url, "sys://", 6) != 0) {
+    fprintf(stderr,
+            "[hn:os] system.request: unsupported url \"%s\" (only sys://)\n",
+            url);
+    results[0].of.i32 = HN_ERR_NOT_FOUND;
+    return NULL;
+  }
+  char *frag = sys_fragment(url + 6, body);
+  if (!frag) {
+    fprintf(stderr, "[hn:os] system.request: unknown sys:// route: %s\n", url);
+    results[0].of.i32 = HN_ERR_NOT_FOUND;
+    return NULL;
+  }
+  size_t len = strlen(frag);
+  size_t copy_len = len < (size_t)out_cap ? len : (size_t)out_cap;
+  if (copy_len > 0) memcpy(base + (size_t)out_ptr, frag, copy_len);
+  if (st->verbose) {
+    fprintf(stderr, "[hn:os] system.request(%s) -> %zu bytes (copied %zu)\n", url,
+            len, copy_len);
+  }
+  free(frag);
+  results[0].of.i32 = (int32_t)len;
+  return NULL;
+}
+
+/* ------------------------------------------------------------------------- */
+/* M3: hn:os/net (raw TCP, blocking M3 client)                               */
+
+/* Allowlist from --allow-host or $HN_ALLOW_HOST: comma-separated exact
+   hostnames (case-insensitive), "*" allows all, empty/missing denies all. */
+static const char *net_allowlist(const hn_host_t *st) {
+  return st->allow_host ? st->allow_host : getenv("HN_ALLOW_HOST");
+}
+
+static int net_host_allowed(const char *list, const char *host) {
+  if (!list || !*list || !host || !*host) return 0;
+  size_t hl = strlen(host);
+  const char *p = list;
+  while (*p) {
+    while (*p == ',' || *p == ' ' || *p == '\t') p++;
+    const char *start = p;
+    while (*p && *p != ',') p++;
+    const char *end = p;
+    while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    size_t n = (size_t)(end - start);
+    if (n == 1 && start[0] == '*') return 1;
+    if (n == hl && strncasecmp(start, host, n) == 0) return 1;
+  }
+  return 0;
+}
+
+static int64_t net_now_ms(void) { return now_ns() / 1000000LL; }
+
+static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
+                                   const wasmtime_val_t *args, size_t nargs,
+                                   wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t host_ptr = args[0].of.i32, host_len = args[1].of.i32;
+  int32_t port = args[2].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_NET_ERR_ARG;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/net.connect: guest memory export not found");
+  if (host_len <= 0 || host_len > 255 || host_ptr < 0 ||
+      !range_ok(mem_size, host_ptr, host_len)) {
+    fprintf(stderr, "[hn:os] net.connect: bad host ptr=%d len=%d\n", host_ptr,
+            host_len);
+    return NULL;
+  }
+  char host[256];
+  memcpy(host, base + (size_t)host_ptr, (size_t)host_len);
+  host[host_len] = 0;
+  if (memchr(host, '\0', (size_t)host_len) != NULL) {
+    fprintf(stderr, "[hn:os] net.connect: host contains NUL\n");
+    return NULL;
+  }
+  if (port <= 0 || port > 65535) {
+    fprintf(stderr, "[hn:os] net.connect: bad port %d\n", port);
+    return NULL;
+  }
+  const char *allow = net_allowlist(st);
+  if (!net_host_allowed(allow, host)) {
+    fprintf(stderr,
+            "[hn:os] net.connect host=\"%s\" port=%d -> -3 (denied by allowlist "
+            "\"%s\")\n",
+            host, port, allow && *allow ? allow : "(empty)");
+    results[0].of.i32 = HN_NET_ERR_DENIED;
+    return NULL;
+  }
+  int slot = -1;
+  for (int i = 1; i <= HN_NET_MAX_FDS; i++) {
+    if (st->net_fds[i] < 0) {
+      slot = i;
+      break;
+    }
+  }
+  if (slot < 0) {
+    fprintf(stderr,
+            "[hn:os] net.connect host=\"%s\" port=%d -> -1 (fd table full, max "
+            "%d)\n",
+            host, port, HN_NET_MAX_FDS);
+    results[0].of.i32 = HN_NET_ERR_FAIL;
+    return NULL;
+  }
+  char portstr[16];
+  snprintf(portstr, sizeof(portstr), "%d", port);
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo *res = NULL;
+  int gai = getaddrinfo(host, portstr, &hints, &res);
+  if (gai != 0 || !res) {
+    fprintf(stderr,
+            "[hn:os] net.connect host=\"%s\" port=%d -> -1 (getaddrinfo: %s)\n",
+            host, port, gai_strerror(gai));
+    if (res) freeaddrinfo(res);
+    results[0].of.i32 = HN_NET_ERR_FAIL;
+    return NULL;
+  }
+  int64_t deadline = net_now_ms() + HN_NET_CONNECT_TIMEOUT_MS;
+  int sock = -1, last_errno = 0;
+  for (struct addrinfo *ai = res; ai && sock < 0; ai = ai->ai_next) {
+    int s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (s < 0) {
+      last_errno = errno;
+      continue;
+    }
+    int flags = fcntl(s, F_GETFL, 0);
+    if (flags < 0 || fcntl(s, F_SETFL, flags | O_NONBLOCK) < 0) {
+      last_errno = errno;
+      close(s);
+      continue;
+    }
+    int rc = connect(s, ai->ai_addr, ai->ai_addrlen);
+    if (rc != 0 && errno == EINPROGRESS) {
+      for (;;) {
+        int64_t remain = deadline - net_now_ms();
+        if (remain <= 0) {
+          last_errno = ETIMEDOUT;
+          break;
+        }
+        struct pollfd pfd;
+        pfd.fd = s;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+        int pr = poll(&pfd, 1, (int)remain);
+        if (pr < 0) {
+          if (errno == EINTR) continue;
+          last_errno = errno;
+          break;
+        }
+        if (pr == 0) {
+          last_errno = ETIMEDOUT;
+          break;
+        }
+        int soerr = 0;
+        socklen_t slen = sizeof(soerr);
+        if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0) {
+          last_errno = errno;
+          break;
+        }
+        if (soerr != 0) {
+          last_errno = soerr;
+          break;
+        }
+        rc = 0; /* connected */
+        break;
+      }
+    } else if (rc != 0) {
+      last_errno = errno;
+    }
+    if (rc == 0) {
+      struct timeval tv;
+      tv.tv_sec = HN_NET_IO_TIMEOUT_S;
+      tv.tv_usec = 0;
+      if (fcntl(s, F_SETFL, flags) != 0 ||
+          setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+          setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+        last_errno = errno;
+        close(s);
+        rc = -1;
+        continue;
+      }
+      sock = s;
+      break;
+    }
+    close(s);
+  }
+  freeaddrinfo(res);
+  if (sock < 0) {
+    fprintf(stderr, "[hn:os] net.connect host=\"%s\" port=%d -> -1 (%s)\n", host,
+            port, last_errno ? strerror(last_errno) : "connect failed");
+    results[0].of.i32 = HN_NET_ERR_FAIL;
+    return NULL;
+  }
+  st->net_fds[slot] = sock;
+  fprintf(stderr, "[hn:os] net.connect host=\"%s\" port=%d -> fd=%d\n", host,
+          port, slot);
+  results[0].of.i32 = slot;
+  return NULL;
+}
+
+static wasm_trap_t *cb_net_read(void *env, wasmtime_caller_t *caller,
+                                const wasmtime_val_t *args, size_t nargs,
+                                wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t fd = args[0].of.i32;
+  int32_t out_ptr = args[1].of.i32, out_cap = args[2].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = -1;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/net.read: guest memory export not found");
+  if (fd < 1 || fd > HN_NET_MAX_FDS || st->net_fds[fd] < 0) {
+    fprintf(stderr, "[hn:os] net.read: invalid fd %d\n", fd);
+    return NULL;
+  }
+  if (out_cap < 0 || out_ptr < 0 ||
+      (out_cap > 0 && !range_ok(mem_size, out_ptr, out_cap))) {
+    fprintf(stderr, "[hn:os] net.read: bad buffer ptr=%d cap=%d\n", out_ptr,
+            out_cap);
+    return NULL;
+  }
+  if (out_cap == 0) {
+    results[0].of.i32 = 0;
+    return NULL;
+  }
+  ssize_t n;
+  do {
+    n = read(st->net_fds[fd], base + (size_t)out_ptr, (size_t)out_cap);
+  } while (n < 0 && errno == EINTR);
+  if (n < 0) {
+    fprintf(stderr, "[hn:os] net.read fd=%d -> -1 (%s)\n", fd,
+            (errno == EAGAIN || errno == EWOULDBLOCK) ? "timeout"
+                                                      : strerror(errno));
+    return NULL;
+  }
+  if (st->verbose) {
+    fprintf(stderr, "[hn:os] net.read fd=%d -> %zd bytes%s\n", fd, n,
+            n == 0 ? " (eof)" : "");
+  }
+  results[0].of.i32 = (int32_t)n;
+  return NULL;
+}
+
+static wasm_trap_t *cb_net_write(void *env, wasmtime_caller_t *caller,
+                                 const wasmtime_val_t *args, size_t nargs,
+                                 wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t fd = args[0].of.i32;
+  int32_t ptr = args[1].of.i32, len = args[2].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = -1;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/net.write: guest memory export not found");
+  if (fd < 1 || fd > HN_NET_MAX_FDS || st->net_fds[fd] < 0) {
+    fprintf(stderr, "[hn:os] net.write: invalid fd %d\n", fd);
+    return NULL;
+  }
+  if (len < 0 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) {
+    fprintf(stderr, "[hn:os] net.write: bad buffer ptr=%d len=%d\n", ptr, len);
+    return NULL;
+  }
+  if (len == 0) {
+    results[0].of.i32 = 0;
+    return NULL;
+  }
+  ssize_t n;
+  do {
+    n = write(st->net_fds[fd], base + (size_t)ptr, (size_t)len);
+  } while (n < 0 && errno == EINTR);
+  if (n < 0) {
+    fprintf(stderr, "[hn:os] net.write fd=%d -> -1 (%s)\n", fd,
+            (errno == EAGAIN || errno == EWOULDBLOCK) ? "timeout"
+                                                      : strerror(errno));
+    return NULL;
+  }
+  if (st->verbose) {
+    fprintf(stderr, "[hn:os] net.write fd=%d -> %zd of %d bytes\n", fd, n, len);
+  }
+  results[0].of.i32 = (int32_t)n;
+  return NULL;
+}
+
+static wasm_trap_t *cb_net_close(void *env, wasmtime_caller_t *caller,
+                                 const wasmtime_val_t *args, size_t nargs,
+                                 wasmtime_val_t *results, size_t nresults) {
+  (void)caller;
+  (void)nargs;
+  (void)results;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t fd = args[0].of.i32;
+  if (fd >= 1 && fd <= HN_NET_MAX_FDS) {
+    if (st->net_fds[fd] >= 0) {
+      int s = st->net_fds[fd];
+      st->net_fds[fd] = -1;
+      close(s);
+      fprintf(stderr, "[hn:os] net.close fd=%d\n", fd);
+    }
+    /* already closed / never opened: idempotent no-op */
+    return NULL;
+  }
+  fprintf(stderr, "[hn:os] net.close: invalid fd %d (ignored)\n", fd);
+  return NULL;
+}
+
+/* ------------------------------------------------------------------------- */
 /* image output                                                              */
 
 static bool write_png(const char *path, int32_t w, int32_t h,
@@ -1608,6 +2368,9 @@ static void print_usage(FILE *out, const char *argv0) {
           "  --window            open a native macOS window and run the event loop\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
           "                      wait/close; # comments); headless or with --window\n"
+          "  --allow-host <list> comma-separated hostnames allowed for\n"
+          "                      hn:os/net.connect (\"*\" = all; empty = deny all;\n"
+          "                      default: $HN_ALLOW_HOST or deny all)\n"
           "  --timeout-ms <n>    wall-clock budget; 0 disables (default %d)\n"
           "  --bench             print detailed timings/counters to stdout\n"
           "  --headless          headless mode (default in Phase 0; accepted for CLI\n"
@@ -1644,6 +2407,7 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
   st->height = HN_DEFAULT_HEIGHT;
   st->frames = HN_DEFAULT_FRAMES;
   st->timeout_ms = HN_DEFAULT_TIMEOUT_MS;
+  for (int i = 1; i <= HN_NET_MAX_FDS; i++) st->net_fds[i] = -1;
   st->headless = true;
   st->window_mode = false;
   st->interactive = false;
@@ -1672,6 +2436,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       frames_given = true;
     } else if (strcmp(a, "--events") == 0 && i + 1 < argc) {
       st->events_path = argv[++i];
+    } else if (strcmp(a, "--allow-host") == 0 && i + 1 < argc) {
+      st->allow_host = argv[++i];
     } else if (strcmp(a, "--window") == 0) {
       st->window_mode = true;
     } else if (strcmp(a, "--timeout-ms") == 0 && i + 1 < argc) {
@@ -1760,6 +2526,9 @@ static int run_guest(hn_host_t *st) {
   char err[512];
 
   st->t_start_ns = now_ns();
+  /* M3: writing to a closed socket / pbcopy pipe must return EPIPE, not kill
+     the host process with SIGPIPE. */
+  signal(SIGPIPE, SIG_IGN);
 
   /* 1. page bytes + app root */
   if (st->page_path) {
@@ -1840,6 +2609,11 @@ static int run_guest(hn_host_t *st) {
           st->interactive ? "no" : "yes", st->interactive ? "yes" : "no",
           st->window_mode ? "yes" : "no",
           st->events_path ? st->events_path : "(none)");
+  {
+    const char *allow = net_allowlist(st);
+    fprintf(stderr, "[hn:os] net allowlist: %s\n",
+            allow && *allow ? allow : "(deny all)");
+  }
 
   /* 3. read + compile wasm */
   int64_t t0 = now_ns();
@@ -1949,6 +2723,22 @@ static int run_guest(hn_host_t *st) {
       {"hn:os/text", "raster_glyph",
        {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0, 0, 0}, 5,
        WASM_I32, true, cb_text_raster_glyph},
+      {"hn:os/system", "request",
+       {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0, 0, 0,
+        0, 0, 0},
+       6, WASM_I32, true, cb_system_request},
+      {"hn:os/net", "connect",
+       {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
+       true, cb_net_connect},
+      {"hn:os/net", "read",
+       {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
+       true, cb_net_read},
+      {"hn:os/net", "write",
+       {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
+       true, cb_net_write},
+      {"hn:os/net", "close",
+       {WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 1, WASM_I32, false,
+       cb_net_close},
   };
   for (size_t i = 0; i < sizeof(defs) / sizeof(defs[0]); i++) {
     wasm_valtype_vec_t ps, rs;
@@ -2060,6 +2850,12 @@ cleanup:
   if (st->win_open) {
     hn_window_close();
     st->win_open = false;
+  }
+  for (int i = 1; i <= HN_NET_MAX_FDS; i++) {
+    if (st->net_fds[i] >= 0) {
+      close(st->net_fds[i]);
+      st->net_fds[i] = -1;
+    }
   }
   hn_text_shutdown();
   script_free(&st->script);

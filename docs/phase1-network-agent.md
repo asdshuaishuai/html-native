@@ -1,0 +1,61 @@
+# M3 报告：`hn:os/net` + 系统桥 + wasm HTTP/1.1 + `hx-*`（首版）
+
+> 分支：`feat/moonbit-wasm-engine` · 日期：2026-12-18。
+> 状态：**M3 核心链路完成**（sys:// + 本地/外部 HTTP + hx 触发/换入/轮询 + allowlist）；daemon/CLI 协议、manifest 全量权限模型、非阻塞事件循环、TLS/重定向等见 §5，属 M3 后半/M4。不夸大：本报告逐项标明已实现/未实现。
+
+## 1. 新增 ABI（`hn:os` v0.4，additive）
+
+契约见 `engine/README.md`；`hn_os.mbt` 新增 guest import（`host/hn_host.c` 注册，guest 内存校验 + fd 表）：
+
+| import | 签名 | 实现 |
+|---|---|---|
+| `hn:os/system request` | `(url_ptr,url_len,body_ptr,body_len,out_ptr,out_cap)->i32` | `sys://` 路由（host 侧 HTML 片段，page 语义）；`host`/`uptime`/`cpu`/`memory`/`disk`/`battery`/`info`/`store/get|set|count`/`clipboard/get|set`/`open`/`notify` |
+| `hn:os/net connect` | `(host_ptr,host_len,port)->fd` | DNS + TCP + 超时；allowlist 校验（-3 拒绝）；fd 1..16 |
+| `hn:os/net read` | `(fd,buf,cap)->i32` | >0 字节 / 0 EOF / -1 错误/超时 |
+| `hn:os/net write` | `(fd,ptr,len)->i32` | 部分写返回字节数 |
+| `hn:os/net close` | `(fd)->()` | 幂等关闭 |
+
+- **allowlist**：`--allow-host h1,h2` 或环境 `HN_ALLOW_HOST`（`*` 全放行；空=拒绝全部）；host 在 DNS/连接前强制；`localhost/127.0.0.1` 不自动放行。**manifest `<meta name="hn-net" content="h1,h2">`** 由引擎再做一层引擎侧限制（空=不额外限制，由 host CLI 强制；`*`=不限制）；实测非白名单 host 在引擎侧即拒绝（`host not allowed by manifest hn-net`）。
+- **sys://** 本地桥默认允许（对齐 C99 示例；完整默认拒绝权限模型见 §5）。`store` 为 host 进程内 KV（M3 首版不落盘）；`clipboard/notify/open` 为受控简化（stderr/系统命令/no-op，避免阻塞测试）；`sys://` 片段 HTML 尽量对齐 `rt/hn_sys.c`（`#store-value`、`#clip` 等）。
+- 限制：`hn:os/net` 首版同步阻塞（connect 5s + read/write 10s 超时）；`https://` 不支持；无 UDP/代理；TCP 仅允许 host 白名单。
+
+## 2. 引擎内 HTTP/1.1（`engine/net`，纯逻辑）
+
+- `parse_url`（仅 `http://host[:port][/path][?query]`，默认 80，拒绝 https/ftp/坏端口/userinfo）；`build_request`（GET/POST/PUT/PATCH，`Host`、`Connection: close`、`Content-Length`、`Content-Type: application/x-www-form-urlencoded`）；`parse_response`（状态行/headers/大小写不敏感 `header()`；`Content-Length`、无 CL 读到 EOF、**chunked** 解码；body 二进制；畸形返回 None）；`body_text` UTF-8 lossy。
+- `hx_runtime.mbt` 用 `hn:os/net` 发请求（阻塞写完整、读至 EOF，响应上限 10MB），`@net.parse_response` 解析；`sys://` 走 `hn:os/system`；非法 scheme（`ftp://`）确定性拒绝并日志 `hx: fetch unsupported scheme: "..."`。
+- 测试：`engine/net` 8 个 native 测试（URL/请求/响应/content-length/404/chunked、方法大写与 GET/HEAD 无 body、fragment/端口溢出、严格状态行、chunked+CL 冲突）。
+
+## 3. `hx-*` 运行时（`engine/hx` + `cmd/engine/hx_runtime.mbt`）
+
+- **属性**：`hx-get`/`hx-post`（post 优先）、`hx-target`（id、`#id`、`this`/缺省=载体自身）、`hx-swap`（innerHTML 默认 / append|beforeend / prepend|afterbegin / outerHTML）、`hx-trigger`（`load`、`click`（缺省）、`every Ns|Nms`；可组合如 `load every 8s`）、`hx-include`/`hx-vals`/`hx-headers`/`hx-confirm`/`hx-push-url` 未实现。
+- **表单**：`form_encode` 按 C99 口径收集整文档 `input`（含 checkbox/radio checked、排除 submit/button/file）、`textarea`（value 属性或文本）；GET 拼到 query，POST 作 urlencoded body；**hx-test-post 已验证 form value → `sys://store/set` → `sys://store/get` 回显**。
+- **触发**：启动时 `hx_run_load` 快照一次（不重复触发自身；修掉最初每轮重跑导致 HTTP 请求 4 倍的问题）；`--events`/真窗点击命中最近 hx 载体，EV_UP 后执行并换入；`every` 在交互循环按虚拟时钟（`now_ms`）调度，headless `--events` 的 `wait` 可驱动；`hx-trigger="load every 8s"` 两者都生效。
+- **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
+- **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
+- **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点）；`scan`/`form_encode`/`resolve_target` 过滤未附着节点，避免 ghost 触发；`by_id` 仍可能命中 ghost（`outerHTML` 后同 id 查找）；`prepend`/`outerHTML` 用 append/detach 变通。无 `insert_before`/节点删除 API（M4 可补）。
+- 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **22/22**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
+
+## 4. 验证
+
+| 项 | 结果 |
+|---|---|
+| `cd engine && moon test --target native` | **103/103**（M2 89 + net 8 + hx 6） |
+| `spikes/hx/run_e2e.sh --no-build` | **22/22**（sys:// hx 6 场景 + http allow/deny/manifest） |
+| `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
+| `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
+| `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
+| `spikes/parity/run_parity.sh --compare-only` | 与 M2 最终一致（0 PASS/3 PARTIAL/6 FAIL/1 UNSUPPORTED；body margin 改动仅影响 hx 页） |
+| 本地 HTTP 实测 | Python server 127.0.0.1:18080：GET `/get?x=1` → 200，POST `/post` body `value=net-ok` → 200；allow 2 请求（load 一次）；无 allowlist 时 `net.connect -> -3`；engine 日志/换入正确 |
+| 构建 | `moon build --target wasm --release` 通过；`host/build.sh` 通过（host 22.68MB / MB host 22.79MB；无需新 framework） |
+
+## 5. 未完成 / 后续（诚实清单）
+
+- **daemon/CLI 协议**：`tools/hn_daemon.c` 的 JSON-lines/命令协议与 `hn open/event/shot/text` CLI 兼容**未实现**；当前 agent 入口为现有 `hn-host --page … --out … [--events …]`/真窗 `--window`。`.hnapp`、签名、daemon socket 鉴权未做。
+- **权限模型**：仅 `hn:os/net` allowlist（CLI/env + manifest `hn-net`）强制；`sys://` 默认允许；`hn-system`/`hn-kv`/`hn-clipboard`/`hn-notify` 的 manifest 默认拒绝/授权未接入。
+- **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无重定向、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
+- **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
+- **KV/系统**：store 仅进程内内存（不落盘）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
+- **hx 语义**：点击只对 trigger 含 click/缺省的载体执行（htmx 语义；C99 任意点击最近载体即执行）；`load` 为启动快照一次（新换入内容里的 load 不自动跑）；`form_encode` 编码整文档（非单 form）；`select` 不提交；`hx-include` 局部范围不支持。
+- **DOM**：无真实节点删除/insert_before；ghost 节点对 `by_id` 可见；outerHTML 同 id 替换后查找可能命中 ghost（M4 修 DOM API）。
+- **M4 计划**：非阻塞网络状态机 + 超时/重定向/HTTPS 决策；daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。

@@ -426,6 +426,18 @@ pub fn Document::remove_attr(self : Document, id : Int, name : String) -> Unit {
   }
 }
 
+/// 属性快照（保序）：供 DOM 导入/克隆等需要枚举全部属性的调用方使用。
+pub fn Document::attrs(self : Document, id : Int) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
+  if id < 0 || id >= self.nodes.length() || !is_element_kind(self.nodes[id].kind) {
+    return out
+  }
+  for a in self.nodes[id].attrs {
+    out.push((a.name, a.value))
+  }
+  out
+}
+
 pub fn Document::by_id(self : Document, id_value : String) -> Int? {
   if id_value.is_empty() {
     return None

@@ -8,6 +8,8 @@ import {
   "hn/engine/layout" @layout,
   "hn/engine/scene" @scene,
   "hn/engine/text" @text,
+  "hn/engine/net" @net,
+  "hn/engine/hx" @hx,
 }
 
 pkgtype(kind: "executable")

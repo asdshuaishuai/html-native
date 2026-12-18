@@ -70,6 +70,10 @@ fn main {
     }
   }
   let t_parse1 = now_ms()
+  match manifest.get("hn-net") {
+    Some(v) => set_net_allow(v)
+    None => ()
+  }
   let interactive = app_interactive() != 0
   let mut in_window = false
   let t_win0 = now_ms()
@@ -86,6 +90,11 @@ fn main {
     }
   }
   let win_open_ms = if interactive { now_ms() - t_win0 } else { 0 }
+  // hx-trigger="load"：装载即执行（在首次样式/布局/绘制之前；换入的 DOM 会参与首帧）。
+  let hx_load_changed = hx_run_load(doc)
+  if hx_load_changed {
+    log_str("hx: load applied")
+  }
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
@@ -148,7 +157,17 @@ fn main {
     running = false
   }
   let evbuf : FixedArray[Byte] = FixedArray::make(512, 0)
+  let hx_due : Map[Int, Int64] = Map([])
+  let mut next_hx_due : Int64 = 0
   while running {
+    let (hx_changed, hx_next) = hx_run_every(doc, now_ms() - anim_start, hx_due)
+    if hx_changed {
+      dirty = true
+      hovered = -1
+      active = -1
+      focused = -1
+    }
+    next_hx_due = hx_next
     if dirty || animated {
       let anim_ms = now_ms() - anim_start
       let tp = now_ms()
@@ -180,7 +199,12 @@ fn main {
     if quit_requested {
       break
     }
-    let timeout = if animated { 16 } else { 250 }
+    let mut timeout = if animated { 16 } else { 250 }
+    if next_hx_due > 0 {
+      let rem = (next_hx_due - (now_ms() - anim_start)).to_int()
+      let wait = if rem < 0 { 0 } else if rem < timeout { rem } else { timeout }
+      timeout = wait
+    }
     let mut rc = event_next(evbuf, 512, timeout)
     while rc > 0 {
       match decode_event(evbuf, rc) {
@@ -210,10 +234,16 @@ fn main {
                 dirty = true
               }
             } else {
-              // EV_UP
+              // EV_UP：先做 hx click（若命中 hx 载体），DOM 换入后重排重绘。
               if active != -1 {
                 active = -1
                 dirty = true
+              }
+              if hx_click_trigger(doc, hit) {
+                dirty = true
+                hovered = -1
+                active = -1
+                focused = -1
               }
             }
           }

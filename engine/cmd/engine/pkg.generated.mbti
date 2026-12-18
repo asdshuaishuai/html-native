@@ -1,0 +1,124 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/cmd/engine"
+
+import {
+  "hn/engine/dom",
+  "hn/engine/layout",
+  "hn/engine/render",
+  "hn/engine/style",
+}
+
+// Values
+pub const EV_DOWN : Int32 = 2
+
+pub const EV_FOCUS_IN : Int32 = 8
+
+pub const EV_FOCUS_OUT : Int32 = 9
+
+pub const EV_KEY_DOWN : Int32 = 5
+
+pub const EV_KEY_UP : Int32 = 6
+
+pub const EV_MOVE : Int32 = 1
+
+pub const EV_SCROLL : Int32 = 4
+
+pub const EV_TEXT : Int32 = 7
+
+pub const EV_UP : Int32 = 3
+
+pub fn app_asset(FixedArray[Byte], Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn app_interactive() -> Int32
+
+pub fn app_page(FixedArray[Byte], Int32) -> Int32
+
+pub fn app_sidecar_css(FixedArray[Byte], Int32) -> Int32
+
+pub fn decode_event(FixedArray[Byte], Int32) -> HnEvent?
+
+pub fn diag_log(FixedArray[Byte], Int32) -> Unit
+
+pub fn draw_text(@render.Canvas, Int32, Int32, String, @render.Color, Int32) -> Unit
+
+pub fn draw_text_run(@render.Canvas, String, Int32, Int32, @style.ComputedStyle) -> Unit
+
+pub fn event_next(FixedArray[Byte], Int32, Int32) -> Int32
+
+pub fn event_poll(Int32) -> Int32
+
+pub fn font_scale(Int32) -> Int32
+
+pub fn frame_present(Int32, Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn hx_click_trigger(@dom.Document, Int32) -> Bool
+
+pub fn hx_fetch(String, String, String) -> String?
+
+pub fn hx_run_every(@dom.Document, Int64, Map[Int32, Int64]) -> (Bool, Int64)
+
+pub fn hx_run_load(@dom.Document) -> Bool
+
+pub fn measure_text(String, Int32) -> (Int32, Int32)
+
+pub fn measure_text_styled(String, @layout.StyleView) -> @layout.TextMetrics
+
+pub fn net_close(Int32) -> Unit
+
+pub fn net_connect(FixedArray[Byte], Int32, Int32) -> Int32
+
+pub fn net_read(Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn net_write(Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn now_ms() -> Int64
+
+pub fn set_net_allow(String) -> Unit
+
+pub fn set_render_scale(Int32) -> Unit
+
+pub fn system_request(FixedArray[Byte], Int32, FixedArray[Byte], Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn text_available() -> Int32
+
+pub fn text_height(Int32) -> Int32
+
+pub fn text_raster_glyph(Int32, Int32, Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn text_shape(FixedArray[Byte], Int32, FixedArray[Byte], Int32, Int32, Int32, Int32, FixedArray[Byte], Int32) -> Int32
+
+pub fn text_width(String, Int32) -> Int32
+
+pub fn theme_css_for(String) -> String
+
+pub fn viewport_height() -> Int32
+
+pub fn viewport_width() -> Int32
+
+pub fn window_close() -> Unit
+
+pub fn window_cursor(Int32) -> Unit
+
+pub fn window_open(FixedArray[Byte], Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
+
+pub fn window_set_click_through(Int32) -> Unit
+
+pub fn window_set_title(FixedArray[Byte], Int32) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) struct HnEvent {
+  kind : Int32
+  x : Double
+  y : Double
+  dx : Double
+  dy : Double
+  key : Int32
+  mods : Int32
+  text : String
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/net"
+
+// Values
+pub fn body_text(HttpResponse) -> String
+
+pub fn build_request(String, Url, String) -> String
+
+pub fn header(HttpResponse, String) -> String?
+
+pub fn parse_response(Bytes) -> HttpResponse?
+
+pub fn parse_url(String) -> Url?
+
+// Errors
+
+// Types and methods
+pub(all) struct HttpResponse {
+  status : Int32
+  headers : Array[(String, String)]
+  body : Bytes
+}
+
+pub(all) struct Url {
+  host : String
+  port : Int32
+  path : String
+}
+
+// Type aliases
+
+// Traits

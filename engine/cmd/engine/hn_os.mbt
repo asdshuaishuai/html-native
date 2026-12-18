@@ -98,3 +98,31 @@ pub fn text_raster_glyph(
 #unsafe_skip_stub_check
 #borrow(out)
 pub fn app_sidecar_css(out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/app" "sidecar_css"
+
+// ---------------- ABI v0.4（M3：sys:// 系统桥 + 原始 TCP；契约见 engine/README.md）----------------
+
+#unsafe_skip_stub_check
+#borrow(url, body, out)
+pub fn system_request(
+  url : FixedArray[Byte],
+  url_len : Int32,
+  body : FixedArray[Byte],
+  body_len : Int32,
+  out : FixedArray[Byte],
+  out_cap : Int32,
+) -> Int32 = "hn:os/system" "request"
+
+#unsafe_skip_stub_check
+#borrow(host)
+pub fn net_connect(host : FixedArray[Byte], host_len : Int32, port : Int32) -> Int32 = "hn:os/net" "connect"
+
+#unsafe_skip_stub_check
+#borrow(out)
+pub fn net_read(fd : Int32, out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/net" "read"
+
+#unsafe_skip_stub_check
+#borrow(data)
+pub fn net_write(fd : Int32, data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/net" "write"
+
+#unsafe_skip_stub_check
+pub fn net_close(fd : Int32) -> Unit = "hn:os/net" "close"

@@ -38,6 +38,7 @@ pub fn Canvas::clear_rect(Self, Int32, Int32, Int32, Int32, Color) -> Unit
 pub fn Canvas::draw_line(Self, Float, Float, Float, Float, Color) -> Unit
 pub fn Canvas::fill_circle(Self, Float, Float, Float, Color) -> Unit
 pub fn Canvas::fill_linear_gradient(Self, Int32, Int32, Int32, Int32, Color, Color, Float) -> Unit
+pub fn Canvas::fill_linear_gradient_stops(Self, Int32, Int32, Int32, Int32, Array[Color], Array[Float], Float) -> Unit
 pub fn Canvas::fill_rect(Self, Int32, Int32, Int32, Int32, Color) -> Unit
 pub fn Canvas::fill_round_rect(Self, Float, Float, Float, Float, Float, Color) -> Unit
 pub fn Canvas::fill_soft_round_rect(Self, Float, Float, Float, Float, Float, Color, Float) -> Unit

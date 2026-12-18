@@ -1003,12 +1003,20 @@ pub fn layout_document(
     return { boxes: ctx.boxes, text_runs: [], inline_boxes: [], viewport_w, viewport_h }
   }
   let st = get_style(root)
+  // 根 body：margin 参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32,h=viewport）。
+  let ml = st.margin_left.max(0)
+  let mt = st.margin_top.max(0)
+  let mr = st.margin_right.max(0)
+  let root_x = ml
+  let root_y = mt
+  let root_w = if st.width >= 0 { box_w_of(st) } else { (viewport_w - ml - mr).max(0) }
+  let root_h = viewport_h
   let st2 = {
     ..st,
-    width: if st.width >= 0 { st.width } else { viewport_w },
-    height: if st.height >= 0 { st.height } else { viewport_h },
+    width: root_w,
+    height: root_h,
   }
-  let _ = layout_contents(doc, root, 0, 0, st2.width, st2.height, st2, get_style, measure_text, ctx)
+  let _ = layout_contents(doc, root, root_x, root_y, root_w, root_h, st2, get_style, measure_text, ctx)
   // 让 body 至少覆盖 viewport（背景绘制用）
   match ctx.boxes.get(root) {
     Some(b) =>

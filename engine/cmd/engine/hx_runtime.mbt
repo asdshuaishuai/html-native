@@ -1,0 +1,265 @@
+// hx_runtime.mbt — M3：sys:// / HTTP fetch + hx-* 运行时（DOM 换入后重排重绘）
+// 纯逻辑（URL/HTTP/hx 扫描/换入）在 engine/net、engine/hx；本文件只做 host FFI + 事件整合。
+
+fn bytes_to_string(b : Bytes) -> String {
+  @utf8.decode_lossy(b)
+}
+
+fn system_fetch(url : String, body : String) -> String? {
+  let ub = to_byte_array(url)
+  let bb = to_byte_array(body)
+  let mut cap = 16384
+  let mut attempt = 0
+  while attempt < 5 {
+    let out : FixedArray[Byte] = FixedArray::make(cap, 0)
+    let n = system_request(ub, ub.length(), bb, bb.length(), out, cap)
+    if n < 0 {
+      log_str("hx: sys request failed rc=" + n.to_string() + " url=" + url)
+      return None
+    }
+    if n <= cap {
+      let b : FixedArray[Byte] = FixedArray::make(n, 0)
+      for i = 0; i < n; i = i + 1 {
+        b[i] = out[i]
+      }
+      return Some(bytes_to_string(Bytes::from_array(b)))
+    }
+    cap = n + 1
+    attempt += 1
+  }
+  None
+}
+
+// manifest <meta name="hn-net" content="127.0.0.1,localhost"> 声明的引擎侧主机白名单
+// （空/未声明 = 引擎不额外限制，由 host --allow-host 强制；"*" = 引擎不限制）。
+let hx_net_allow : Ref[Array[String]] = { val: [] }
+
+pub fn set_net_allow(spec : String) -> Unit {
+  let arr : Array[String] = []
+  for part in spec.split(",") {
+    let p = part.trim().to_owned().to_lower()
+    if p != "" {
+      arr.push(p)
+    }
+  }
+  hx_net_allow.val = arr
+}
+
+fn net_host_allowed(host : String) -> Bool {
+  if hx_net_allow.val.length() == 0 {
+    return true
+  }
+  for a in hx_net_allow.val {
+    if a == "*" || a == host.to_lower() {
+      return true
+    }
+  }
+  false
+}
+
+fn http_fetch(url : String, method : String, body : String) -> String? {
+  match @net.parse_url(url) {
+    Some(u) => {
+      if !net_host_allowed(u.host) {
+        log_str("hx: host not allowed by manifest hn-net: " + u.host)
+        return None
+      }
+      let req = @net.build_request(method, u, body)
+      let rb = to_byte_array(req)
+      let hb = to_byte_array(u.host)
+      let fd = net_connect(hb, hb.length(), u.port)
+      if fd <= 0 {
+        log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
+        return None
+      }
+      // 写请求（循环处理部分写）
+      let mut off = 0
+      let mut write_ok = true
+      while off < rb.length() {
+        let rem = rb.length() - off
+        let chunk : FixedArray[Byte] = FixedArray::make(rem, 0)
+        for k = 0; k < rem; k = k + 1 {
+          chunk[k] = rb[off + k]
+        }
+        let n = net_write(fd, chunk, rem)
+        if n <= 0 {
+          write_ok = false
+          break
+        }
+        off += n
+      }
+      if !write_ok {
+        net_close(fd)
+        log_str("hx: net.write failed url=" + url)
+        return None
+      }
+      // 读到 EOF（请求带 Connection: close）
+      let resp : Array[Byte] = []
+      let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
+      let mut total = 0
+      let mut stopped = false
+      while !stopped {
+        let n = net_read(fd, rbuf, 8192)
+        if n > 0 {
+          if total + n > 10 * 1024 * 1024 {
+            stopped = true
+            break
+          }
+          for i = 0; i < n; i = i + 1 {
+            resp.push(rbuf[i])
+          }
+          total += n
+        } else {
+          stopped = true
+        }
+      }
+      net_close(fd)
+      if resp.length() == 0 {
+        log_str("hx: empty http response url=" + url)
+        return None
+      }
+      let raw : FixedArray[Byte] = FixedArray::make(resp.length(), 0)
+      for i = 0; i < resp.length(); i = i + 1 {
+        raw[i] = resp[i]
+      }
+      match @net.parse_response(Bytes::from_array(raw)) {
+        Some(r) => {
+          if r.status >= 400 {
+            log_str("hx: http " + r.status.to_string() + " url=" + url)
+            return None
+          }
+          log_str("hx: http " + r.status.to_string() + " " + method + " " + url + " bytes=" + r.body.length().to_string())
+          Some(@net.body_text(r))
+        }
+        None => {
+          log_str("hx: bad http response url=" + url)
+          None
+        }
+      }
+    }
+    None => {
+      log_str("hx: unsupported url " + url)
+      None
+    }
+  }
+}
+
+pub fn hx_fetch(url : String, method : String, body : String) -> String? {
+  if url.length() >= 6 && url[0:6].to_string() == "sys://" {
+    system_fetch(url, body)
+  } else if url.length() >= 7 && url[0:7].to_string() == "http://" {
+    http_fetch(url, method, body)
+  } else {
+    log_str("hx: fetch unsupported scheme: \"" + url + "\"")
+    None
+  }
+}
+
+fn carrier_url(doc : @dom.Document, node : Int) -> String {
+  match doc.get_attr(node, "hx-post") {
+    Some(v) => if v != "" { return v }
+    None => ()
+  }
+  match doc.get_attr(node, "hx-get") {
+    Some(v) => v
+    None => ""
+  }
+}
+
+fn hx_perform_node(doc : @dom.Document, carrier : Int) -> Bool {
+  let url0 = carrier_url(doc, carrier)
+  if url0 == "" {
+    return false
+  }
+  let is_post = match doc.get_attr(carrier, "hx-post") {
+    Some(v) => v != ""
+    None => false
+  }
+  let method = if is_post { "POST" } else { "GET" }
+  let form = @hx.form_encode(doc)
+  let req_url = if is_post { url0 } else { @hx.join_query(url0, form) }
+  let body = if is_post { form } else { "" }
+  let target_attr = match doc.get_attr(carrier, "hx-target") { Some(v) => v; None => "" }
+  let swap_attr = match doc.get_attr(carrier, "hx-swap") { Some(v) => v; None => "" }
+  let target = @hx.resolve_target(doc, carrier, target_attr)
+  if target < 0 {
+    log_str("hx: target not found: " + target_attr + " carrier=" + carrier.to_string())
+    return false
+  }
+  let mode = @hx.swap_mode(swap_attr)
+  let frag = match hx_fetch(req_url, method, body) {
+    Some(f) => f
+    None => return false
+  }
+  let ok = @hx.apply_swap(doc, target, mode, frag)
+  let txt = if mode == @hx.SWAP_OUTER { "" } else { doc.text_content(target) }
+  log_str("hx: " + method + " " + req_url + " target=" + target.to_string() + " swap=" + mode.to_string() + " ok=" + ok.to_string() + " text=\"" + txt + "\"")
+  ok
+}
+
+/// 启动时执行 hx-trigger="load"：快照一次（同 C99 run_load_actions，不重复触发自身）。
+pub fn hx_run_load(doc : @dom.Document) -> Bool {
+  let mut changed = false
+  let carriers = @hx.scan(doc)
+  for c in carriers {
+    if c.load {
+      if hx_perform_node(doc, c.node) {
+        changed = true
+      }
+    }
+  }
+  changed
+}
+
+/// 点击命中：找最近 hx 载体；仅当 trigger 含 click（或默认 click）才执行。
+pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
+  if hit < 0 {
+    return false
+  }
+  let carrier = @hx.find_carrier(doc, hit)
+  if carrier < 0 {
+    return false
+  }
+  let carriers = @hx.scan(doc)
+  for c in carriers {
+    if c.node == carrier {
+      if c.click {
+        return hx_perform_node(doc, carrier)
+      }
+      return false
+    }
+  }
+  false
+}
+
+/// 交互循环里处理 hx-trigger="every"：返回下一次到期时刻（ms）；0=无轮询。
+pub fn hx_run_every(doc : @dom.Document, now_ms : Int64, due : Map[Int, Int64]) -> (Bool, Int64) {
+  let carriers = @hx.scan(doc)
+  let mut changed = false
+  let mut next_due : Int64 = 0
+  for c in carriers {
+    if c.every_ms > 0 {
+      let period = Int64::from_int(c.every_ms)
+      match due.get(c.node) {
+        Some(t) => {
+          if now_ms >= t {
+            if hx_perform_node(doc, c.node) {
+              changed = true
+            }
+            let nt = now_ms + period
+            due.set(c.node, nt)
+            if next_due == 0 || nt < next_due { next_due = nt }
+          } else if next_due == 0 || t < next_due {
+            next_due = t
+          }
+        }
+        None => {
+          let t = now_ms + period
+          due.set(c.node, t)
+          if next_due == 0 || t < next_due { next_due = t }
+        }
+      }
+    }
+  }
+  (changed, next_due)
+}

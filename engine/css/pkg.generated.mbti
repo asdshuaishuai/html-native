@@ -450,7 +450,7 @@ pub struct SelectorPart {
   compound : CompoundSelector
 }
 
-pub struct Shadow {
+pub(all) struct Shadow {
   offset_x : Double
   offset_y : Double
   blur : Double

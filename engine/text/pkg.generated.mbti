@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "hn/engine/text"
+
+// Values
+pub fn bytes_of(FixedArray[Byte]) -> Bytes
+
+pub fn decode_glyph_bitmap(FixedArray[Byte], Int32) -> GlyphBitmap?
+
+pub fn decode_shape(FixedArray[Byte], Int32) -> ShapedRun?
+
+pub fn glyph_key(Int32, Int32, Int32) -> String
+
+pub fn shape_key(String, String, Int32, Int32, Bool) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct Glyph {
+  glyph_id : Int32
+  font_id : Int32
+  advance_q8 : Int32
+  x_offset_q8 : Int32
+  y_offset_q8 : Int32
+  cluster : Int32
+}
+
+pub(all) struct GlyphBitmap {
+  width : Int32
+  height : Int32
+  bearing_x : Int32
+  bearing_y : Int32
+  alpha : FixedArray[Byte]
+}
+
+pub(all) struct ShapedRun {
+  glyphs : Array[Glyph]
+  ascent_q8 : Int32
+  descent_q8 : Int32
+  line_gap_q8 : Int32
+  total_advance_q8 : Int32
+}
+
+// Type aliases
+
+// Traits

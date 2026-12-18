@@ -75,6 +75,11 @@ pub(all) struct StyleView {
   line_height : Double
   text_align : String
   white_space : String
+  flex_grow : Double
+  flex_shrink : Double
+  flex_basis : Int32
+  inline_block : Bool
+  border_box : Bool
 }
 pub fn StyleView::default() -> Self
 

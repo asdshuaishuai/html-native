@@ -103,7 +103,7 @@ pub struct StyleBlock {
   media : String?
 }
 
-pub struct StyleLink {
+pub(all) struct StyleLink {
   node_id : Int32
   href : String
   media : String?

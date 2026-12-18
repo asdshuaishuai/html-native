@@ -122,6 +122,23 @@
 
 **引擎策略**：`available` 为 1 时文本走 host shaper + glyph 缓存（`(font_id,glyph_id,size_q8)`）；为 0 或 `shape` 返回 -1 时回退 `cmd/engine/text.mbt` 的 8×12 位图（ASCII）。`host` 未实现 `hn:os/text` 时旧 host 无法实例化新引擎（同 ABI 版本一起升级）。
 
+## `hn:os` ABI v0.4（M3 网络 / 系统桥；additive）
+
+> 目标：`sys://` 本地能力（host 侧 HTML 片段，对齐 C99 `rt/hn_sys.c` 口径）+ 原始 TCP 网络（wasm 内 HTTP/1.1 客户端）。M3 首版为同步请求（`connect/read/write` 阻塞；引擎在 hx 触发时同步 fetch）；异步事件循环留 M4。
+
+| import | 签名（wasm） | 说明 |
+|---|---|---|
+| `hn:os/system` `request` | `(url_ptr, url_len, body_ptr, body_len, out_ptr, out_cap) -> i32` | 处理 `sys://<route>`，返回 HTML 片段字节数（同 page 语义：完整长度 + 拷贝 min(cap,len)）；`-1` 未知路由/不支持、`-2` 参数非法、`-4` 缓冲非法 |
+| `hn:os/net` `connect` | `(host_ptr, host_len, port) -> i32` | 成功返回 fd>0；`-1` 失败/超时、`-2` 参数非法、`-3` 被 allowlist 拒绝 |
+| `hn:os/net` `read` | `(fd, out_ptr, out_cap) -> i32` | 读若干字节；`0` = EOF；`-1` 错误（含超时/已关闭） |
+| `hn:os/net` `write` | `(fd, ptr, len) -> i32` | 写若干字节（可部分）；`-1` 错误 |
+| `hn:os/net` `close` | `(fd) -> ()` | 关闭 fd（幂等） |
+
+- **sys:// 路由（M3 首版）**：`host`、`uptime`、`cpu`、`memory`/`mem`、`disk`、`battery`/`power`、`info`、`store/get?key=`、`store/set?key=&value=`（或 form body）、`store/count`（返回 `<span>1</span>`，同 C99）、`clipboard/get`、`clipboard/set?value=`、`open?url=`、`notify?text=`。HTML 片段尽量与 `rt/hn_sys.c` 一致（`#store-value`、`#clip` 等）；`store` 为进程内 key-value（M3 首版不落盘；持久化留 M4）。
+- **网络 allowlist**：host 仅允许 `--allow-host <h1,h2>` / 环境 `HN_ALLOW_HOST` 列出的主机（`*` 允许全部；空 = 全部拒绝）；`connect` 在 DNS/连接前校验；`https://` 在本期直接拒绝（TLS 留 M4）。
+- **默认能力**：`sys://` 作为本地可信路由默认允许（对齐 C99 示例）；外部网络必须显式 allowlist。完整 manifest 权限模型（`hn-net`/`hn-system`/`hn-kv`/`hn-clipboard`）与 daemon/CLI 入口留 M3 后半/M4，接口保持 additive。
+- **HTTP 客户端（引擎内）**：`http://host[:port]/path`；`GET/POST`；`Content-Length` + `Connection: close`；M3 首版不做 keep-alive/chunked/HTTPS/重定向（重定向与 chunked 视时间补；响应上限 10MB、总超时 10s）。
+
 > 约定：`FixedArray[Byte]` 经 `#borrow` 传入 host 时是 guest 线性内存偏移（i32）；host 通过 `wasmtime_caller_export_get(caller, "memory", 6, ...)` 取内存基址读写。**不要**在 guest 用 `@env`/core async（moonrun 专用导入）；`println` 在 wasm executable 下走 `wasi_snapshot_preview1.fd_write`（可用，但诊断统一走 `hn:os/diag.log`；wasm-gc 才走 spectest）。
 >
 > 缓冲语义：`page`/`asset` 返回完整长度；`out_cap` 不足时只拷贝前 `out_cap` 字节（返回完整长度供 guest 扩容重试）。错误码：`-1` 不存在、`-2` 路径越界/非法、`-3` IO 错误。`frame.present` 校验 `rgba_len == width * height * 4`，成功返回 0。

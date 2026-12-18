@@ -343,3 +343,11 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 - **构建注意**：MoonBit native 宿主通过 `shim.c` `#include` C 侧文件；MoonBit 只跟踪 `shim.c`，`host/build.sh` 已自动 `touch moonbit/shim.c` 防止缓存旧 host（M2 曾出现 C/MB 文本不一致，修后 PNG 逐字节一致）。
 - **验证**：C host / MoonBit host 对 engine（showcase 640×360、inline-flow 等）PNG 逐字节一致；`spikes/window/run_e2e.sh` 146/146、`spikes/phase0/run_e2e.sh` 114/114；文本/CJK/粗斜体/等宽/混排由 `spikes/parity` 10 例与 text-host 探针覆盖（path 在 `docs/phase1-text-layout.md` §1；探针源未入库）。`spikes/text/` 未单独建 harness（文本服务经真实 engine + parity 验证）。
 - **已知限制**：无 BiDi/竖排/复杂脚本；weight 300 不变细；PingFang italic 缺失；字体表最多 4096；文本缓冲 ≤1MiB/family ≤4KiB/size ≤1024px；sidecar CSS 仅同名一份（不解析 `<link>` 在 host 侧；`<link>` 由引擎读取）。
+
+
+## M3：`hn:os/system` + `hn:os/net`（2026-12-18）
+
+- **新增 import**：`hn:os/system request`（`sys://` 路由 → HTML 片段；`store` 进程内 KV、`clipboard`、`notify` 受控简化、`open` no-op/受控）、`hn:os/net {connect,read,write,close}`（fd 表 1..16；阻塞 connect 5s / read-write 10s 超时；`--allow-host h1,h2` 或 `HN_ALLOW_HOST`，`*` 全放行、空拒绝；`localhost/127.0.0.1` 不自动放行）。
+- **注册**：`host/hn_host.c` 末尾 `hn_os` import 表含上述 6 项；guest 指针/长度校验；cleanup 关闭 fd。`host/build.sh` 无新增 framework（POSIX socket/poll）。
+- **验证**：`engine/net` 8 + `engine/hx` 6 native 测试；`spikes/hx/run_e2e.sh` **22/22**（sys:// hx + 本地 HTTP 18080 allow/deny/manifest）；M1/M2 e2e 146/146 + 114/114；`spikes/parity` 无回归。`spikes/net/run_e2e.sh` **252/252**（C/MB host 各 126：sys 路由/非法参数/allowlist/HTTP/部分读写/fd 上限/DNS 等）。
+- **已知**：同步阻塞；`https`/TLS、重定向、keep-alive、gzip、IPv6 未做；store 不落盘；daemon/CLI 协议与 manifest 全量权限未做（见 `docs/phase1-network-agent.md` §5）；`sys://` 默认允许（对齐 C99 示例）。

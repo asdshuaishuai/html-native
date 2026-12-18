@@ -33,6 +33,7 @@ pub struct Document {
 pub fn Document::append_child(Self, Int32, Int32) -> Unit
 pub fn Document::append_text(Self, Int32, String) -> Unit
 pub fn Document::attr(Self, Int32, String) -> String
+pub fn Document::attrs(Self, Int32) -> Array[(String, String)]
 pub fn Document::by_id(Self, String) -> Int32?
 pub fn Document::child_count(Self, Int32) -> Int32
 pub fn Document::children(Self, Int32) -> Array[Int32]
