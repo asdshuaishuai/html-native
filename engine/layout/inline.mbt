@@ -171,7 +171,10 @@ fn push_text_pieces(
         word = StringBuilder()
         has_word = false
       }
-      pending_space = false
+      if pending_space {
+        pieces.push(make_text_piece(" ", node, st, true, false, measure_text))
+        pending_space = false
+      }
       pieces.push(make_text_piece(ch.to_string(), node, st, false, false, measure_text))
     } else {
       if pending_space {

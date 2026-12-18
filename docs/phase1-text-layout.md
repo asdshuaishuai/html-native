@@ -47,18 +47,19 @@
 
 | 用例 | 严格结论 | 全页 >8 | SSIM | 文本感知阈值(10%/25%) | 主要差异 |
 |---|---|---:|---:|---|---|
-| theme | PARTIAL | 6.99% | 0.872 | PASS | 字体栅格化/行高；结构对齐 |
-| include-demo | PARTIAL | 8.75% | 0.816 | PASS | 字体栅格化/圆角 AA |
-| agent-card | PARTIAL | 14.30% | 0.785 | PARTIAL | 字体宽/行高累积、按钮位置（已修全宽）；卡底 419 vs 432 |
-| inline-flow | FAIL | 16.95% | 0.625 | PARTIAL | 字体宽度导致断行点不同；行内结构/高亮正确 |
-| webpage | FAIL | 17.82% | 0.725 | PARTIAL | 字体/行高、列表 marker 未绘制、页脚 y 偏移 |
-| message-card | FAIL | 22.88% | 0.671 | PARTIAL | 字体宽度导致 3 行 vs C99 4 行；按钮行 y 偏移 |
-| showcase | FAIL | 22.41% | 0.791 | PARTIAL | 字体/行高、box-shadow/圆角、头像/卡片位置；渐变已修 |
-| image-lab | FAIL | 21.66%（区域 31.29%） | 0.663 | FAIL | GIF×4/Lottie×2 不支持（§①②）；PNG/object-fit 已绘制；③④ 布局/字体差异 |
-| ui-kit | FAIL | 30.98% | 0.643 | FAIL | 复杂 flex 比例/`pre`/inline-block/阴影；主题已注入；待继续 |
-| inputs | UNSUPPORTED | 24.91% | 0.824 | PARTIAL | 表单控件/值/placeholder 未绘制（M2 外） |
+| theme | PARTIAL | 6.93% | 0.874 | PASS | 字体栅格化/行高；结构对齐 |
+| include-demo | PARTIAL | 8.66% | 0.819 | PASS | 字体栅格化/圆角 AA |
+| agent-card | PARTIAL | 14.27% | 0.786 | PARTIAL | 字体宽/行高累积、按钮位置（已修全宽）；卡底 419 vs 432 |
+| inline-flow | FAIL | 16.58% | 0.628 | PARTIAL | 字体宽度导致断行点不同；行内结构/高亮正确 |
+| webpage | FAIL | 16.84% | 0.738 | PARTIAL | 字体/行高、列表项目符号/页脚 y 偏移（marker 已绘制）；rem/百分比圆角已修 |
+| message-card | FAIL | 23.30% | 0.723 | PARTIAL | 字体宽度导致 3 行 vs C99 4 行；按钮行 y 偏移 |
+| showcase | FAIL | 22.26% | 0.793 | PARTIAL | 字体/行高、box-shadow/圆角、头像/卡片位置；渐变/box-sizing 已修 |
+| image-lab | FAIL | 21.63%（区域 31.28%） | 0.663 | FAIL | GIF×4/Lottie×2 不支持（§①②）；PNG/object-fit 已绘制；③④ 布局/字体差异 |
+| ui-kit | FAIL | 22.64% | 0.643 | PARTIAL | 复杂 flex 比例/`pre`/inline-block/阴影；主题/百分比圆角已修；待继续 |
+| inputs | UNSUPPORTED | 24.86% | 0.825 | PARTIAL | 表单控件/值/placeholder 未绘制（M2 外） |
 
 - 严格报告：`spikes/parity/REPORT.md`；文本感知阈值报告：`spikes/parity/REPORT-m2-text-aware.md`；M1 基线：`baseline-m1.md`；根因线索：`notes-m2-wip.md`。
+- 严格阈值最终：0 PASS / 3 PARTIAL（theme、include-demo、agent-card）/ 6 FAIL / 1 UNSUPPORTED；文本感知阈值：2 PASS / 7 PARTIAL / 1 FAIL（image-lab，区域 31.28% > 25%）。相对 M2 初版：ui-kit 30.98→22.64%、webpage 17.82→16.84%、inline-flow 16.95→16.58%、showcase 22.41→22.26%（主题注入、box-sizing、多 stop 渐变、百分比圆角、intrinsic 行内宽度、font-size 取整、CJK 前空格修复等）。
 - **核心结论**：10 例全部可渲染（无 ERROR/崩溃）；CJK/粗体/斜体/行内换行/颜色/高亮、PNG、阴影/边框/渐变/圆角/background、主题、同名+外链 CSS 均正确；像素差异主要来自 **文本栅格化与字体度量口径**：C99 用单一 FreeType PingFang face、整数 advance、无 shaping/kerning、无真实粗/斜体、monospace 也非等宽；M2 用 CoreText shaping/kerning + 真实粗斜体/等宽 → 字宽/断行点/基线略异。结构类残留：marker、部分 flex 比例、pre/inline-block 边角、阴影近似、GIF/Lottie/表单不支持。详见 `REPORT-m2-text-aware.md` 与逐例自定义。**不建议为像素级对齐而退回 C99 的文本口径**；M3/M4 可加「兼容字体度量模式」或对等以结构/几何为准。
 
 ## 6. 测试与性能

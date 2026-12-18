@@ -270,6 +270,7 @@ fn intrinsic_size(
   let pt = st.padding_top + st.padding_bottom
   let kids = doc.children(node)
   let mut has_elem = false
+  let mut all_inline = true
   let mut sum_w = 0
   let mut max_w = 0
   let mut sum_h = 0
@@ -289,6 +290,7 @@ fn intrinsic_size(
       let m = measure_text(txt, st)
       let tw = natural_inline_width(txt, st, measure_text)
       let th = line_height_px(st).max(m.height)
+      sum_w += tw
       if tw > max_w {
         max_w = tw
       }
@@ -301,6 +303,9 @@ fn intrinsic_size(
       has_elem = true
       let cs = get_style(k)
       if cs.display != "none" && !is_absolute(cs) {
+        if !cs.inline {
+          all_inline = false
+        }
         let (cw, ch) = intrinsic_size(doc, k, cs, get_style, measure_text)
         sum_w += cw
         if cw > max_w {
@@ -327,9 +332,15 @@ fn intrinsic_size(
       h = max_h.max(text_h) + pt
     }
   } else if has_elem {
-    // block：子块纵向堆叠；宽度取最宽子项
-    w = max_w + pl
-    h = sum_h + pt
+    if all_inline {
+      // 纯行内内容：自然宽度 = 子项宽度之和；高度取最高行内项
+      w = sum_w + pl
+      h = max_h.max(text_h) + pt
+    } else {
+      // block：子块纵向堆叠；宽度取最宽子项
+      w = max_w + pl
+      h = sum_h + pt
+    }
   } else {
     // 纯文本
     w = max_w + pl

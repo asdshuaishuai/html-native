@@ -362,7 +362,7 @@ fn paint_bg(
         c
       }
       if cc.a > 0 {
-        let r = paint_border_radius(cs, vw, vh)
+        let r = paint_border_radius_box(cs, b.w, b.h)
         if r > 0 {
           canvas.fill_round_rect(
             Float::from_int(b.x),
@@ -399,7 +399,7 @@ fn paint_box_shadows(
   if cs.box_shadow.length() == 0 {
     return
   }
-  let rr = paint_border_radius(cs, vw, vh)
+  let rr = paint_border_radius_box(cs, b.w, b.h)
   for sh in cs.box_shadow {
     if sh.inset {
       continue
@@ -463,7 +463,7 @@ fn paint_border(
   let cr = alpha_color(paint_color(arr_color(cs.border_color, 1)), cs.opacity)
   let cb = alpha_color(paint_color(arr_color(cs.border_color, 2)), cs.opacity)
   let cl = alpha_color(paint_color(arr_color(cs.border_color, 3)), cs.opacity)
-  let r = paint_border_radius(cs, vw, vh)
+  let r = paint_border_radius_box(cs, b.w, b.h)
   if r > 0 {
     let th = wt.max(wr).max(wb).max(wl)
     let c = if wt > 0 { ct } else if wr > 0 { cr } else if wb > 0 { cb } else { cl }
@@ -658,6 +658,68 @@ fn paint_scene(
 // 主绘制
 // ---------------------------------------------------------------------------
 
+fn is_descendant_of(doc : @dom.Document, node : Int, ancestor : Int) -> Bool {
+  let mut p = doc.parent(node)
+  while p >= 0 {
+    if p == ancestor {
+      return true
+    }
+    p = doc.parent(p)
+  }
+  false
+}
+
+fn first_run_baseline(layout : @layout.Layout, doc : @dom.Document, li : Int) -> Int {
+  for r in layout.text_runs {
+    if is_descendant_of(doc, r.node, li) {
+      return r.baseline
+    }
+  }
+  -1
+}
+
+// <ol>/<ul> 的 <li> 标记（::marker 未解析；用 li 的颜色/字号，画在 li 盒左侧标号区）。
+fn paint_list_marker(
+  doc : @dom.Document,
+  node : Int,
+  b : @layout.Box,
+  cs : @style.ComputedStyle,
+  layout : @layout.Layout,
+  canvas : @render.Canvas,
+  vw : Int,
+  vh : Int,
+) -> Unit {
+  let parent = doc.parent(node)
+  if parent < 0 || !doc.is_element(parent) {
+    return
+  }
+  let ptag = doc.tag(parent)
+  let ordered = ptag == "ol"
+  if ptag != "ol" && ptag != "ul" && ptag != "menu" {
+    return
+  }
+  let mut idx = 0
+  for k in doc.element_children(parent) {
+    if k == node {
+      break
+    }
+    if doc.tag(k) == "li" {
+      idx += 1
+    }
+  }
+  let marker = if ordered { (idx + 1).to_string() + "." } else { "•" }
+  let st = to_layout_style(cs, vw, vh)
+  let m = measure_text_styled(marker, st)
+  let mx = b.x - m.width - 10
+  let mut baseline = first_run_baseline(layout, doc, node)
+  if baseline < 0 {
+    let fs = cs.font_size.to_int().max(1)
+    let lh = (fs * 145 / 100).max(fs).max(m.height)
+    baseline = b.y + (lh - (m.ascent + m.descent)) / 2 + m.ascent
+  }
+  draw_text_run(canvas, marker, mx, baseline, cs)
+}
+
 fn paint_node(
   doc : @dom.Document,
   node : Int,
@@ -814,6 +876,9 @@ fn paint_node(
     }
   }
   paint_border(canvas, cs, b, vw, vh)
+  if tag == "li" {
+    paint_list_marker(doc, node, b, cs, layout, canvas, vw, vh)
+  }
   // 子节点
   let clipped = cs.overflow.to_string() == "hidden" || cs.overflow.to_string() == "clip"
   if clipped {

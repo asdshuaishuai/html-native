@@ -207,7 +207,7 @@ spikes/parity/
 
 ## M2 最终报告（2026-12-18）
 
-- `REPORT.md`：严格阈值（PASS ≤2% / PARTIAL ≤15%）；当前 0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED（inputs 表单对照）。
-- `REPORT-m2-text-aware.md`：文本感知阈值（`--pass-threshold 0.10 --partial-threshold 0.25`，因 C99 与本引擎文本口径不同；见 `docs/phase1-text-layout.md` §5）；当前 2 PASS / 6 PARTIAL / 2 FAIL（ui-kit、image-lab；inputs 为对照）。
+- `REPORT.md`：严格阈值（PASS ≤2% / PARTIAL ≤15%）；当前 0 PASS / 3 PARTIAL（theme、include-demo、agent-card）/ 6 FAIL / 1 UNSUPPORTED（inputs 表单对照）。
+- `REPORT-m2-text-aware.md`：文本感知阈值（`--pass-threshold 0.10 --partial-threshold 0.25`，因 C99 与本引擎文本口径不同；见 `docs/phase1-text-layout.md` §5）；当前 2 PASS（theme、include-demo）/ 7 PARTIAL / 1 FAIL（image-lab；inputs 为对照）。
 - 10 例全部可渲染；结构/特性核对、差异归因与后续优先级见 `docs/phase1-text-layout.md` §5；`notes-m2-wip.md` 为诊断草稿（主题注入/字体口径等已处理一部分）。
 - 重跑：`spikes/parity/run_parity.sh --compare-only [--pass-threshold 0.10 --partial-threshold 0.25]`。

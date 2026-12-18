@@ -94,7 +94,8 @@ fn to_layout_style(cs : @style.ComputedStyle, vw : Int, vh : Int) -> @layout.Sty
     right: size_px(cs.right, ctx, @layout.UNSET),
     bottom: size_px(cs.bottom, ctx, @layout.UNSET),
     overflow_hidden: overflow_hidden_of(cs),
-    font_size: cs.font_size.to_int(),
+    // C99 字体尺寸 = round(font_size_px)；这里同样取最近整数，避免 12.6px/1.25rem 被截断成小一号。
+    font_size: (cs.font_size + 0.5).to_int().max(1),
     inline: inline_for_layout(cs),
     font_family: cs.font_family,
     font_weight: cs.font_weight,
@@ -192,6 +193,17 @@ fn paint_bg_stops(cs : @style.ComputedStyle) -> (Array[@render.Color], Array[Flo
 
 fn paint_border_radius(cs : @style.ComputedStyle, vw : Int, vh : Int) -> Int {
   len_px(cs.border_radius, lctx(vw, vh), 0)
+}
+
+/// 百分比圆角按盒的短边解析（50% 方盒 → 圆；999px → 胶囊由 fill_round_rect 再 clamp）。
+fn paint_border_radius_box(cs : @style.ComputedStyle, w : Int, h : Int) -> Int {
+  let l = cs.border_radius
+  if l.is_percent() {
+    let base = w.min(h).to_double()
+    l.to_px(@css.LengthContext::new(14.0, 16.0, base, base)).to_int().max(0)
+  } else {
+    len_px(l, lctx(960, 600), 0)
+  }
 }
 
 /// 从 computed transform（transform 列表 + 独立变换字段）提取旋转/透视（伪 3D 卡用）。
