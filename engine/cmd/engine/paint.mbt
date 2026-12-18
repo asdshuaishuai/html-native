@@ -571,6 +571,15 @@ fn paint_image_mesh(
   }
 }
 
+fn child_mesh_node(doc : @dom.Document, node : Int) -> Int {
+  for k in doc.children(node) {
+    if doc.is_element(k) && doc.tag(k) == "hn-mesh" {
+      return k
+    }
+  }
+  -1
+}
+
 fn paint_scene(
   doc : @dom.Document,
   node : Int,
@@ -627,6 +636,84 @@ fn paint_scene(
   let spin_y = t_s * spin
   let spin_xv = t_s * spin_x
   let animated = has_attr_anim(doc, node, "hn-spin") || has_attr_anim(doc, node, "hn-spin-x")
+  // M4：<hn-scene> + <hn-mesh src="*.obj"> → 通用场景渲染（OBJ 解析/自动居中缩放/光照/深度/线框）。
+  if src.length() > 4 && src[src.length() - 4:].to_owned().to_lower() == ".obj" {
+    match load_asset(src) {
+      Some(obytes) => {
+        let mesh = @scene.Mesh::from_obj(@utf8.decode_lossy(obytes))
+        if mesh.triangle_count() > 0 {
+          // 依据包围盒自动居中并缩放到 ~[-1,1]（模型可任意尺寸）
+          let mut minx : Float = 1.0e9
+          let mut miny : Float = 1.0e9
+          let mut minz : Float = 1.0e9
+          let mut maxx : Float = -1.0e9
+          let mut maxy : Float = -1.0e9
+          let mut maxz : Float = -1.0e9
+          let mut i = 0
+          while i * 3 + 2 < mesh.positions.length() {
+            let px = mesh.positions[i * 3]
+            let py = mesh.positions[i * 3 + 1]
+            let pz = mesh.positions[i * 3 + 2]
+            if px < minx { minx = px }
+            if py < miny { miny = py }
+            if pz < minz { minz = pz }
+            if px > maxx { maxx = px }
+            if py > maxy { maxy = py }
+            if pz > maxz { maxz = pz }
+            i += 1
+          }
+          let cx : Float = (minx + maxx) * (0.5 : Float)
+          let cy : Float = (miny + maxy) * (0.5 : Float)
+          let cz : Float = (minz + maxz) * (0.5 : Float)
+          let ext : Float = (maxx - minx).max((maxy - miny).max(maxz - minz)).max((0.0001 : Float))
+          let sc : Float = (2.0 : Float) / ext
+          let base = @scene.mat4_mul(
+            @scene.mat4_scale(sc, sc, sc),
+            @scene.mat4_translate(-cx, -cy, -cz),
+          )
+          let spin_t = anim_ms.to_double() / 1000.0
+          let ry = (if rot.length() >= 2 { rot[1] } else { 0.0 }) + spin_t * spin
+          let rx = (if rot.length() >= 1 { rot[0] } else { 0.0 }) + spin_t * spin_x
+          let rz = if rot.length() >= 3 { rot[2] } else { 0.0 }
+          let model = @scene.mat4_mul(
+            @scene.mat4_rotate_y(Float::from_double(ry)),
+            @scene.mat4_mul(@scene.mat4_rotate_x(Float::from_double(rx)), @scene.mat4_mul(@scene.mat4_rotate_z(Float::from_double(rz)), base)),
+          )
+          let mut col_attr = attr_str(doc, node, "color")
+          if col_attr == "" {
+            let c2 = attr_str(doc, child_mesh_node(doc, node), "color")
+            if c2 != "" { col_attr = c2 }
+          }
+          let mut mcol = @render.rgba(127, 208, 192, 255)
+          match @css.parse_color_from_string(col_attr) {
+            Some(c) => mcol = paint_color(c)
+            None => ()
+          }
+          let mat = @render.Material::new(mcol)
+          let animated = has_attr_anim(doc, node, "hn-spin") || has_attr_anim(doc, node, "hn-spin-x")
+          let rot_key2 = (if rot.length() >= 1 { rot[0].to_string() } else { "0" }) + "," + (if rot.length() >= 2 { rot[1].to_string() } else { "0" }) + "," + (if rot.length() >= 3 { rot[2].to_string() } else { "0" })
+          let key = "obj|" + box_key(b) + "|" + src + "|" + rot_key2 + "|" + (spin_t * spin).to_string() + "|" + (spin_t * spin_x).to_string() + "|" + wire.to_string() + "|" + mcol.r.to_string() + "," + mcol.g.to_string() + "," + mcol.b.to_string() + "," + mcol.a.to_string() + "|" + bg.r.to_string() + "," + bg.g.to_string() + "," + bg.b.to_string() + "," + bg.a.to_string()
+          render_component_cached(canvas, node, b, key, animated, use_cache, fn(c : @render.Canvas, vp : @render.Viewport) {
+            let cam = @scene.Camera::perspective(
+              @scene.vec3(0.0, 1.2, 3.2),
+              @scene.vec3(0.0, 0.0, 0.0),
+              @scene.vec3(0.0, 1.0, 0.0),
+              45.0,
+              0.1,
+              100.0,
+            )
+            let scene = @scene.Scene::new(cam)
+            scene.background = bg
+            scene.wireframe = wire
+            let _ = scene.add_node(mesh, mat, model)
+            let _ = @scene.render_scene(c, scene, vp)
+          })
+          return
+        }
+      }
+      None => ()
+    }
+  }
   let mut face_img : @render.Image? = None
   if src != "" {
     face_img = get_image(images, src)

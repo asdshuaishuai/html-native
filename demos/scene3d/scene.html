@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-window" content="640x420">
+<meta name="hn-title" content="hn-scene · OBJ">
+<meta name="hn-theme" content="dark">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #0f1218; }
+  .stage { width: 480; height: 320; margin: 50 auto; border-radius: 14; overflow: hidden;
+           border: 1 solid #262e3d; background: #10151f; }
+  .hint { text-align: center; color: #8a93a8; font-size: 12; margin-top: 18; }
+</style>
+</head>
+<body>
+  <hn-scene class="stage" background="#10151f">
+    <hn-mesh src="cube.obj" color="#7fd0c0" hn-spin="30" wireframe />
+  </hn-scene>
+  <div class="hint">hn-scene + hn-mesh src="cube.obj"（OBJ 解析 / 自动居中缩放 / 光照 / 深度 / 线框 / 自旋）</div>
+</body>
+</html>
