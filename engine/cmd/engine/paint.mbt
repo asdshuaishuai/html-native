@@ -1047,6 +1047,74 @@ fn shift_layout_subtree(
   (sl, runs_by_node, iboxes_by_node)
 }
 
+fn paint_child_order(
+  doc : @dom.Document,
+  node : Int,
+  cs : @style.ComputedStyle,
+  style_map : @style.ComputedStyles,
+  layout : @layout.Layout,
+  vw : Int,
+  vh : Int,
+) -> Array[Int] {
+  let kids = doc.children(node)
+  if cs.transform_style.to_string() != "preserve-3d" {
+    return kids
+  }
+  // 深度排序：按子元素变换后中心 depth 升序（远→近）；无 transform 的深度 0。
+  let depths : Array[Float] = []
+  for k in kids {
+    let mut d : Float = 0.0
+    if doc.is_element(k) {
+      match style_map.get(k) {
+        Some(ccs) =>
+          if ccs.transform.length() > 0 {
+            match layout.boxes.get(k) {
+              Some(cb) =>
+                if cb.w > 0 && cb.h > 0 {
+                  let (tf, own_persp) = transform_matrix_of(ccs, vw, vh)
+                  let mut persp = own_persp
+                  if persp <= 0.0 && cs.perspective > 0.5 {
+                    persp = Float::from_double(cs.perspective)
+                  }
+                  let (ox, oy) = transform_origin_px(ccs, cb.w, cb.h, vw, vh)
+                  let m = @scene.css_layer_matrix(
+                    Float::from_int(cb.x),
+                    Float::from_int(cb.y),
+                    Float::from_int(cb.w),
+                    Float::from_int(cb.h),
+                    tf,
+                    persp,
+                    Float::from_int(cb.x + cb.w / 2),
+                    Float::from_int(cb.y + cb.h / 2),
+                    ox,
+                    oy,
+                  )
+                  d = @scene.css_depth(m, Float::from_int(cb.w / 2), Float::from_int(cb.h / 2))
+                }
+              None => ()
+            }
+          }
+        None => ()
+      }
+    }
+    depths.push(d)
+  }
+  // 稳定插入排序
+  let order : Array[Int] = []
+  let ds : Array[Float] = []
+  for i = 0; i < kids.length(); i = i + 1 {
+    let k = kids[i]
+    let d = depths[i]
+    let mut pos = order.length()
+    while pos > 0 && ds[pos - 1] > d {
+      pos -= 1
+    }
+    order.insert(pos, k)
+    ds.insert(pos, d)
+  }
+  order
+}
+
 fn paint_node(
   doc : @dom.Document,
   node : Int,
@@ -1300,7 +1368,8 @@ fn paint_node(
   if clipped {
     canvas.push_clip(b.x, b.y, b.w, b.h)
   }
-  for k in doc.children(node) {
+  let order = paint_child_order(doc, node, cs, style_map, layout, vw, vh)
+  for k in order {
     paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
   }
   if clipped {

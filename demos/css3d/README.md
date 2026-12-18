@@ -10,4 +10,6 @@
 ```
 `hover.events`（move 140 185）验证变换后命中：`:hover` 边框变色（`screenshots/demo_hover.png`）。
 
+`depth.html`：`transform-style: preserve-3d` + 子元素 `translateZ(±)` → 远→近排序（near 在 DOM 前但覆盖 far；`screenshots/depth.png`）。
+
 实现见 `engine/cmd/engine/paint.mbt`（`transform_matrix_of`/`shift_layout_subtree`/`render_css_image_layer` 调用）；已知限制见 `docs/phase2-css3d.md`。

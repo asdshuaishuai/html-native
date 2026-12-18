@@ -9,13 +9,14 @@
   - `render_css_image_layer`（`engine/scene/css3d.mbt`）：把离屏图层按 `css_layer_matrix`（透视 + 变换 + origin）投影为透视校正四边形合成回主画布；perspective origin 取元素盒中心；`transform_guard` 防止对同一节点递归。
   - 嵌套变换：临时绘制期间子元素若也有 transform 会各自走图层；`use_cache=false` 避免临时画布污染缓存。
 - **变换后命中**：`hit_at` 先按逆 DOM 序检查带 `transform` 的元素，用 `css_layer_matrix` + `css_hit_test` 判断点是否落在变换后四边形内；命中返回该元素（其子元素不单独命中）。`demos/css3d/hover.events` 在透视卡片中心移动 → `:hover` 边框变化（截图 `screenshots/demo_hover.png`；与静态图 diff bbox 覆盖第一张卡片）。
+- **深度排序（preserve-3d 子元素）**：`paint_child_order` 在父元素 `transform-style: preserve-3d` 时，按子元素变换后中心 `css_depth` 升序（远→近）绘制（无 transform 深度 0）；demo `demos/css3d/depth.html`：`.near` 在 DOM 前、`.far` 在后且 `translateZ(-90px)`，排序后 near 覆盖 far（截图 `screenshots/depth.png`）。
 - **父级透视**：CSS `perspective` 属性在父元素上作用于子元素（子元素无自身 `perspective()` 时采用父级距离，消失点=父盒中心）；demo 用 `.wrap { perspective: 700px }` + 卡片 `rotateY(±18°) rotateX(∓6°)`；`hit_at` 采用同一透视参数。
 - 验证：`demos/css3d/demo.html`（3 张卡片：rotateY/rotateX + 父级 perspective、translateY+scale、对称 rotateY）；headless 渲染成功（elements=19 paint_ms=33；截图可见透视梯形卡片与文字/渐变/阴影；hover 稳态 ~21ms）。
 - 回归：`spikes/window` 146/146 + 114/114；native 103/103；`spikes/parity` 10 例数值与 M2 一致（无 transform 的示例不受影响）。
 
 ## 2. 限制（诚实）
 - **命中测试**：已接入变换后四边形优先命中；但未命中变换四边形时仍会回退到未变换布局盒的 `hit_test`（变换元素的原矩形边缘仍可能误命中）；变换元素的子元素不单独命中（返回变换元素本身）；`pointer-events`/z-index 仍未处理。
-- **深度排序**：按 DOM 绘制顺序；没有跨兄弟 3D z 排序/`preserve-3d` 层级合成；`transform-style` 忽略；父级 `perspective` 已接入通用路径（`perspective()` 函数仍支持）。
+- **深度排序**：仅对 `transform-style: preserve-3d` 父元素的直接子元素按中心 depth 排序；无 z-buffer/平面相交拆分、无嵌套 preserve-3d 层级合成、`backface-visibility` 忽略；非 preserve-3d 仍按 DOM 顺序；命中/悬停不按深度排序（逆 DOM 序）。
 - **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
 - 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。
 - 未支持：`skew`/`rotate3d`/`matrix*`、`transform-origin` 的 z、`backface-visibility`、3D 深度缓冲与 z 排序、transform 动画/过渡。

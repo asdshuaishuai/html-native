@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="hn-window" content="560x380"><meta name="hn-title" content="CSS 3D depth sort">
+<meta name="hn-theme" content="dark">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #0f1218; }
+  .stage { position: relative; width: 420; height: 260; margin: 60 auto; perspective: 700px; transform-style: preserve-3d; }
+  .c { position: absolute; width: 210; height: 150; border-radius: 14; padding: 16; box-sizing: border-box;
+       color: #eef0f5; font-size: 13; border: 1 solid #3a4560; }
+  .near { left: 130; top: 60; transform: translateZ(70px) rotateY(10deg); background: #4a2a3a; }
+  .far { left: 40; top: 30; transform: translateZ(-90px) rotateY(-12deg); background: #2a3560; }
+  .hint { text-align: center; color: #8a93a8; font-size: 12; margin-top: 8; }
+</style></head>
+<body>
+  <div class="stage">
+    <div class="c near"><b>near (translateZ 70px)</b><br>DOM 在前；应在最上层。</div>
+    <div class="c far"><b>far (translateZ -90px)</b><br>DOM 在后；preserve-3d 深度排序后先绘制，被 near 覆盖。</div>
+  </div>
+  <div class="hint">transform-style: preserve-3d + 子元素 translateZ → 远→近绘制（无需 z-index）</div>
+</body></html>
