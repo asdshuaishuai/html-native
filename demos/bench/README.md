@@ -7,4 +7,4 @@
   --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
   --out demos/bench/screenshots/cards2000.png --width 1280 --height 900 --timeout-ms 60000
 ```
-实测（Apple Silicon，release，优化后）：parse ≈10–12 ms；首帧 paint ≈390–394 ms；bench 4 帧稳态 **19.25 ms/帧（≈52 fps）**（视口裁剪前 81.25ms）；host total ≈0.6–0.86 s；RSS ≈102 MB。**60fps 门仍未通过**（目标 ≤16.7ms/帧）；见 `docs/phase2-performance.md`。
+实测（Apple Silicon，release，优化后）：parse ≈10–12 ms；首帧 paint ≈382–386 ms；bench 4 帧稳态 **13.75 ms/帧（≈73 fps，稳态 60fps 达标）**（初版 81.25ms）；无阴影变体 11 ms；host total ≈0.5–0.9 s；RSS ≈102 MB。**冷启动首帧仍不达标**；见 `docs/phase2-performance.md`。

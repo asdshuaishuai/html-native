@@ -942,6 +942,7 @@ fn paint_list_marker(
 }
 
 let transform_guard : Ref[Int] = { val: -1 }
+let skip_body_bg : Ref[Bool] = { val: false }
 
 fn tf_len(l : @css.Length, vw : Int, vh : Int) -> Float {
   Float::from_double(len_px(l, lctx(vw, vh), 0).to_double())
@@ -1190,8 +1191,15 @@ fn paint_node(
   }
   // 自身背景：box-shadow → 背景色/渐变/URL
   paint_box_shadows(canvas, cs, b, vw, vh)
-  paint_bg(canvas, cs, b, vw, vh)
-  paint_bg_url(canvas, cs, b, images)
+  let mut do_body_bg = true
+  if node == doc.body && skip_body_bg.val {
+    do_body_bg = false
+    skip_body_bg.val = false
+  }
+  if do_body_bg {
+    paint_bg(canvas, cs, b, vw, vh)
+    paint_bg_url(canvas, cs, b, images)
+  }
   // 图片（object-fit）
   if tag == "img" {
     let src = attr_str(doc, node, "src")
@@ -1293,8 +1301,29 @@ fn paint_document(
       if covered { break }
     }
   }
+  skip_body_bg.val = false
   if body_bg.a > 0 && !covered {
     canvas.clear(body_bg)
+    // 若 body 背景就是刚清屏的纯色（无渐变/图片/圆角/透明度），paint_node 里可跳过重复整屏填充。
+    match style_map.get(doc.body) {
+      Some(cs) => {
+        match paint_bg_gradient(cs) {
+          None => {
+            match cs.background_image {
+              @css.BackgroundImage::NoImage => {
+                let cc = paint_bg_color(cs)
+                if cc.a >= 255 && cs.opacity >= 0.999 && paint_border_radius_box(cs, vw, vh) == 0 {
+                  skip_body_bg.val = true
+                }
+              }
+              _ => ()
+            }
+          }
+          Some(_) => ()
+        }
+      }
+      None => ()
+    }
   }
   let runs_by_node : Map[Int, Array[@layout.TextRun]] = Map([])
   for r in layout.text_runs {
