@@ -8,11 +8,12 @@
   - `shift_layout_subtree`：遍历元素子树，把 `boxes`/`text_runs`/`inline_boxes` 平移到局部坐标（0,0）并重建 `runs_by_node`/`inline_boxes_by_node`；子节点内容（文本/渐变/边框/阴影/圆角/图片/嵌套元素）在临时 Canvas（b.w×b.h）内用原绘制管线光栅化。
   - `render_css_image_layer`（`engine/scene/css3d.mbt`）：把离屏图层按 `css_layer_matrix`（透视 + 变换 + origin）投影为透视校正四边形合成回主画布；perspective origin 取元素盒中心；`transform_guard` 防止对同一节点递归。
   - 嵌套变换：临时绘制期间子元素若也有 transform 会各自走图层；`use_cache=false` 避免临时画布污染缓存。
+- **变换后命中**：`hit_at` 先按逆 DOM 序检查带 `transform` 的元素，用 `css_layer_matrix` + `css_hit_test` 判断点是否落在变换后四边形内；命中返回该元素（其子元素不单独命中）。`demos/css3d/hover.events` 在透视卡片中心移动 → `:hover` 边框变化（截图 `screenshots/demo_hover.png`；与静态图 diff bbox 覆盖第一张卡片）。
 - 验证：`demos/css3d/demo.html`（3 张卡片：rotateY/rotateX + perspective、translateY+scale、对称 rotateY）；headless 渲染成功（elements=19 paint_ms=23；截图可见透视梯形卡片与文字/渐变/阴影）。
 - 回归：`spikes/window` 146/146 + 114/114；native 103/103；`spikes/parity` 10 例数值与 M2 一致（无 transform 的示例不受影响）。
 
 ## 2. 限制（诚实）
-- **命中测试/悬停**仍用未变换的布局盒：变换后的元素点击/`:hover` 按原矩形命中（3D 命中未做；`css_hit_test` 已有辅助未接入）。
+- **命中测试**：已接入变换后四边形优先命中；但未命中变换四边形时仍会回退到未变换布局盒的 `hit_test`（变换元素的原矩形边缘仍可能误命中）；变换元素的子元素不单独命中（返回变换元素本身）；`pointer-events`/z-index 仍未处理。
 - **深度排序**：按 DOM 绘制顺序；没有跨兄弟 3D z 排序/`preserve-3d` 层级合成；`transform-style` 忽略；父级 `perspective` 属性只对 `.tilt-card` 特例生效（通用路径需在元素 transform 里写 `perspective(...)` 或后续传入父级透视）。
 - **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
 - 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。

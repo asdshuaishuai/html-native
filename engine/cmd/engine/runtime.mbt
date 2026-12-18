@@ -136,6 +136,47 @@ fn hit_at(
   x : Int,
   y : Int,
 ) -> Int {
+  // M4：带 CSS transform 的元素按变换后的四边形优先命中（逆 DOM 序 = 后绘制在上）。
+  let els = doc.elements()
+  let mut i = els.length() - 1
+  while i >= 0 {
+    let id = els[i]
+    match styles.get(id) {
+      Some(cs) =>
+        if cs.transform.length() > 0 {
+          let tag = doc.tag(id)
+          if tag != "hn-mesh" && tag != "hn-scene" {
+            match layout.boxes.get(id) {
+              Some(b) =>
+                if b.w > 0 && b.h > 0 {
+                  let vw = layout.viewport_w
+                  let vh = layout.viewport_h
+                  let (tf, persp) = transform_matrix_of(cs, vw, vh)
+                  let (ox, oy) = transform_origin_px(cs, b.w, b.h, vw, vh)
+                  let m = @scene.css_layer_matrix(
+                    Float::from_int(b.x),
+                    Float::from_int(b.y),
+                    Float::from_int(b.w),
+                    Float::from_int(b.h),
+                    tf,
+                    persp,
+                    Float::from_int(b.x + b.w / 2),
+                    Float::from_int(b.y + b.h / 2),
+                    ox,
+                    oy,
+                  )
+                  if @scene.css_hit_test(m, Float::from_int(b.w), Float::from_int(b.h), Float::from_int(x), Float::from_int(y)) {
+                    return id
+                  }
+                }
+              None => ()
+            }
+          }
+        }
+      None => ()
+    }
+    i -= 1
+  }
   @layout.hit_test(doc, layout, x, y, fn(id : Int) -> Bool { node_overflow_hidden(styles, id) })
 }
 

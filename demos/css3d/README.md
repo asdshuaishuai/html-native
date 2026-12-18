@@ -8,4 +8,6 @@
   --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
   --out demos/css3d/screenshots/demo.png --width 760 --height 460
 ```
+`hover.events`（move 140 185）验证变换后命中：`:hover` 边框变色（`screenshots/demo_hover.png`）。
+
 实现见 `engine/cmd/engine/paint.mbt`（`transform_matrix_of`/`shift_layout_subtree`/`render_css_image_layer` 调用）；已知限制见 `docs/phase2-css3d.md`。
