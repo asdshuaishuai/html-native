@@ -15,13 +15,17 @@ HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
 ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/release/build/cmd/engine/engine.wasm"))
 
 class App:
-    def __init__(self, app_id, path, w, h, app_root, allow_host):
+    def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False):
         cmd = [HOST, "--daemon", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
                "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
         if allow_host:
             cmd += ["--allow-host", allow_host]
         self.id = app_id
+        self.path = path
         self.w, self.h = w, h
+        self.app_root = app_root
+        self.allow = allow_host
+        self.inline = inline
         self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, bufsize=1)
         self.pid = self.proc.pid
@@ -73,13 +77,26 @@ class Daemon:
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
             path = req.get("path")
+            html = req.get("html")
+            inline = False
             if not path:
-                return {"ok": False, "error": "open: only path supported (inline html not supported)"}
+                if html is None:
+                    return {"ok": False, "error": "open: path or html required"}
+                inline = True
+                apps_dir = os.path.join(ROOT, "spikes/daemon/out/apps")
+                os.makedirs(apps_dir, exist_ok=True)
+                path = os.path.join(apps_dir, app_id + ".html")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(html)
+                css = req.get("css")
+                if css is not None:
+                    with open(os.path.join(apps_dir, app_id + ".css"), "w", encoding="utf-8") as f:
+                        f.write(css)
             w = int(req.get("w", 360)); h = int(req.get("h", 180))
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
             try:
-                a = App(app_id, path, w, h, app_root, allow)
+                a = App(app_id, path, w, h, app_root, allow, inline)
             except Exception as e:
                 return {"ok": False, "error": "spawn failed: %s" % e}
             r = a.ping()
@@ -88,6 +105,32 @@ class Daemon:
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = a
             return {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
+        if op == "update":
+            app_id = req.get("id")
+            a = self.apps.get(app_id)
+            if not a:
+                return {"ok": False, "error": "unknown app id"}
+            if not a.inline:
+                return {"ok": False, "error": "update: only inline-html apps supported (restart-based)"}
+            if "html" in req:
+                with open(a.path, "w", encoding="utf-8") as f:
+                    f.write(req["html"])
+            if "css" in req:
+                with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
+                    f.write(req["css"])
+            # 重启子进程（无热重载；headless 重启代价小，状态会丢失——M3 子集限制）
+            a.close()
+            try:
+                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, True)
+            except Exception as e:
+                self.apps.pop(app_id, None)
+                return {"ok": False, "error": "respawn failed: %s" % e}
+            r = na.ping()
+            if not r.get("ok"):
+                na.close(); self.apps.pop(app_id, None)
+                return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
+            self.apps[app_id] = na
+            return {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
         if op in ("event", "shot"):
             app_id = req.get("id")
             a = self.apps.get(app_id)
@@ -102,7 +145,7 @@ class Daemon:
                 return {"ok": False, "error": "unknown app id"}
             a.close()
             return {"ok": True}
-        if op in ("text", "eval", "dom", "update", "resident"):
+        if op in ("text", "eval", "dom", "resident"):
             return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
         return {"ok": False, "error": "unknown op"}
 

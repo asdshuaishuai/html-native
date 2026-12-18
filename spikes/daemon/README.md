@@ -10,15 +10,16 @@
 
 日志在 stderr，响应在 stdout；`out/` 不入库。与 C99 `tools/hn_daemon.c` 的差异：无 Unix socket、无多应用/`open` 热载、无窗口 spawn、无 `text/dom/eval`；M3 首版只做 agent 驱动的单页事件/截图闭环。
 
-## 多应用 Unix socket 子集（`daemon.py` + `run_multi.py`，15/15）
+## 多应用 Unix socket 子集（`daemon.py` + `run_multi.py`，21/21）
 
 `python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples`：Unix socket JSON-lines 监督进程；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
-- `open {id,path,w,h,app_root?,allow_host?}` → spawn 子进程并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`（**仅 path**；inline `html`/`window` 不支持）
+- `open {id,path|html,css?,w,h,app_root?,allow_host?}` → spawn 子进程并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`；`window` 不支持
 - `event` / `shot` → 透传子进程 stdin JSON-lines 并回包
 - `close {id}` → 发送 close、回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
-- `text/eval/dom/update/resident` → `{ok:false,error:"op ... unsupported in M3 daemon subset"}`
+- `update {id,html?,css?}` → **仅 inline html app**：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`；非 inline 返回 error
+- `text/eval/dom/resident` → `{ok:false,error:"op ... unsupported in M3 daemon subset"}`
 
-限制：无 peer 鉴权（本地测试/agent 用）；无 inline html/update/window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/unsupported/unknown/close/list empty（**15/15**）。
+限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/unsupported/unknown/close/list empty（**21/21**）。

@@ -45,7 +45,7 @@
 | `spikes/hx/run_e2e.sh --no-build` | **29/29**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hn-system deny/路由白名单 + 跨进程 store 持久化） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `python3 spikes/daemon/run_e2e.py` | **9/9**（`--daemon` stdin JSON-lines：ping/event/shot/close + 点击后 hx 换入帧变化 + unsupported op） |
-| `python3 spikes/daemon/run_multi.py` | **15/15**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/shot/unsupported/close） |
+| `python3 spikes/daemon/run_multi.py` | **21/21**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/shot/inline html open+update 重启帧变化/unsupported/close） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
 | `spikes/parity/run_parity.sh --compare-only` | 与 M2 最终一致（0 PASS/3 PARTIAL/6 FAIL/1 UNSUPPORTED；body margin 改动仅影响 hx 页） |
@@ -54,7 +54,7 @@
 
 ## 5. 未完成 / 后续（诚实清单）
 
-- **daemon/CLI 协议**：① host `--daemon` 最小子集（headless 单页 stdin JSON-lines：`ping`/`event`/`shot`/`close`；9/9）；② **Unix socket 多应用监督子集** `spikes/daemon/daemon.py`（`ping`/`open`(path)/`event`/`shot`/`close`/`list`；每 app 一个 host 子进程；15/15）。**未实现**：inline `html` open/`update`/`text`/`eval`/`dom`/`resident`、窗口 spawn、按 `target` id 事件、多客户端并发、peer 鉴权、`hn` CLI 兼容；`.hnapp`、签名未做。当前 agent 入口为 `hn-host --page … --out … [--events …]`/真窗 `--window`/`--daemon` 子集/`daemon.py` socket 子集。
+- **daemon/CLI 协议**：① host `--daemon` 最小子集（headless 单页 stdin JSON-lines：`ping`/`event`/`shot`/`close`；9/9）；② **Unix socket 多应用监督子集** `spikes/daemon/daemon.py`（`ping`/`open`(path 或 inline html/css)/`event`/`shot`/`close`/`list`/`update`(仅 inline，重启式)；每 app 一个 host 子进程；21/21）。**未实现**：`text`/`eval`/`dom`/`resident`、窗口 spawn、热重载/状态保留、按 `target` id 事件、多客户端并发、peer 鉴权、`hn` CLI 兼容；`.hnapp`、签名未做。当前 agent 入口为 `hn-host --page … --out … [--events …]`/真窗 `--window`/`--daemon` 子集/`daemon.py` socket 子集。
 - **权限模型**：① `hn:os/net` allowlist（CLI/env + manifest `hn-net`，host 强制 + 引擎侧限制）；② `hn:os/system set_policy(routes)`：**host 默认 deny all**，引擎启动时把 manifest `hn-system`（`deny`/`none` 全拒；逗号路由白名单；未声明 → `*` 兼容 C99 示例）同步给 host，host 在 `system.request` 前强制（拒绝日志 `denied by host policy`）；`spikes/net` 特权 guest 显式 `set_policy("*")` 后跑 252 项。**未做**：策略由 guest 自己可调用（合作式策略，不是能力沙箱；需 host CLI 授权/能力句柄）、`hn-kv`/`hn-clipboard`/`hn-notify` 独立权限、审计计数。
 - **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
