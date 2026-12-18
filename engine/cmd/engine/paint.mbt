@@ -1066,6 +1066,11 @@ fn paint_node(
     match runs_by_node.get(node) {
       Some(runs) => {
         for r in runs {
+          // 视口裁剪：完全在 clip 外的 run 不做 shape 查找/逐 glyph 合成（大列表/滚动场景关键）。
+          if r.x >= canvas.clip_x1 || r.x + r.width <= canvas.clip_x0 ||
+              r.baseline - r.height >= canvas.clip_y1 || r.baseline <= canvas.clip_y0 {
+            continue
+          }
           draw_text_run(canvas, r.text, r.x, r.baseline, pcs)
         }
         return
@@ -1114,6 +1119,33 @@ fn paint_node(
           paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
         }
       }
+      return
+    }
+  }
+  // 视口裁剪：完全在 clip 外、且自身/子树不会溢出绘制到视口的元素整棵跳过
+  // （overflow hidden/clip 裁剪子树；无 transform/阴影；非绝对/固定定位）。
+  let ov = cs.overflow.to_string()
+  if cs.transform.length() == 0 && tag != "hn-mesh" && tag != "hn-scene" &&
+      (ov == "hidden" || ov == "clip") && cs.position.to_string() != "absolute" && cs.position.to_string() != "fixed" {
+    // 把外阴影范围并入裁剪包围盒（阴影可能从盒外进入视口）。
+    let mut ex0 = b.x
+    let mut ey0 = b.y
+    let mut ex1 = b.x + b.w
+    let mut ey1 = b.y + b.h
+    for sh in cs.box_shadow {
+      if !sh.inset {
+        let ext = sh.blur.abs().to_int() + sh.spread.abs().to_int() + 2
+        let sx0 = b.x + sh.offset_x.to_int() - ext
+        let sy0 = b.y + sh.offset_y.to_int() - ext
+        let sx1 = b.x + b.w + sh.offset_x.to_int() + ext
+        let sy1 = b.y + b.h + sh.offset_y.to_int() + ext
+        if sx0 < ex0 { ex0 = sx0 }
+        if sy0 < ey0 { ey0 = sy0 }
+        if sx1 > ex1 { ex1 = sx1 }
+        if sy1 > ey1 { ey1 = sy1 }
+      }
+    }
+    if ex0 >= canvas.clip_x1 || ex1 <= canvas.clip_x0 || ey0 >= canvas.clip_y1 || ey1 <= canvas.clip_y0 {
       return
     }
   }
@@ -1266,6 +1298,10 @@ fn paint_document(
   }
   let runs_by_node : Map[Int, Array[@layout.TextRun]] = Map([])
   for r in layout.text_runs {
+    if r.x >= canvas.clip_x1 || r.x + r.width <= canvas.clip_x0 ||
+        r.baseline - r.height >= canvas.clip_y1 || r.baseline <= canvas.clip_y0 {
+      continue
+    }
     match runs_by_node.get(r.node) {
       Some(arr) => arr.push(r)
       None => runs_by_node.set(r.node, [r])
@@ -1273,6 +1309,10 @@ fn paint_document(
   }
   let inline_boxes_by_node : Map[Int, Array[@layout.InlineBox]] = Map([])
   for b in layout.inline_boxes {
+    if b.x >= canvas.clip_x1 || b.x + b.w <= canvas.clip_x0 ||
+        b.y >= canvas.clip_y1 || b.y + b.h <= canvas.clip_y0 {
+      continue
+    }
     match inline_boxes_by_node.get(b.node) {
       Some(arr) => arr.push(b)
       None => inline_boxes_by_node.set(b.node, [b])
