@@ -229,3 +229,8 @@ bash spikes/phase0/run_e2e.sh --no-build
 - **测试**：`cd engine && moon test --target native` → **89 passed**；`spikes/window/run_e2e.sh` 146/146；`spikes/phase0/run_e2e.sh` 114/114；`spikes/parity` 10 例对等报告（严格 + 文本感知阈值）。详见 `docs/phase1-text-layout.md`。
 - **已知缺口**：BiDi/竖排/letter-spacing、pre-wrap、inline 上下 padding、flex-shrink/wrap、百分比/最小最大尺寸、border 计入 content-box、shadow/圆角/背景图近似、表单/GIF/Lottie 未做；C99 文本口径（单 FreeType face、整数 advance、无 shaping）与本引擎 CoreText 的差异导致文本页像素差（见报告 §5）。
 - **构建提示**：`host/build.sh` 在 MoonBit native 构建前 `touch host/moonbit/shim.c`（MoonBit 只跟踪 shim.c，不跟踪其 `#include` 的 C 文件；否则会缓存旧 host）。
+
+
+## M4 纯 wasm 文本栈（起步）
+
+- `engine/font`（纯 MoonBit）：`Font::parse` 解析 TTF/OTF/TTC(first face) 的 `head/hhea/maxp/hmtx/cmap(0/4/12)`，提供 `units_per_em/ascent/descent/line_gap/glyph_id/advance/measure`；native 2 tests（Arial）。**尚未** glyf/CFF 轮廓、光栅、整形、fallback、接入 layout/paint；引擎仍用宿主 `hn:os/text`。见 `docs/phase2-text-stack.md`。

@@ -1,0 +1,280 @@
+// engine/font — 纯 wasm 文本栈第一步：TrueType/OpenType (sfnt) 字体度量解析。
+// 仅解析 head/hhea/maxp/hmtx/cmap（format 4/12/0），提供 unitsPerEm、ascent/descent/lineGap、
+// codepoint→glyph id、advance、按 px 的 measure。尚未解析 glyf/CFF 轮廓与光栅/整形（M4 后续）。
+// 支持 .ttf 与 .ttc（取第一个 face）。
+
+pub(all) struct Font {
+  bytes : Bytes
+  units_per_em : Int
+  ascender : Int
+  descender : Int
+  line_gap : Int
+  num_glyphs : Int
+  num_hmetrics : Int
+  hmtx_off : Int
+  cmap_off : Int
+  cmap_format : Int
+}
+
+fn u8(b : Bytes, o : Int) -> Int {
+  if o < 0 || o >= b.length() {
+    return 0
+  }
+  b[o].to_int() & 0xFF
+}
+
+fn u16(b : Bytes, o : Int) -> Int {
+  (u8(b, o) << 8) | u8(b, o + 1)
+}
+
+fn i16(b : Bytes, o : Int) -> Int {
+  let v = u16(b, o)
+  if v >= 32768 { v - 65536 } else { v }
+}
+
+fn u32(b : Bytes, o : Int) -> Int {
+  (u8(b, o) << 24) | (u8(b, o + 1) << 16) | (u8(b, o + 2) << 8) | u8(b, o + 3)
+}
+
+fn tag_at(b : Bytes, o : Int) -> Int {
+  (u8(b, o) << 24) | (u8(b, o + 1) << 16) | (u8(b, o + 2) << 8) | u8(b, o + 3)
+}
+
+fn find_table(b : Bytes, base : Int, tag : Int) -> Int {
+  let n = u16(b, base + 4)
+  let mut i = 0
+  while i < n {
+    let rec = base + 12 + i * 16
+    if tag_at(b, rec) == tag {
+      return u32(b, rec + 8)
+    }
+    i += 1
+  }
+  -1
+}
+
+fn tag(a : Int, b : Int, c : Int, d : Int) -> Int {
+  (a << 24) | (b << 16) | (c << 8) | d
+}
+
+fn pick_cmap(b : Bytes, off : Int) -> (Int, Int) {
+  // 返回 (subtable offset, format)；优先 format 12，其次 format 4，再次 format 0。
+  let n = u16(b, off + 2)
+  let mut best_off = -1
+  let mut best_fmt = -1
+  let mut best_rank = 0
+  let mut i = 0
+  while i < n {
+    let rec = off + 4 + i * 8
+    let plat = u16(b, rec)
+    let enc = u16(b, rec + 2)
+    let sub = off + u32(b, rec + 4)
+    let fmt = u16(b, sub)
+    let mut rank = 0
+    if fmt == 12 && ((plat == 3 && enc == 10) || plat == 0) {
+      rank = 3
+    } else if fmt == 4 && ((plat == 3 && enc == 1) || plat == 0) {
+      rank = 2
+    } else if fmt == 0 && plat == 1 {
+      rank = 1
+    }
+    if rank > best_rank {
+      best_rank = rank
+      best_off = sub
+      best_fmt = fmt
+    }
+    i += 1
+  }
+  (best_off, best_fmt)
+}
+
+pub fn Font::parse(bytes : Bytes) -> Font? {
+  let n = bytes.length()
+  if n < 12 {
+    return None
+  }
+  let mut base = 0
+  if tag_at(bytes, 0) == tag('t', 't', 'c', 'f') {
+    // TTC：取第一个 face 的 offset
+    if n < 16 {
+      return None
+    }
+    base = u32(bytes, 12)
+    if base + 12 > n {
+      return None
+    }
+  }
+  let ver = tag_at(bytes, base)
+  let ok_ver = ver == 0x00010000 || ver == tag('t', 'r', 'u', 'e') || ver == tag('O', 'T', 'T', 'O')
+  if !ok_ver {
+    return None
+  }
+  let head = find_table(bytes, base, tag('h', 'e', 'a', 'd'))
+  let hhea = find_table(bytes, base, tag('h', 'h', 'e', 'a'))
+  let maxp = find_table(bytes, base, tag('m', 'a', 'x', 'p'))
+  let hmtx = find_table(bytes, base, tag('h', 'm', 't', 'x'))
+  let cmap = find_table(bytes, base, tag('c', 'm', 'a', 'p'))
+  if head < 0 || hhea < 0 || maxp < 0 || hmtx < 0 || cmap < 0 {
+    return None
+  }
+  if head + 54 > n || hhea + 36 > n || maxp + 6 > n || cmap + 4 > n {
+    return None
+  }
+  let units_per_em = u16(bytes, head + 18)
+  if units_per_em <= 0 {
+    return None
+  }
+  let asc = i16(bytes, hhea + 4)
+  let desc = i16(bytes, hhea + 6)
+  let gap = i16(bytes, hhea + 8)
+  let num_hmetrics = u16(bytes, hhea + 34)
+  let num_glyphs = u16(bytes, maxp + 4)
+  if num_hmetrics <= 0 || num_glyphs <= 0 {
+    return None
+  }
+  let (cmap_off, cmap_fmt) = pick_cmap(bytes, cmap)
+  if cmap_off < 0 || cmap_off >= n {
+    return None
+  }
+  Some({
+    bytes,
+    units_per_em,
+    ascender: asc,
+    descender: desc,
+    line_gap: gap,
+    num_glyphs,
+    num_hmetrics,
+    hmtx_off: hmtx,
+    cmap_off,
+    cmap_format: cmap_fmt,
+  })
+}
+
+pub fn Font::units_per_em(self : Font) -> Int {
+  self.units_per_em
+}
+
+pub fn Font::ascent(self : Font) -> Int {
+  self.ascender
+}
+
+pub fn Font::descent(self : Font) -> Int {
+  self.descender
+}
+
+pub fn Font::line_gap(self : Font) -> Int {
+  self.line_gap
+}
+
+pub fn Font::glyph_id(self : Font, cp : Int) -> Int {
+  let b = self.bytes
+  let off = self.cmap_off
+  let n = b.length()
+  if self.cmap_format == 12 {
+    if off + 16 > n {
+      return 0
+    }
+    let ngroups = u32(b, off + 12)
+    let mut lo = 0
+    let mut hi = ngroups - 1
+    while lo <= hi {
+      let mid = (lo + hi) / 2
+      let g = off + 16 + mid * 12
+      if g + 12 > n {
+        return 0
+      }
+      let sc = u32(b, g)
+      let ec = u32(b, g + 4)
+      if cp < sc {
+        hi = mid - 1
+      } else if cp > ec {
+        lo = mid + 1
+      } else {
+        return u32(b, g + 8) + (cp - sc)
+      }
+    }
+    0
+  } else if self.cmap_format == 4 {
+    if off + 14 > n {
+      return 0
+    }
+    let seg_count = u16(b, off + 6) / 2
+    if seg_count <= 0 {
+      return 0
+    }
+    let end_base = off + 14
+    let start_base = end_base + seg_count * 2 + 2
+    let delta_base = start_base + seg_count * 2
+    let range_base = delta_base + seg_count * 2
+    let mut i = 0
+    while i < seg_count {
+      let e = u16(b, end_base + i * 2)
+      if cp <= e {
+        let s = u16(b, start_base + i * 2)
+        if cp < s {
+          return 0
+        }
+        let delta = u16(b, delta_base + i * 2)
+        let ro = u16(b, range_base + i * 2)
+        if ro == 0 {
+          return (cp + delta) & 0xFFFF
+        }
+        let addr = range_base + i * 2 + ro + (cp - s) * 2
+        if addr + 2 > n {
+          return 0
+        }
+        let gid = u16(b, addr)
+        if gid == 0 {
+          return 0
+        }
+        return (gid + delta) & 0xFFFF
+      }
+      i += 1
+    }
+    0
+  } else if self.cmap_format == 0 {
+    if off + 6 + cp >= n || cp < 0 || cp > 255 {
+      return 0
+    }
+    u8(b, off + 6 + cp)
+  } else {
+    0
+  }
+}
+
+/// codepoint 的 advance（字体单位）；缺失返回 None。
+pub fn Font::advance(self : Font, cp : Int) -> Int? {
+  let gid = self.glyph_id(cp)
+  if gid <= 0 || gid >= self.num_glyphs {
+    return None
+  }
+  let b = self.bytes
+  let idx = if gid < self.num_hmetrics { gid } else { self.num_hmetrics - 1 }
+  let o = self.hmtx_off + idx * 4
+  if o + 2 > b.length() {
+    return None
+  }
+  Some(u16(b, o))
+}
+
+pub fn Font::ascent_px(self : Font, size_px : Double) -> Double {
+  self.ascender.to_double() * size_px / self.units_per_em.to_double()
+}
+
+pub fn Font::descent_px(self : Font, size_px : Double) -> Double {
+  -self.descender.to_double() * size_px / self.units_per_em.to_double()
+}
+
+/// 文本宽度（px）：逐 codepoint 取 advance（字体单位）× size/unitsPerEm；缺失字形按 0.55*size 回退。
+pub fn Font::measure(self : Font, text : String, size_px : Double) -> Double {
+  let mut total = 0.0
+  let upm = self.units_per_em.to_double()
+  for ch in text {
+    let cp = ch.to_int()
+    match self.advance(cp) {
+      Some(a) => total += a.to_double() * size_px / upm
+      None => total += size_px * 0.55
+    }
+  }
+  total
+}
