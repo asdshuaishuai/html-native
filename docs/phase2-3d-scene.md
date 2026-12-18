@@ -21,7 +21,7 @@
 | `spikes/window/run_e2e.sh --no-build` | 146/146 + 114/114（M1 伪 3D/场景旧路径无回归） |
 
 ## 3. M4 剩余（未完成）
-- **通用 CSS 3D DOM 变换**：任意元素 `transform/perspective/transform-style` 的矩阵应用、图层光栅与深度排序、3D 命中（`scene/css3d.mbt` + `render_css_image_layer` 已有辅助，但 paint/DOM 未接入）。
+- **通用 CSS 3D DOM 变换**：基础已接入（见 `docs/phase2-css3d.md`）；3D 命中/深度排序/`preserve-3d`/父级透视传递/动画变换仍待做。
 - **性能 60fps**：当前 hover 稳态 ~45ms/帧、bench ~30ms/帧（M2 数据）；需组件缓存/脏区/更快的 rrect/阴影/文本缓存；2000 卡压力门。
 - **平台**：Linux/Windows 薄宿主（window/text stub 已有骨架；未在平台实测）；`hn:os/gpu` Metal/GL/D3D 未做。
 - **纯 wasm 文本栈**：当前仍 host `hn:os/text`（CoreText）；纯 wasm TTF/整形/光栅未做。

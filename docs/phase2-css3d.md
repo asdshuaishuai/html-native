@@ -1,0 +1,22 @@
+# M4 片段报告：通用 CSS transform 图层（3D/2D）
+
+> 分支 `feat/moonbit-wasm-engine` · 2026-12-19。M4 第二个切片；在 OBJ/geo 场景之外补齐 DOM 元素级变换。
+
+## 1. 已实现
+- `paint_node` 在普通元素绘制前检测 `cs.transform` 非空（排除 `hn-mesh`/`hn-scene`；`.tilt-card` 特例在更早分支保持）：
+  - `transform_matrix_of`：`translate/X/Y/Z/3d`、`scale/X/Y/Z/3d`、`rotate/X/Y/Z`、`perspective()`（设置透视距离）；按 CSS 列表左乘组合；`transform-origin`（px/%）按盒尺寸解析；`skew`/`rotate3d`/`matrix`/`matrix3d` 暂忽略。
+  - `shift_layout_subtree`：遍历元素子树，把 `boxes`/`text_runs`/`inline_boxes` 平移到局部坐标（0,0）并重建 `runs_by_node`/`inline_boxes_by_node`；子节点内容（文本/渐变/边框/阴影/圆角/图片/嵌套元素）在临时 Canvas（b.w×b.h）内用原绘制管线光栅化。
+  - `render_css_image_layer`（`engine/scene/css3d.mbt`）：把离屏图层按 `css_layer_matrix`（透视 + 变换 + origin）投影为透视校正四边形合成回主画布；perspective origin 取元素盒中心；`transform_guard` 防止对同一节点递归。
+  - 嵌套变换：临时绘制期间子元素若也有 transform 会各自走图层；`use_cache=false` 避免临时画布污染缓存。
+- 验证：`demos/css3d/demo.html`（3 张卡片：rotateY/rotateX + perspective、translateY+scale、对称 rotateY）；headless 渲染成功（elements=19 paint_ms=23；截图可见透视梯形卡片与文字/渐变/阴影）。
+- 回归：`spikes/window` 146/146 + 114/114；native 103/103；`spikes/parity` 10 例数值与 M2 一致（无 transform 的示例不受影响）。
+
+## 2. 限制（诚实）
+- **命中测试/悬停**仍用未变换的布局盒：变换后的元素点击/`:hover` 按原矩形命中（3D 命中未做；`css_hit_test` 已有辅助未接入）。
+- **深度排序**：按 DOM 绘制顺序；没有跨兄弟 3D z 排序/`preserve-3d` 层级合成；`transform-style` 忽略；父级 `perspective` 属性只对 `.tilt-card` 特例生效（通用路径需在元素 transform 里写 `perspective(...)` 或后续传入父级透视）。
+- **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
+- 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。
+- 未支持：`skew`/`rotate3d`/`matrix*`、`transform-origin` 的 z、`backface-visibility`、3D 深度缓冲与 z 排序。
+
+## 3. M4 剩余
+- 3D 命中/深度排序/`preserve-3d` 与父级透视传递；性能 60fps；Linux/Windows 宿主；纯 wasm 文本栈；C99 切换门禁/`.hnapp`/签名；M3 剩余见 `docs/phase1-network-agent.md` §5。

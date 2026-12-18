@@ -922,6 +922,111 @@ fn paint_list_marker(
   draw_text_run(canvas, marker, mx, baseline, cs)
 }
 
+let transform_guard : Ref[Int] = { val: -1 }
+
+fn tf_len(l : @css.Length, vw : Int, vh : Int) -> Float {
+  Float::from_double(len_px(l, lctx(vw, vh), 0).to_double())
+}
+
+fn transform_matrix_of(cs : @style.ComputedStyle, vw : Int, vh : Int) -> (@scene.Mat4, Float) {
+  let mut m = @scene.mat4_identity()
+  let mut persp : Float = 0.0
+  for tf in cs.transform {
+    let f = match tf {
+      @css.TransformFunc::Translate(x, y) => @scene.mat4_translate(tf_len(x, vw, vh), tf_len(y, vw, vh), 0.0)
+      @css.TransformFunc::TranslateX(x) => @scene.mat4_translate(tf_len(x, vw, vh), 0.0, 0.0)
+      @css.TransformFunc::TranslateY(y) => @scene.mat4_translate(0.0, tf_len(y, vw, vh), 0.0)
+      @css.TransformFunc::TranslateZ(z) => @scene.mat4_translate(0.0, 0.0, tf_len(z, vw, vh))
+      @css.TransformFunc::Translate3d(x, y, z) => @scene.mat4_translate(tf_len(x, vw, vh), tf_len(y, vw, vh), tf_len(z, vw, vh))
+      @css.TransformFunc::Scale(x, y) => @scene.mat4_scale(Float::from_double(x), Float::from_double(y), 1.0)
+      @css.TransformFunc::ScaleX(x) => @scene.mat4_scale(Float::from_double(x), 1.0, 1.0)
+      @css.TransformFunc::ScaleY(y) => @scene.mat4_scale(1.0, Float::from_double(y), 1.0)
+      @css.TransformFunc::ScaleZ(z) => @scene.mat4_scale(1.0, 1.0, Float::from_double(z))
+      @css.TransformFunc::Scale3d(x, y, z) => @scene.mat4_scale(Float::from_double(x), Float::from_double(y), Float::from_double(z))
+      @css.TransformFunc::Rotate(a) => @scene.mat4_rotate_z(Float::from_double(a))
+      @css.TransformFunc::RotateX(a) => @scene.mat4_rotate_x(Float::from_double(a))
+      @css.TransformFunc::RotateY(a) => @scene.mat4_rotate_y(Float::from_double(a))
+      @css.TransformFunc::RotateZ(a) => @scene.mat4_rotate_z(Float::from_double(a))
+      @css.TransformFunc::Perspective(d) => {
+        let v = tf_len(d, vw, vh)
+        if v > 0.0 { persp = v }
+        @scene.mat4_identity()
+      }
+      _ => @scene.mat4_identity()
+    }
+    m = @scene.mat4_mul(m, f)
+  }
+  (m, persp)
+}
+
+fn transform_origin_px(cs : @style.ComputedStyle, w : Int, h : Int, vw : Int, vh : Int) -> (Float, Float) {
+  let ctx = @css.LengthContext::new(14.0, 16.0, w.to_double(), h.to_double())
+  let ox = cs.transform_origin.x.to_px(ctx)
+  let oy = cs.transform_origin.y.to_px(ctx)
+  let _ = vw
+  let _ = vh
+  (Float::from_double(ox), Float::from_double(oy))
+}
+
+fn shift_layout_subtree(
+  doc : @dom.Document,
+  layout : @layout.Layout,
+  node : Int,
+  dx : Int,
+  dy : Int,
+) -> (@layout.Layout, Map[Int, Array[@layout.TextRun]], Map[Int, Array[@layout.InlineBox]]) {
+  let ids : Array[Int] = []
+  let stack : Array[Int] = [node]
+  while stack.length() > 0 {
+    let k = stack.pop().unwrap()
+    ids.push(k)
+    for ch in doc.children(k) {
+      stack.push(ch)
+    }
+  }
+  let boxes : Map[Int, @layout.Box] = Map([])
+  for id in ids {
+    match layout.boxes.get(id) {
+      Some(b) => boxes.set(id, { ..b, x: b.x - dx, y: b.y - dy })
+      None => ()
+    }
+  }
+  let runs : Array[@layout.TextRun] = []
+  for r in layout.text_runs {
+    if ids.contains(r.node) {
+      runs.push({ ..r, x: r.x - dx, y: r.y - dy, baseline: r.baseline - dy })
+    }
+  }
+  let runs_by_node : Map[Int, Array[@layout.TextRun]] = Map([])
+  for r in runs {
+    match runs_by_node.get(r.node) {
+      Some(arr) => arr.push(r)
+      None => runs_by_node.set(r.node, [r])
+    }
+  }
+  let iboxes : Array[@layout.InlineBox] = []
+  for ib in layout.inline_boxes {
+    if ids.contains(ib.node) {
+      iboxes.push({ ..ib, x: ib.x - dx, y: ib.y - dy })
+    }
+  }
+  let iboxes_by_node : Map[Int, Array[@layout.InlineBox]] = Map([])
+  for ib in iboxes {
+    match iboxes_by_node.get(ib.node) {
+      Some(arr) => arr.push(ib)
+      None => iboxes_by_node.set(ib.node, [ib])
+    }
+  }
+  let sl : @layout.Layout = {
+    boxes,
+    text_runs: runs,
+    inline_boxes: iboxes,
+    viewport_w: layout.viewport_w,
+    viewport_h: layout.viewport_h,
+  }
+  (sl, runs_by_node, iboxes_by_node)
+}
+
 fn paint_node(
   doc : @dom.Document,
   node : Int,
