@@ -5,7 +5,8 @@
 #   host/build/hn-host-mb   MoonBit native executable (main.mbt -> C shim -> same host)
 #
 # Usage: host/build.sh [--no-mb]
-# Env:   WASMTIME_PREFIX, PNG_PREFIX, CC
+# Env:   WASMTIME_PREFIX, PNG_PREFIX, CC, HN_FORCE_STUB=1 (force non-macOS stub
+#        window/text backends even on Darwin; validates the portable host path)
 #
 # Dependencies (macOS / Homebrew): wasmtime 48.x (headers + libwasmtime.a), libpng.
 set -euo pipefail
@@ -49,17 +50,25 @@ WINDOW_SRC="hn_window_stub.c"
 WINDOW_LIBS=""
 TEXT_SRC="hn_text_stub.c"
 TEXT_LIBS=""
+FORCE_STUB="${HN_FORCE_STUB:-0}"
 case "$(uname -s)" in
   Darwin)
-    WINDOW_SRC="hn_window_macos.c"
-    WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics -framework CoreFoundation"
-    TEXT_SRC="hn_text_macos.c"
-    TEXT_LIBS="-framework CoreText -framework CoreFoundation"
+    if [ "$FORCE_STUB" != "1" ]; then
+      WINDOW_SRC="hn_window_macos.c"
+      WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics -framework CoreFoundation"
+      TEXT_SRC="hn_text_macos.c"
+      TEXT_LIBS="-framework CoreText -framework CoreFoundation"
+    fi
     ;;
 esac
 
 echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC text=$TEXT_SRC)"
 $CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o build/hn-host
+
+if [ "$FORCE_STUB" = "1" ]; then
+  echo "[build] HN_FORCE_STUB=1: stub window/text backends; skipping MoonBit native host (hardcodes macOS frameworks)"
+  DO_MB=0
+fi
 
 if [ "$DO_MB" = 1 ]; then
   # host/moonbit/moon.pkg hardcodes Homebrew's stable opt/ symlinks for the

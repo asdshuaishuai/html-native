@@ -352,3 +352,9 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 - **验证**：`engine/net` 8 + `engine/hx` 6 native 测试；`spikes/hx/run_e2e.sh` **24/24**（sys:// hx + 本地 HTTP 18080 allow/deny/manifest）；M1/M2 e2e 146/146 + 114/114；`spikes/parity` 无回归。`spikes/net/run_e2e.sh` **252/252**（C/MB host 各 126：sys 路由/非法参数/allowlist/HTTP/部分读写/fd 上限/DNS 等）。
 - **`--daemon` 子集**：stdin JSON-lines（`ping`/`event`/`shot`/`close`；headless 单页 `--page`；响应 stdout，日志 stderr）；`spikes/daemon/run_e2e.py` 9/9。完整 C99 多应用 daemon/Unix socket/CLI 未做。
 - **已知**：同步阻塞；`https`/TLS、keep-alive、gzip、IPv6 未做；store 已落盘（非原子写/无锁）；完整 daemon/CLI 协议与 manifest 全量权限未做（见 `docs/phase1-network-agent.md` §5）；`sys://` 默认允许（对齐 C99 示例）。
+
+
+## M4 平台 stub 路径（2026-12-19）
+
+- `HN_FORCE_STUB=1 host/build.sh --no-mb`：Darwin 上也强制 `hn_window_stub.c` + `hn_text_stub.c`，不链接 Cocoa/CoreText，跳过 MoonBit native host；用于验证非 macOS 可移植路径能编译并 headless 渲染（`examples/inline-flow.html` 700×340，位图文本回退，rc=0）。详见 `docs/phase2-platforms.md`。
+- Linux/Windows 真窗口/文本后端未实现；stub 仅 headless。
