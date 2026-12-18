@@ -203,12 +203,24 @@ fn get_image(
     Some(img) => Some(img)
     None => {
       match load_asset(src) {
-        Some(bytes) => match @render.Image::from_ppm(bytes) {
-          Some(img) => {
-            images.set(src, img)
-            Some(img)
+        Some(bytes) => {
+          let is_png = bytes.length() >= 8 &&
+            bytes[0].to_int() == 0x89 &&
+            bytes[1].to_int() == 0x50 &&
+            bytes[2].to_int() == 0x4E &&
+            bytes[3].to_int() == 0x47
+          let decoded = if is_png {
+            @render.Image::from_png(bytes)
+          } else {
+            @render.Image::from_ppm(bytes)
           }
-          None => None
+          match decoded {
+            Some(img) => {
+              images.set(src, img)
+              Some(img)
+            }
+            None => None
+          }
         }
         None => None
       }
@@ -301,30 +313,44 @@ fn paint_bg(
   vw : Int,
   vh : Int,
 ) -> Unit {
-  match paint_bg_gradient(cs) {
-    Some((c0, c1, angle)) => {
-      let mut a0 = c0
-      let mut a1 = c1
+  match paint_bg_stops(cs) {
+    Some((colors, positions, angle)) => {
       // opacity：按 C99/样式层约定 opacity 继承，绘制端只对本元素应用一次
       let op = cs.opacity
       if op < 0.999 {
-        a0 = @render.rgba(c0.r, c0.g, c0.b, (Float::from_int(c0.a) * Float::from_double(op)).to_int())
-        a1 = @render.rgba(c1.r, c1.g, c1.b, (Float::from_int(c1.a) * Float::from_double(op)).to_int())
+        let mut i = 0
+        while i < colors.length() {
+          let c = colors[i]
+          colors[i] = @render.rgba(c.r, c.g, c.b, (Float::from_int(c.a) * Float::from_double(op)).to_int())
+          i += 1
+        }
       }
-      if b.w * b.h > 60000 && canvas.clip_x0 == 0 && canvas.clip_y0 == 0 && canvas.clip_x1 == canvas.width && canvas.clip_y1 == canvas.height {
-        let key = b.w.to_string() + "x" + b.h.to_string() + ":" + a0.r.to_string() + "," + a0.g.to_string() + "," + a0.b.to_string() + "," + a0.a.to_string() + ":" + a1.r.to_string() + "," + a1.g.to_string() + "," + a1.b.to_string() + "," + a1.a.to_string() + ":" + angle.to_string()
+      let big = b.w * b.h > 60000 && canvas.clip_x0 == 0 && canvas.clip_y0 == 0 && canvas.clip_x1 == canvas.width && canvas.clip_y1 == canvas.height
+      let multi = colors.length() > 2
+      if big {
+        let mut key = b.w.to_string() + "x" + b.h.to_string() + ":" + angle.to_string()
+        for i = 0; i < colors.length(); i = i + 1 {
+          let c = colors[i]
+          key = key + ":" + c.r.to_string() + "," + c.g.to_string() + "," + c.b.to_string() + "," + c.a.to_string() + "@" + positions[i].to_string()
+        }
         match bg_image_cache.get(key) {
           Some(img) => canvas.blit_image_copy(img, b.x, b.y)
           None => {
             let tmp = @render.Canvas::new(b.w, b.h)
-            tmp.fill_linear_gradient(0, 0, b.w, b.h, a0, a1, angle)
+            if multi {
+              tmp.fill_linear_gradient_stops(0, 0, b.w, b.h, colors, positions, angle)
+            } else {
+              tmp.fill_linear_gradient(0, 0, b.w, b.h, colors[0], colors[1], angle)
+            }
             let img = tmp.to_image()
             bg_image_cache.set(key, img)
             canvas.blit_image_copy(img, b.x, b.y)
           }
         }
+      } else if multi {
+        canvas.fill_linear_gradient_stops(b.x, b.y, b.w, b.h, colors, positions, angle)
       } else {
-        canvas.fill_linear_gradient(b.x, b.y, b.w, b.h, a0, a1, angle)
+        canvas.fill_linear_gradient(b.x, b.y, b.w, b.h, colors[0], colors[1], angle)
       }
     }
     None => {
@@ -351,6 +377,143 @@ fn paint_bg(
         }
       }
     }
+  }
+}
+
+fn alpha_color(c : @render.Color, op : Double) -> @render.Color {
+  if op >= 0.999 {
+    c
+  } else {
+    @render.rgba(c.r, c.g, c.b, (Float::from_int(c.a) * Float::from_double(op)).to_int())
+  }
+}
+
+// CSS box-shadow（外阴影近似：spread 扩盒 + offset + 柔边；inset/多层依次叠加；不裁剪）。
+fn paint_box_shadows(
+  canvas : @render.Canvas,
+  cs : @style.ComputedStyle,
+  b : @layout.Box,
+  vw : Int,
+  vh : Int,
+) -> Unit {
+  if cs.box_shadow.length() == 0 {
+    return
+  }
+  let rr = paint_border_radius(cs, vw, vh)
+  for sh in cs.box_shadow {
+    if sh.inset {
+      continue
+    }
+    let ox = sh.offset_x.to_int()
+    let oy = sh.offset_y.to_int()
+    let spread = sh.spread.to_int()
+    let blur = sh.blur.to_int()
+    let color = alpha_color(paint_color(sh.color), cs.opacity)
+    if color.a <= 0 {
+      continue
+    }
+    let sx = b.x + ox - spread
+    let sy = b.y + oy - spread
+    let sw = b.w + spread * 2
+    let shh = b.h + spread * 2
+    let r = rr + spread
+    if r < 0 || sw <= 0 || shh <= 0 {
+      continue
+    }
+    if blur > 0 {
+      canvas.fill_soft_round_rect(
+        Float::from_int(sx),
+        Float::from_int(sy),
+        Float::from_int(sw),
+        Float::from_int(shh),
+        Float::from_int(r),
+        color,
+        Float::from_int((blur / 2).max(1)),
+      )
+    } else {
+      canvas.fill_round_rect(
+        Float::from_int(sx),
+        Float::from_int(sy),
+        Float::from_int(sw),
+        Float::from_int(shh),
+        Float::from_int(r),
+        color,
+      )
+    }
+  }
+}
+
+// CSS 边框（border-box 内描边；圆角用 stroke_round_rect，直角用四条 fill_rect；四边不同仅近似）。
+fn paint_border(
+  canvas : @render.Canvas,
+  cs : @style.ComputedStyle,
+  b : @layout.Box,
+  vw : Int,
+  vh : Int,
+) -> Unit {
+  let ctx = lctx(vw, vh)
+  let wt = len_px(arr_len(cs.border_width, 0), ctx, 0)
+  let wr = len_px(arr_len(cs.border_width, 1), ctx, 0)
+  let wb = len_px(arr_len(cs.border_width, 2), ctx, 0)
+  let wl = len_px(arr_len(cs.border_width, 3), ctx, 0)
+  if wt <= 0 && wr <= 0 && wb <= 0 && wl <= 0 {
+    return
+  }
+  let ct = alpha_color(paint_color(arr_color(cs.border_color, 0)), cs.opacity)
+  let cr = alpha_color(paint_color(arr_color(cs.border_color, 1)), cs.opacity)
+  let cb = alpha_color(paint_color(arr_color(cs.border_color, 2)), cs.opacity)
+  let cl = alpha_color(paint_color(arr_color(cs.border_color, 3)), cs.opacity)
+  let r = paint_border_radius(cs, vw, vh)
+  if r > 0 {
+    let th = wt.max(wr).max(wb).max(wl)
+    let c = if wt > 0 { ct } else if wr > 0 { cr } else if wb > 0 { cb } else { cl }
+    if th > 0 && c.a > 0 {
+      let rad = (r - th / 2).max(0)
+      canvas.stroke_round_rect(
+        Float::from_int(b.x + th / 2),
+        Float::from_int(b.y + th / 2),
+        Float::from_int((b.w - th).max(0)),
+        Float::from_int((b.h - th).max(0)),
+        Float::from_int(rad),
+        Float::from_int(th),
+        c,
+      )
+    }
+    return
+  }
+  if wt > 0 && ct.a > 0 {
+    canvas.fill_rect(b.x, b.y, b.w, wt, ct)
+  }
+  if wb > 0 && cb.a > 0 {
+    canvas.fill_rect(b.x, b.y + b.h - wb, b.w, wb, cb)
+  }
+  let inner_y = b.y + wt
+  let inner_h = (b.h - wt - wb).max(0)
+  if wl > 0 && cl.a > 0 {
+    canvas.fill_rect(b.x, inner_y, wl, inner_h, cl)
+  }
+  if wr > 0 && cr.a > 0 {
+    canvas.fill_rect(b.x + b.w - wr, inner_y, wr, inner_h, cr)
+  }
+}
+
+fn arr_color(c : Array[@css.Color], i : Int) -> @css.Color {
+  if i < c.length() { c[i] } else { @css.Color::rgba(0, 0, 0, 0.0) }
+}
+
+fn paint_bg_url(
+  canvas : @render.Canvas,
+  cs : @style.ComputedStyle,
+  b : @layout.Box,
+  images : Map[String, @render.Image],
+) -> Unit {
+  match cs.background_image {
+    @css.BackgroundImage::Url(url) =>
+      match get_image(images, url) {
+        Some(img) => canvas.blit_image_cover(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
+        None => ()
+      }
+    _ => ()
   }
 }
 
@@ -507,10 +670,21 @@ fn paint_node(
   images : Map[String, @render.Image],
   anim_ms : Int64,
   use_cache : Bool,
+  runs_by_node : Map[Int, Array[@layout.TextRun]],
+  inline_boxes_by_node : Map[Int, Array[@layout.InlineBox]],
 ) -> Unit {
   if doc.is_text(node) {
-    let b = match layout.boxes.get(node) { Some(b) => b; None => return }
     let pcs = match parent_cs { Some(cs) => cs; None => return }
+    match runs_by_node.get(node) {
+      Some(runs) => {
+        for r in runs {
+          draw_text_run(canvas, r.text, r.x, r.baseline, pcs)
+        }
+        return
+      }
+      None => ()
+    }
+    let b = match layout.boxes.get(node) { Some(b) => b; None => return }
     let txt = doc.text_content(node)
     let mut blank = true
     for ch in txt {
@@ -519,7 +693,7 @@ fn paint_node(
     }
     if blank { return }
     let s = font_scale(pcs.font_size.to_int())
-    let col = paint_color(pcs.color)
+    let col = alpha_color(paint_color(pcs.color), pcs.opacity)
     draw_text(canvas, b.x, b.y, txt, col, s)
     return
   }
@@ -534,7 +708,27 @@ fn paint_node(
   if cs.display.to_string() == "none" {
     return
   }
-  let b = match layout.boxes.get(node) { Some(b) => b; None => return }
+  let b = match layout.boxes.get(node) {
+    Some(b) => b
+    None => {
+      // 内联元素（无盒）：按行片段画背景/边框，再递归子节点（文本 run 由 text 分支绘制）。
+      if cs.display.to_string() == "inline" {
+        match inline_boxes_by_node.get(node) {
+          Some(frags) =>
+            for f in frags {
+              let fb = @layout.Box::{ node: node, x: f.x, y: f.y, w: f.w, h: f.h }
+              paint_bg(canvas, cs, fb, vw, vh)
+              paint_border(canvas, cs, fb, vw, vh)
+            }
+          None => ()
+        }
+        for k in doc.children(node) {
+          paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
+        }
+      }
+      return
+    }
+  }
   // 伪 3D：perspective 容器 + 子卡片 transform → tilt card 渲染器
   if cs.perspective > 0.5 {
     let card = find_first_class(doc, node, "tilt-card")
@@ -574,9 +768,11 @@ fn paint_node(
     paint_scene(doc, node, b, cs, canvas, images, anim_ms, use_cache)
     return
   }
-  // 自身背景
+  // 自身背景：box-shadow → 背景色/渐变/URL
+  paint_box_shadows(canvas, cs, b, vw, vh)
   paint_bg(canvas, cs, b, vw, vh)
-  // 图片
+  paint_bg_url(canvas, cs, b, images)
+  // 图片（object-fit）
   if tag == "img" {
     let src = attr_str(doc, node, "src")
     match get_image(images, src) {
@@ -584,6 +780,32 @@ fn paint_node(
         let fit = cs.object_fit.to_string()
         if fit == "cover" {
           canvas.blit_image_cover(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
+        } else if fit == "contain" || fit == "scale-down" {
+          let iw = img.width
+          let ih = img.height
+          if iw > 0 && ih > 0 {
+            let sx = Float::from_int(b.w) / Float::from_int(iw)
+            let sy = Float::from_int(b.h) / Float::from_int(ih)
+            let mut sc = sx.min(sy)
+            if fit == "scale-down" && sc > 1.0 {
+              sc = 1.0
+            }
+            let dw = (Float::from_int(iw) * sc).to_int().max(1)
+            let dh = (Float::from_int(ih) * sc).to_int().max(1)
+            let dx = b.x + (b.w - dw) / 2
+            let dy = b.y + (b.h - dh) / 2
+            canvas.push_clip(b.x, b.y, b.w, b.h)
+            canvas.blit_image(img, dx, dy, dw, dh, @render.Filter::Bilinear)
+            canvas.pop_clip()
+          }
+        } else if fit == "none" {
+          let iw = img.width
+          let ih = img.height
+          let dx = b.x + (b.w - iw) / 2
+          let dy = b.y + (b.h - ih) / 2
+          canvas.push_clip(b.x, b.y, b.w, b.h)
+          canvas.blit_image(img, dx, dy, iw, ih, @render.Filter::Bilinear)
+          canvas.pop_clip()
         } else {
           canvas.blit_image(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
         }
@@ -591,13 +813,14 @@ fn paint_node(
       None => ()
     }
   }
+  paint_border(canvas, cs, b, vw, vh)
   // 子节点
   let clipped = cs.overflow.to_string() == "hidden" || cs.overflow.to_string() == "clip"
   if clipped {
     canvas.push_clip(b.x, b.y, b.w, b.h)
   }
   for k in doc.children(node) {
-    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache)
+    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
   }
   if clipped {
     canvas.pop_clip()
@@ -650,6 +873,20 @@ fn paint_document(
   if body_bg.a > 0 && !covered {
     canvas.clear(body_bg)
   }
+  let runs_by_node : Map[Int, Array[@layout.TextRun]] = Map([])
+  for r in layout.text_runs {
+    match runs_by_node.get(r.node) {
+      Some(arr) => arr.push(r)
+      None => runs_by_node.set(r.node, [r])
+    }
+  }
+  let inline_boxes_by_node : Map[Int, Array[@layout.InlineBox]] = Map([])
+  for b in layout.inline_boxes {
+    match inline_boxes_by_node.get(b.node) {
+      Some(arr) => arr.push(b)
+      None => inline_boxes_by_node.set(b.node, [b])
+    }
+  }
   paint_node(
     doc,
     doc.body,
@@ -662,5 +899,7 @@ fn paint_document(
     images,
     anim_ms,
     use_cache,
+    runs_by_node,
+    inline_boxes_by_node,
   )
 }

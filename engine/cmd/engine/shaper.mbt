@@ -1,0 +1,238 @@
+// shaper.mbt — M2 宿主文本服务接入（hn:os/text ABI v0.3）：
+// shape 缓存 / 字形栅格缓存 / alpha 字形合成；宿主不可用时回退 text.mbt 位图字体。
+// 契约见 engine/README.md。
+
+let host_text_avail : Ref[Int] = Ref(-1)
+let shape_cache : Map[String, @text.ShapedRun?] = Map([])
+let glyph_cache : Map[String, @text.GlyphBitmap] = Map([])
+
+fn host_text_available() -> Bool {
+  if host_text_avail.val < 0 {
+    host_text_avail.val = if text_available() == 1 { 1 } else { 0 }
+  }
+  host_text_avail.val == 1
+}
+
+fn font_italic_of(cs : @style.ComputedStyle) -> Bool {
+  let s = cs.font_style.to_string()
+  s == "italic" || s == "oblique"
+}
+
+fn shape_host_text(
+  text : String,
+  family : String,
+  font_size : Int,
+  weight : Int,
+  italic : Bool,
+) -> @text.ShapedRun? {
+  if !host_text_available() {
+    return None
+  }
+  if text == "" {
+    return None
+  }
+  let size_q8 = font_size * 256
+  let key = @text.shape_key(text, family, size_q8, weight, italic)
+  match shape_cache.get(key) {
+    Some(v) => return v
+    None => ()
+  }
+  let tb = to_byte_array(text)
+  let fb = to_byte_array(family)
+  let cap = 32 + (tb.length() + 1) * 24
+  let out : FixedArray[Byte] = FixedArray::make(cap, 0)
+  let rc = text_shape(tb, tb.length(), fb, fb.length(), size_q8, weight, if italic { 1 } else { 0 }, out, cap)
+  let res = if rc > 32 {
+    @text.decode_shape(out, rc)
+  } else if rc == 32 {
+    @text.decode_shape(out, 32)
+  } else {
+    None
+  }
+  shape_cache.set(key, res)
+  res
+}
+
+fn glyph_host(font_id : Int, glyph_id : Int, size_q8 : Int) -> @text.GlyphBitmap? {
+  if !host_text_available() {
+    return None
+  }
+  let key = @text.glyph_key(font_id, glyph_id, size_q8)
+  match glyph_cache.get(key) {
+    Some(bm) => return Some(bm)
+    None => ()
+  }
+  let px = size_q8 / 256
+  let mut cap = 16 + (px * 2 + 24) * (px * 2 + 24)
+  let mut attempt = 0
+  let mut res : @text.GlyphBitmap? = None
+  let mut done = false
+  while !done && attempt < 3 {
+    let out : FixedArray[Byte] = FixedArray::make(cap, 0)
+    let rc = text_raster_glyph(font_id, glyph_id, size_q8, out, cap)
+    if rc >= 16 {
+      res = @text.decode_glyph_bitmap(out, rc)
+      done = true
+    } else if rc == -2 && attempt < 2 {
+      cap = cap * 2
+      attempt += 1
+    } else {
+      done = true
+    }
+  }
+  match res {
+    Some(bm) => glyph_cache.set(key, bm)
+    None => ()
+  }
+  res
+}
+
+fn blend_px(
+  canvas : @render.Canvas,
+  x : Int,
+  y : Int,
+  r : Int,
+  g : Int,
+  b : Int,
+  a : Int,
+) -> Unit {
+  if x < canvas.clip_x0 || x >= canvas.clip_x1 || y < canvas.clip_y0 || y >= canvas.clip_y1 {
+    return
+  }
+  let px = canvas.pixels
+  let i = (y * canvas.width + x) * 4
+  if a >= 255 {
+    px[i] = r.to_byte()
+    px[i + 1] = g.to_byte()
+    px[i + 2] = b.to_byte()
+    px[i + 3] = b'\xFF'
+    return
+  }
+  if a <= 0 {
+    return
+  }
+  let da = px[i + 3].to_int()
+  if da == 0 {
+    px[i] = r.to_byte()
+    px[i + 1] = g.to_byte()
+    px[i + 2] = b.to_byte()
+    px[i + 3] = a.to_byte()
+    return
+  }
+  let sa = Float::from_int(a) / 255.0
+  let inv : Float = 1.0 - sa
+  if da == 255 {
+    px[i] = ((Float::from_int(px[i].to_int()) * inv + Float::from_int(r) * sa) + 0.5).to_int().to_byte()
+    px[i + 1] = ((Float::from_int(px[i + 1].to_int()) * inv + Float::from_int(g) * sa) + 0.5).to_int().to_byte()
+    px[i + 2] = ((Float::from_int(px[i + 2].to_int()) * inv + Float::from_int(b) * sa) + 0.5).to_int().to_byte()
+    px[i + 3] = b'\xFF'
+  } else {
+    let da_s = Float::from_int(da) / 255.0
+    let oa = sa + da_s * inv
+    if oa > 0.0 {
+      let inv_oa : Float = 1.0 / oa
+      px[i] = (((Float::from_int(r) * sa + Float::from_int(px[i].to_int()) * da_s * inv) * inv_oa) + 0.5).to_int().to_byte()
+      px[i + 1] = (((Float::from_int(g) * sa + Float::from_int(px[i + 1].to_int()) * da_s * inv) * inv_oa) + 0.5).to_int().to_byte()
+      px[i + 2] = (((Float::from_int(b) * sa + Float::from_int(px[i + 2].to_int()) * da_s * inv) * inv_oa) + 0.5).to_int().to_byte()
+      px[i + 3] = (oa * 255.0 + 0.5).to_int().to_byte()
+    }
+  }
+}
+
+fn draw_glyph_bitmap(
+  canvas : @render.Canvas,
+  bm : @text.GlyphBitmap,
+  x : Int,
+  y : Int,
+  color : @render.Color,
+) -> Unit {
+  if bm.width <= 0 || bm.height <= 0 || color.a <= 0 {
+    return
+  }
+  let mut gy = 0
+  while gy < bm.height {
+    let yy = y + gy
+    if yy >= canvas.clip_y0 && yy < canvas.clip_y1 {
+      let mut gx = 0
+      while gx < bm.width {
+        let xx = x + gx
+        if xx >= canvas.clip_x0 && xx < canvas.clip_x1 {
+          let cov = bm.alpha[gy * bm.width + gx].to_int()
+          if cov > 0 {
+            let a = (cov * color.a + 127) / 255
+            if a > 0 {
+              blend_px(canvas, xx, yy, color.r, color.g, color.b, a)
+            }
+          }
+        }
+        gx += 1
+      }
+    }
+    gy += 1
+  }
+}
+
+// 绘制一段文本 run（宿主 shape + glyph 缓存；不可用时回退位图）。
+// `x` 为 run 左边，`baseline` 为基线 y；颜色/字体取自父元素 computed style。
+pub fn draw_text_run(
+  canvas : @render.Canvas,
+  text : String,
+  x : Int,
+  baseline : Int,
+  cs : @style.ComputedStyle,
+) -> Unit {
+  let fs = cs.font_size.to_int()
+  let color = alpha_color(paint_color(cs.color), cs.opacity)
+  if color.a <= 0 {
+    return
+  }
+  let mut drew = false
+  if host_text_available() {
+    match shape_host_text(text, cs.font_family, fs, cs.font_weight, font_italic_of(cs)) {
+      Some(run) => {
+        let mut pen = x
+        for g in run.glyphs {
+          match glyph_host(g.font_id, g.glyph_id, fs * 256) {
+            Some(bm) => {
+              draw_glyph_bitmap(
+                canvas,
+                bm,
+                pen + bm.bearing_x + g.x_offset_q8 / 256,
+                baseline - bm.bearing_y,
+                color,
+              )
+            }
+            None => ()
+          }
+          pen += g.advance_q8 / 256
+        }
+        drew = true
+      }
+      None => ()
+    }
+  }
+  if !drew {
+    let s = font_scale(fs)
+    draw_text(canvas, x, baseline - FONT_H * s, text, color, s)
+  }
+}
+
+/// 布局文本度量：优先宿主 shape（ascent/descent/advance）；不可用/失败回退位图。
+pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.TextMetrics {
+  let fs = if st.font_size < 1 { 1 } else { st.font_size }
+  if host_text_available() {
+    match shape_host_text(text, st.font_family, fs, st.font_weight, st.font_italic) {
+      Some(run) => {
+        let width = ((run.total_advance_q8 + 128) / 256).max(0)
+        let asc = (run.ascent_q8 + 128) / 256
+        let desc = (run.descent_q8 + 128) / 256
+        return { width, height: asc + desc, ascent: asc, descent: desc }
+      }
+      None => ()
+    }
+  }
+  let s = font_scale(fs)
+  let w = text_width(text, s)
+  let h = FONT_H * s
+  { width: w, height: h, ascent: h, descent: 0 }
+}

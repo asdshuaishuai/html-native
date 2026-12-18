@@ -589,6 +589,72 @@ pub fn Canvas::fill_linear_gradient(
   }
 }
 
+/// 多停靠点线性渐变（CSS 角度约定同 fill_linear_gradient）；positions 为 0..1 升序。
+pub fn Canvas::fill_linear_gradient_stops(
+  self : Canvas,
+  x : Int,
+  y : Int,
+  w : Int,
+  h : Int,
+  colors : Array[Color],
+  positions : Array[Float],
+  angle_deg : Float,
+) -> Unit {
+  let n = colors.length()
+  if n <= 0 || w <= 0 || h <= 0 {
+    return
+  }
+  if n == 1 {
+    self.fill_rect(x, y, w, h, colors[0])
+    return
+  }
+  let x0 = x.max(self.clip_x0)
+  let y0 = y.max(self.clip_y0)
+  let x1 = (x + w).min(self.clip_x1)
+  let y1 = (y + h).min(self.clip_y1)
+  if x0 >= x1 || y0 >= y1 {
+    return
+  }
+  let rad = angle_deg * (3.141592653589793 / 180.0)
+  let dx = @math.sinf(rad)
+  let dy = -@math.cosf(rad)
+  let cx = to_f(x) + to_f(w) * (0.5 : Float)
+  let cy = to_f(y) + to_f(h) * (0.5 : Float)
+  let grad_len = (to_f(w) * dx.abs() + to_f(h) * dy.abs()).max((0.0001 : Float))
+  let px = self.pixels
+  let width = self.width
+  let mut yy = y0
+  while yy < y1 {
+    let py = to_f(yy) + (0.5 : Float)
+    let mut xx = x0
+    while xx < x1 {
+      let pxf = to_f(xx) + (0.5 : Float)
+      let raw : Float = (0.5 : Float) + ((pxf - cx) * dx + (py - cy) * dy) / grad_len
+      let t : Float = raw.clamp(min=0.0, max=1.0)
+      // 找区间
+      let mut k = 0
+      while k + 1 < n - 1 && t > positions[k + 1] {
+        k += 1
+      }
+      let p0 = positions[k]
+      let p1 = positions[k + 1]
+      let mut f : Float = if p1 > p0 { (t - p0) / (p1 - p0) } else { (1.0 : Float) }
+      f = f.clamp(min=0.0, max=1.0)
+      let c0 = colors[k]
+      let c1 = colors[k + 1]
+      let r = clamp_u8(to_f(c0.r) + to_f(c1.r - c0.r) * f)
+      let g = clamp_u8(to_f(c0.g) + to_f(c1.g - c0.g) * f)
+      let b = clamp_u8(to_f(c0.b) + to_f(c1.b - c0.b) * f)
+      let a = clamp_u8(to_f(c0.a) + to_f(c1.a - c0.a) * f)
+      if a > 0 {
+        put_px(px, width, xx, yy, r, g, b, a)
+      }
+      xx += 1
+    }
+    yy += 1
+  }
+}
+
 /// 内部：把图像源矩形（sx,sy,sw,sh，单位：源像素）缩放绘制到目标矩形。
 fn blit_region(
   canvas : Canvas,

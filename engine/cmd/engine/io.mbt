@@ -51,3 +51,23 @@ fn log_str(s : String) -> Unit {
   }
   diag_log(arr, bytes.length())
 }
+
+
+/// 读取与页面同名的 sidecar `.css`（宿主 `hn:os/app sidecar_css`）；不存在返回 None。
+fn load_sidecar_css() -> String? {
+  let mut cap = 32768
+  let mut attempt = 0
+  while attempt < 5 {
+    let buf : FixedArray[Byte] = FixedArray::make(cap, 0)
+    let n = app_sidecar_css(buf, cap)
+    if n < 0 {
+      return None
+    }
+    if n <= cap {
+      return Some(@utf8.decode_lossy(Bytes::from_array(buf[:n])))
+    }
+    cap = n + 1
+    attempt += 1
+  }
+  None
+}

@@ -180,9 +180,11 @@ fn compute_and_paint(
   focused : Int,
   anim_ms : Int64,
   use_cache : Bool,
+  external_css : Array[String],
 ) -> (@style.ComputedStyles, @layout.Layout) {
-  let styles = @style.compute_document_styles(
+  let styles = @style.compute_page_styles(
     doc,
+    external_css,
     @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
   )
   let get_layout_style = fn(id : Int) -> @layout.StyleView {
@@ -191,7 +193,7 @@ fn compute_and_paint(
       None => @layout.StyleView::default()
     }
   }
-  let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text)
+  let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text_styled)
   paint_document(doc, styles, layout, canvas, w, h, images, anim_ms, use_cache)
   (styles, layout)
 }

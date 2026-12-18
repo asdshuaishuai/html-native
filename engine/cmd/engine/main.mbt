@@ -46,6 +46,29 @@ fn main {
     }
     None => ()
   }
+  // 外链样式：同名 sidecar `<stem>.css`（C99 约定）→ <link rel="stylesheet"> 文档序；
+  // 全部置于内嵌 <style> 之前（与 PARSER.md 一致）。
+  let external_css : Array[String] = []
+  // C99 口径：hn-theme 的令牌/排版/组件基类插在 UA 之后、作者样式之前。
+  match manifest.get("hn-theme") {
+    Some(t) => {
+      let tcss = theme_css_for(t)
+      if tcss != "" {
+        external_css.push(tcss)
+      }
+    }
+    None => ()
+  }
+  match load_sidecar_css() {
+    Some(css) => external_css.push(css)
+    None => ()
+  }
+  for link in @html.stylesheet_links(doc) {
+    match load_asset(link.href) {
+      Some(b) => external_css.push(@utf8.decode_lossy(b))
+      None => log_str("engine: missing stylesheet " + link.href)
+    }
+  }
   let t_parse1 = now_ms()
   let interactive = app_interactive() != 0
   let mut in_window = false
@@ -73,7 +96,7 @@ fn main {
   if !interactive {
     // headless 一帧 / bench：不使用组件缓存（保持 raw 口径与 M0 静态图像一致）。
     let t_paint0 = now_ms()
-    let (styles, layout) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, false)
+    let (styles, layout) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, false, external_css)
     let t_paint1 = now_ms()
     let _ = styles
     let _ = layout
@@ -102,7 +125,7 @@ fn main {
   let mut paint_ms_total : Int64 = 0
   let mut paint_frames = 0
   let tp0 = now_ms()
-  let (s0, l0) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, true)
+  let (s0, l0) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, true, external_css)
   let paint_first_ms = now_ms() - tp0
   paint_ms_total += paint_first_ms
   paint_frames += 1
@@ -130,7 +153,7 @@ fn main {
       let anim_ms = now_ms() - anim_start
       let tp = now_ms()
       let (s, l) = compute_and_paint(
-        doc, images, canvas, w, h, hovered, active, focused, anim_ms, true,
+        doc, images, canvas, w, h, hovered, active, focused, anim_ms, true, external_css,
       )
       let pms = now_ms() - tp
       paint_ms_total += pms

@@ -1,0 +1,6 @@
+# 新引擎渲染、diff 可视化、日志、C99 raw 输出（可随时重跑再生）
+out/
+# Python 缓存
+__pycache__/
+*.pyc
+.DS_Store

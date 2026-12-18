@@ -47,15 +47,19 @@ mkdir -p build
 # M1 native window backend: Cocoa/QuartzCore/CoreGraphics on macOS; stub elsewhere.
 WINDOW_SRC="hn_window_stub.c"
 WINDOW_LIBS=""
+TEXT_SRC="hn_text_stub.c"
+TEXT_LIBS=""
 case "$(uname -s)" in
   Darwin)
     WINDOW_SRC="hn_window_macos.c"
-    WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics"
+    WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics -framework CoreFoundation"
+    TEXT_SRC="hn_text_macos.c"
+    TEXT_LIBS="-framework CoreText -framework CoreFoundation"
     ;;
 esac
 
-echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC)"
-$CC $CFLAGS hn_host.c $WINDOW_SRC $LIBS $WINDOW_LIBS -o build/hn-host
+echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC text=$TEXT_SRC)"
+$CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o build/hn-host
 
 if [ "$DO_MB" = 1 ]; then
   # host/moonbit/moon.pkg hardcodes Homebrew's stable opt/ symlinks for the
@@ -68,6 +72,9 @@ fi
 
 if [ "$DO_MB" = 1 ]; then
   echo "[build] MoonBit native host -> build/hn-host-mb (moon build --target native --release)"
+  # shim.c 以 #include 引入 ../hn_host.c / hn_window*.c / hn_text*.c；MoonBit 只跟踪
+  # shim.c 本身，touch 一下确保 C 侧改动（M1/M2）一定被重新编译。
+  touch moonbit/shim.c
   ( cd moonbit && moon build --target native --release >/dev/null )
   MB_EXE="moonbit/_build/native/release/build/host.exe"
   if [ ! -f "$MB_EXE" ]; then

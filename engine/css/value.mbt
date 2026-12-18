@@ -1324,7 +1324,7 @@ fn matrix_to_string(name : String, m : Array[Double]) -> String {
 // box-shadow / text-shadow
 // ===========================================================================
 
-pub struct Shadow {
+pub(all) struct Shadow {
   offset_x : Double
   offset_y : Double
   blur : Double

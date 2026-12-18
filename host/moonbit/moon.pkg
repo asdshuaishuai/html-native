@@ -12,7 +12,7 @@ options(
   link: {
     "native": {
       "stub-cc-flags": "-I/opt/homebrew/opt/wasmtime/include -I/opt/homebrew/opt/libpng/include/libpng16",
-      "cc-link-flags": "/opt/homebrew/opt/wasmtime/lib/libwasmtime.a -L/opt/homebrew/opt/libpng/lib -lpng16 -lz -lpthread -ldl -lm -framework Cocoa -framework QuartzCore -framework CoreGraphics",
+      "cc-link-flags": "/opt/homebrew/opt/wasmtime/lib/libwasmtime.a -L/opt/homebrew/opt/libpng/lib -lpng16 -lz -lpthread -ldl -lm -framework Cocoa -framework QuartzCore -framework CoreGraphics -framework CoreText -framework CoreFoundation",
     },
   },
 )

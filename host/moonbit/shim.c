@@ -10,8 +10,11 @@
 #ifdef __APPLE__
 /* M1 native window backend (Cocoa through the Objective-C runtime). */
 #include "../hn_window_macos.c"
+/* M2 host text backend (CoreText). */
+#include "../hn_text_macos.c"
 #else
 #include "../hn_window_stub.c"
+#include "../hn_text_stub.c"
 #endif
 
 #ifdef __APPLE__

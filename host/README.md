@@ -334,3 +334,12 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
   不会在 stub 构建上自动报错（由 guest 处理 `-1`）。
 - **环境**：本机验证会话为锁屏/仅壁纸桌面（见上「验证记录」）；OS 级 hover/点击/键盘/关闭按钮的人工验收需解锁桌面执行；合成事件
   `--events`、in-process `cocoa_probe`、WindowServer `CGWindowList` 证据不依赖解锁。
+
+## M2：`hn:os/text` ABI v0.3 与 sidecar CSS（2026-12-18）
+
+- **新增 import**：`hn:os/text {available, shape, raster_glyph}`（契约见 `engine/README.md` "`hn:os` ABI v0.3"）与 `hn:os/app sidecar_css`（`--page` 同目录同名 `.css`，对齐 C99 `hncore` 自动装载；缺失/-html → -1，坏缓冲 -4）。
+- **实现**：`host/hn_text.h`、`host/hn_text_macos.c`（713 行，纯 C + CoreText/CoreGraphics；字体解析/fallback/bold/italic/advance/cluster/glyph 栅格/字体表去重；`available=1`）、`host/hn_text_stub.c`（`available=0`）；`host/hn_host.c` 校验 guest 内存后调用；`host/build.sh` 增加 `hn_text_macos.c` + `-framework CoreText -framework CoreFoundation`（C 宿主与 MoonBit 宿主共用；非 macOS 用 stub）。
+- **关键口径**：`sans/system → PingFang SC`（先 PingFang 再系统 UI，尽量贴近 C99 FreeType 单 face 的拉丁/中文宽度）、`monospace → Menlo`、`serif → Times New Roman`；weight ≥600 → bold trait；italic → italic trait（PingFang 无 italic 时保留 regular）；fallback 由 CoreText CTLine 自动完成；`bearing_y` 上方为正；CGBitmapContext 行 0=顶部（与引擎 y 向下一致）。
+- **构建注意**：MoonBit native 宿主通过 `shim.c` `#include` C 侧文件；MoonBit 只跟踪 `shim.c`，`host/build.sh` 已自动 `touch moonbit/shim.c` 防止缓存旧 host（M2 曾出现 C/MB 文本不一致，修后 PNG 逐字节一致）。
+- **验证**：C host / MoonBit host 对 engine（showcase 640×360、inline-flow 等）PNG 逐字节一致；`spikes/window/run_e2e.sh` 146/146、`spikes/phase0/run_e2e.sh` 114/114；文本/CJK/粗斜体/等宽/混排由 `spikes/parity` 10 例与 text-host 探针覆盖（path 在 `docs/phase1-text-layout.md` §1；探针源未入库）。`spikes/text/` 未单独建 harness（文本服务经真实 engine + parity 验证）。
+- **已知限制**：无 BiDi/竖排/复杂脚本；weight 300 不变细；PingFang italic 缺失；字体表最多 4096；文本缓冲 ≤1MiB/family ≤4KiB/size ≤1024px；sidecar CSS 仅同名一份（不解析 `<link>` 在 host 侧；`<link>` 由引擎读取）。

@@ -10,7 +10,9 @@ pub const AUTO : Int32 = -1
 
 pub const UNSET : Int32 = -1000000
 
-pub fn layout_document(@dom.Document, Int32, Int32, (Int32) -> StyleView, (String, Int32) -> (Int32, Int32)) -> Layout
+pub fn hit_test(@dom.Document, Layout, Int32, Int32, (Int32) -> Bool) -> Int32
+
+pub fn layout_document(@dom.Document, Int32, Int32, (Int32) -> StyleView, (String, StyleView) -> TextMetrics) -> Layout
 
 // Errors
 
@@ -23,8 +25,22 @@ pub(all) struct Box {
   h : Int32
 }
 
+type Ctx
+
+pub(all) struct InlineBox {
+  node : Int32
+  x : Int32
+  y : Int32
+  w : Int32
+  h : Int32
+}
+
+type InlinePiece
+
 pub(all) struct Layout {
   boxes : Map[Int32, Box]
+  text_runs : Array[TextRun]
+  inline_boxes : Array[InlineBox]
   viewport_w : Int32
   viewport_h : Int32
 }
@@ -52,8 +68,32 @@ pub(all) struct StyleView {
   bottom : Int32
   overflow_hidden : Bool
   font_size : Int32
+  inline : Bool
+  font_family : String
+  font_weight : Int32
+  font_italic : Bool
+  line_height : Double
+  text_align : String
+  white_space : String
 }
 pub fn StyleView::default() -> Self
+
+pub(all) struct TextMetrics {
+  width : Int32
+  height : Int32
+  ascent : Int32
+  descent : Int32
+}
+
+pub(all) struct TextRun {
+  node : Int32
+  x : Int32
+  y : Int32
+  baseline : Int32
+  width : Int32
+  height : Int32
+  text : String
+}
 
 // Type aliases
 

@@ -1,0 +1,18 @@
+# spikes/parity/manifest.tsv — M2 C99 静态对等用例清单
+# 列: name page width height app_root category region region_label deps features known_gaps
+#   width/height: 数字 = 显式尺寸；meta = 从页面 <meta name="hn-window" content="WxH[@x,y]"> 取
+#   app_root: default = 用 run_parity.sh --app-root（默认 examples）；. = 仓库根（页面 src 含 examples/assets/…）
+#   category: core = M2 预期对等；partial = 含已知不支持区，以 region 为主判定；contrast = M2 范围外对照
+#   region: 可选 x,y,w,h（相对页面左上）；有 region 时用作主判定指标
+#   deps: 供报告汇总的特性/依赖标签
+name	page	width	height	app_root	category	region	region_label	deps	features	known_gaps
+inline-flow	examples/inline-flow.html	700	340	default	core	-	-	inline-css	行内 b/i/span/a · CJK 换行 · 基线/行高 1.8 · 行内高亮/圆角 · 纯文本无外部资源	纯文本用例，不依赖外部 CSS/图片；M2 文本+行内布局核心用例（尺寸取自 screenshots/inline-flow.png 1400x680 @2x）
+theme	examples/theme.html	meta	meta	default	core	-	-	inline-css,css-vars,gradient	CSS 变量 · flex 双栏 · 渐变按钮 · 边框/圆角 · 中文 · @media(max-width:600px)	初始态 760x480 不触发窄屏分支；transition 不参与静态态
+message-card	examples/message-card.html	meta	meta	default	core	-	-	inline-css,gradient,hx-ignored	中文 · 行内 b/span · 渐变头像 · flex 按钮 · 圆角/边框 · margin-top:auto 底部锚定	hx-get/sys:// 属性初始态不执行（#live 为空）；:hover 不参与静态态
+agent-card	examples/agent-card.html	meta	meta	default	core	-	-	css:same-name,button,hx-ignored	同名 agent-card.css（C99 自动同载）· flex · 边框/圆角 · 中文 · 真实 <button>	页面无 <link>，C99 靠同名 .css 自动装载；新引擎需同口径（或由 host 提供文档路径）；<button> UA 样式需对齐；hx-get 不执行
+webpage	examples/webpage.html	meta	meta	default	core	-	-	css:link,opacity,hx-ignored	外链 webpage.css · 语义标签(header/nav/ol/ul/blockquote/footer) · inline-flex · hsl/hex3/rgba/rem/vw · 相邻兄弟 opacity · 中文	依赖 <link> 外链 CSS；hx-get="sys://uptime" 初始态保持占位 …；表格为 div.row 模拟
+include-demo	examples/include-demo.html	meta	meta	default	core	-	-	include,inline-css,gradient	3 条 <include> + 2 层嵌套（相对片段目录）· 内联样式 · 渐变/边框/圆角 · 中文	include 相对路径须按文档/片段目录解析（engine/html 已有）；本页实际无图片（PNG 在 image-lab/showcase）
+ui-kit	examples/ui-kit.html	meta	meta	default	core	-	-	css:link,shadow,inline-block,pre,gradient	外链 ui-kit-head.html（纯 CSS 片段）· 复杂 flex/inline-block · 等宽 <pre> · 进度条/柱图 · 边框/渐变 · .kbd box-shadow · 中文	依赖 <link> 外链 CSS；无同名 ui-kit.css；片段以 .html 后缀提供（内容是纯 CSS）；布局面广（百分比宽高、inline-block、flex）
+showcase	examples/showcase.html	meta	meta	.	core	-	-	css:same-name,png,shadow,gradient,button,hx-ignored	同名 showcase.css · 4 张 PNG 头像 · 多层 gradient · 4 处 box-shadow · 边框/圆角 · 侧栏/卡片/滚动列表 · 中文 · <button>	同名 CSS 自动装载；src="examples/assets/…" 按仓库根解析（app_root=.，与文档目录不同）；.list 滚动容器初始态在顶端；hx-get 不执行；<button> UA 样式
+image-lab	examples/image-lab.html	meta	meta	.	partial	0,498,920,326	PNG+object-fit 段(③④)	png,gif,lottie,inline-css	8 张 PNG + object-fit(contain/cover/fill/none) · 中文说明；GIF×4、Lottie×2 位于区域外	M2 明确不含 GIF 动图与 Lottie → 全页 diff 含不支持区；主判定只看 PNG/object-fit 区域（③④ 两段，不含底部说明）；HN_CLOCK=0 时 GIF/Lottie 取第 0 帧
+inputs	examples/inputs.html	460	420	default	contrast	-	-	form,button,inline-css	初始态表单：4 个 <input>（预填/placeholder）+ 1 个 <button> + label/中文	表单控件/IME 不属于 M2（仅作对照）；C99 原生绘制 input 盒、占位文本与 button，预期新引擎不绘制或仅盒背景（尺寸取自 tools/reshoot_docs.c 460x420）

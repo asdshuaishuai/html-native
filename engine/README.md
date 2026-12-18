@@ -72,6 +72,56 @@
 
 **CLI**：`--window`（真窗）；`--events <file>`（合成事件脚本，可单独或与 `--window` 组合；一行一条：`move x y` / `down x y` / `up x y` / `scroll dx dy x y` / `key down|up <key> [mods]` / `wait ms` / `close`；`#` 注释）；`--out` 在窗口/事件模式保存最后帧；`--frames` 在交互模式下限制 present 次数（默认不限）；`--timeout-ms` 仍为硬预算。
 
+## `hn:os` ABI v0.3（M2 文本服务；additive）
+
+> 目标：Phase 1 用宿主文本服务过渡（CJK/系统字体/基础 shaping），保留 `TextShaper` 接口，M4 可换纯 wasm 实现。
+> 所有函数：返回 `>0` 字节数；`-1` 不支持/不可用；`-2` 参数或缓冲非法；`-3` 内部错误。
+> 文本输入/输出均为 UTF-8；尺寸单位 `q8` = 像素 × 256（`i32` 向下取整）。
+
+| import | 签名（wasm） | 说明 |
+|---|---|---|
+| `hn:os/text` `available` | `() -> i32` | 1 = 宿主文本服务可用（此时引擎优先用它；0 时退回位图 ASCII） |
+| `hn:os/text` `shape` | `(text_ptr, text_len, family_ptr, family_len, size_q8, weight, italic, out_ptr, out_cap) -> i32` | 单行 shaping + 度量；输出见下 |
+| `hn:os/text` `raster_glyph` | `(font_id, glyph_id, size_q8, out_ptr, out_cap) -> i32` | 栅格化一个 glyph 为 alpha 覆盖位图；输出见下 |
+| `hn:os/app` `sidecar_css` | `(out_ptr, out_cap) -> i32` | 若 `--page <path>` 同目录存在同名 `<stem>.css`，返回完整长度并拷贝前缀（同 `page`）；不存在/`--html` 模式返回 `-1`；缓冲非法 -4。用于对齐 C99 `hncore render` 的同名 CSS 约定。 |
+
+**`shape` 输出（小端）**：
+
+| 字节 | 类型 | 字段 |
+|---|---|---|
+| 0 | i32 | `glyph_count` |
+| 4 | i32 | `ascent_q8`（基线上方，≥0） |
+| 8 | i32 | `descent_q8`（基线下方，≥0） |
+| 12 | i32 | `line_gap_q8` |
+| 16 | i32 | `total_advance_q8` |
+| 20 | i32 | `flags`（保留=0） |
+| 24 | i32 | `reserved` |
+| 28 | i32 | `reserved` |
+| 32 | glyph[glyph_count] | 每项 24 字节（下表） |
+
+每个 glyph 记录 24 字节：`glyph_id:i32, font_id:i32, advance_q8:i32, x_offset_q8:i32, y_offset_q8:i32, cluster:i32`。
+- `font_id` 为宿主字体句柄（同一 family/weight/italic/size 的 glyph 共享；用于 `raster_glyph`）；fallback 时不同 glyph 可有不同 `font_id`。
+- `advance_q8` 为笔前进量（正）；`x_offset/y_offset` 先按 0 处理（M2 不做复杂上下标/竖排；宿主可给非 0，引擎忽略或作为偏移）。
+- `cluster` 为 UTF-8 字节起点（M2 可填 0；后续用于光标/命中）。
+- `out_cap` 至少 `32 + (utf8_bytes + 1) * 24`；不足返回 `-2`。
+
+**`raster_glyph` 输出（小端）**：
+
+| 字节 | 类型 | 字段 |
+|---|---|---|
+| 0 | i32 | `width`（0 表示空白 glyph，如空格/newline） |
+| 4 | i32 | `height` |
+| 8 | i32 | `bearing_x`（笔原点到位图左缘，px，可负） |
+| 12 | i32 | `bearing_y`（基线到位图顶，px，**上方为正**） |
+| 16 | u8[width*height] | alpha 覆盖（0..255，行主序，无 padding） |
+
+引擎绘制位置：`x = pen_x + bearing_x`，`y = baseline_y - bearing_y`；笔前进 `pen_x += advance_q8/256`。
+空白 glyph 返回 16 字节头（width=height=0）。`out_cap` 至少 `16 + width*height`；不足返回 `-2`。
+
+**宿主实现（M2）**：macOS CoreText（`CTLineCreateWithAttributedString` 自动 fallback；`CTFontDrawGlyphs` 到 8-bit gray context）；`host/hn_text.h` + `host/hn_text_macos.c` + `host/hn_text_stub.c`；`host/build.sh` 链接 `-framework CoreText -framework CoreFoundation`（加上已有 Cocoa/QuartzCore/CoreGraphics）；MoonBit native host 的 shim/moon.pkg 同步。字体匹配：`monospace/ui-monospace/Menlo`、`sans-serif/system-ui`、`serif`、其它 family 名；`weight` 100..900、`italic` 0/1。M2 只承诺单行 LTR/常见 CJK/拉丁；BiDi/竖排/复杂脚本后置。
+
+**引擎策略**：`available` 为 1 时文本走 host shaper + glyph 缓存（`(font_id,glyph_id,size_q8)`）；为 0 或 `shape` 返回 -1 时回退 `cmd/engine/text.mbt` 的 8×12 位图（ASCII）。`host` 未实现 `hn:os/text` 时旧 host 无法实例化新引擎（同 ABI 版本一起升级）。
+
 > 约定：`FixedArray[Byte]` 经 `#borrow` 传入 host 时是 guest 线性内存偏移（i32）；host 通过 `wasmtime_caller_export_get(caller, "memory", 6, ...)` 取内存基址读写。**不要**在 guest 用 `@env`/core async（moonrun 专用导入）；`println` 在 wasm executable 下走 `wasi_snapshot_preview1.fd_write`（可用，但诊断统一走 `hn:os/diag.log`；wasm-gc 才走 spectest）。
 >
 > 缓冲语义：`page`/`asset` 返回完整长度；`out_cap` 不足时只拷贝前 `out_cap` 字节（返回完整长度供 guest 扩容重试）。错误码：`-1` 不存在、`-2` 路径越界/非法、`-3` IO 错误。`frame.present` 校验 `rgba_len == width * height * 4`，成功返回 0。
@@ -152,3 +202,13 @@ bash spikes/phase0/run_e2e.sh --no-build
 - 新增：`engine/cmd/engine/{runtime,event}.mbt`、`engine/layout/hit.mbt`（+3 tests）、`hn:os` v0.2 FFI；`paint.mbt` 增加 `anim_ms`、`use_cache`、`hn-spin`/`hn-spin-x`/`hn-wave-speed`、`render_component_cached`；`render/canvas.mbt` 增加 `blit_image_1to1`/`blit_image_copy`/不透明圆角行段快路径/背景缓存。
 - 测试：`cd engine && moon test --target native` → **57 passed / 0 failed**；host e2e `spikes/window/run_e2e.sh` → **146/146**；Phase 0 回归 114/114。详见 `docs/phase1-window-input.md`、`host/README.md`、`spikes/window/README.md`。
 - 已知限制：文本仍为位图 ASCII（M2 文本栈）；CSS 3D 仍为 `.tilt-card` 映射（M4 通用合成）；无 resize/HiDPI/IME；hover 33–45 ms/帧、动画 30–32 ms/帧 @1280×880（M4 冲刺 60 fps）。
+
+## M2 完成状态（2026-12-18）
+
+- **文本**：`hn:os/text` ABI v0.3 宿主实现（`host/hn_text_macos.c`，CoreText；stub 非 macOS）；`engine/text` 纯逻辑解码；`cmd/engine/shaper.mbt` shape/glyph 缓存 + `draw_text_run` + `measure_text_styled`（不可用回退 8×12 位图）。默认 `sans/system → PingFang SC`、`monospace → Menlo`、`serif → Times New Roman`；weight≥600 bold、italic trait（PingFang 无 italic 时 regular）。
+- **布局**：`StyleView` 新增文本/flex/inline/box-sizing 字段；`measure_text` 改为 `(String, StyleView) -> TextMetrics`；`Layout` 新增 `text_runs`/`inline_boxes`；`engine/layout/inline.mbt` 实现 IFC（换行/硬断/nowrap/pre/br/空白折叠/行高/基线/text-align/嵌套 InlineBox/inline-block 原子盒子）；flex grow、auto 高度、inline-block 块化；`hit.mbt` inline 片段命中。**26 个 layout/hit 测试**。
+- **PNG**：`render/png.mbt` `Image::from_png`（8-bit 全色彩类型 + tRNS + 过滤 0–4 + zlib；17 render tests；12/12 真实资产逐字节一致）。
+- **绘制/样式**：C99 `hn-theme` 主题+BASE_CSS 注入（dark/light）；同名 sidecar CSS + `<link>`；`box-sizing`（content-box 默认）；多 stop 线性渐变；box-shadow/边框/background-image url/object-fit/opacity；`<hn-mesh>`/`<hn-scene>` 保留。
+- **测试**：`cd engine && moon test --target native` → **89 passed**；`spikes/window/run_e2e.sh` 146/146；`spikes/phase0/run_e2e.sh` 114/114；`spikes/parity` 10 例对等报告（严格 + 文本感知阈值）。详见 `docs/phase1-text-layout.md`。
+- **已知缺口**：BiDi/竖排/letter-spacing、pre-wrap、inline 上下 padding、flex-shrink/wrap、百分比/最小最大尺寸、border 计入 content-box、shadow/圆角/背景图近似、表单/GIF/Lottie 未做；C99 文本口径（单 FreeType face、整数 advance、无 shaping）与本引擎 CoreText 的差异导致文本页像素差（见报告 §5）。
+- **构建提示**：`host/build.sh` 在 MoonBit native 构建前 `touch host/moonbit/shim.c`（MoonBit 只跟踪 shim.c，不跟踪其 `#include` 的 C 文件；否则会缓存旧 host）。

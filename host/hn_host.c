@@ -51,6 +51,7 @@
 #include <wasi.h>
 
 #include "hn_window.h"
+#include "hn_text.h"
 
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -117,6 +118,9 @@ typedef struct {
   const char *app_root;
   const char *out_path;
   const char *events_path;
+  uint8_t *sidecar;
+  size_t sidecar_len;
+  bool sidecar_loaded;
   bool bench;
   bool headless;
   bool verbose;
@@ -1397,6 +1401,134 @@ static wasm_trap_t *cb_event_next(void *env, wasmtime_caller_t *caller,
 }
 
 /* ------------------------------------------------------------------------- */
+/* M2: app.sidecar_css + hn:os/text callbacks                                */
+
+static wasm_trap_t *cb_app_sidecar_css(void *env, wasmtime_caller_t *caller,
+                                       const wasmtime_val_t *args, size_t nargs,
+                                       wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t out_ptr = args[0].of.i32;
+  int32_t out_cap = args[1].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_ERR_NOT_FOUND;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/app.sidecar_css: guest memory export not found");
+  if (out_cap < 0 || out_ptr < 0 ||
+      (out_cap > 0 && !range_ok(mem_size, out_ptr, out_cap))) {
+    results[0].of.i32 = HN_ERR_BAD_BUF;
+    return NULL;
+  }
+  if (!st->sidecar_loaded) {
+    st->sidecar_loaded = true;
+    if (st->page_path) {
+      char css_path[PATH_MAX];
+      snprintf(css_path, sizeof(css_path), "%s", st->page_path);
+      char *slash = strrchr(css_path, '/');
+      char *dot = strrchr(slash ? slash + 1 : css_path, '.');
+      if (dot) {
+        *dot = 0;
+        snprintf(css_path, sizeof(css_path), "%s.css", css_path);
+      } else {
+        snprintf(css_path, sizeof(css_path), "%s.css", st->page_path);
+      }
+      uint8_t *data = NULL;
+      size_t len = 0;
+      char err2[256];
+      if (read_entire_file(css_path, &data, &len, err2, sizeof(err2))) {
+        st->sidecar = data;
+        st->sidecar_len = len;
+      }
+    }
+  }
+  if (!st->sidecar) {
+    results[0].of.i32 = HN_ERR_NOT_FOUND;
+    return NULL;
+  }
+  size_t copy_len =
+      st->sidecar_len < (size_t)out_cap ? st->sidecar_len : (size_t)out_cap;
+  if (copy_len > 0) memcpy(base + (size_t)out_ptr, st->sidecar, copy_len);
+  results[0].of.i32 = (int32_t)st->sidecar_len;
+  return NULL;
+}
+
+static wasm_trap_t *cb_text_available(void *env, wasmtime_caller_t *caller,
+                                      const wasmtime_val_t *args, size_t nargs,
+                                      wasmtime_val_t *results, size_t nresults) {
+  (void)env;
+  (void)caller;
+  (void)args;
+  (void)nargs;
+  (void)nresults;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = hn_text_available() ? 1 : 0;
+  return NULL;
+}
+
+static wasm_trap_t *cb_text_shape(void *env, wasmtime_caller_t *caller,
+                                  const wasmtime_val_t *args, size_t nargs,
+                                  wasmtime_val_t *results, size_t nresults) {
+  (void)env;
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/text.shape: guest memory export not found");
+  int32_t tptr = args[0].of.i32, tlen = args[1].of.i32;
+  int32_t fptr = args[2].of.i32, flen = args[3].of.i32;
+  int32_t size_q8 = args[4].of.i32, weight = args[5].of.i32;
+  int32_t italic = args[6].of.i32;
+  int32_t optr = args[7].of.i32, ocap = args[8].of.i32;
+  if (tlen < 0 || fptr < 0 || flen < 0 || ocap < 0 || optr < 0 ||
+      (tlen > 0 && !range_ok(mem_size, tptr, tlen)) ||
+      (flen > 0 && !range_ok(mem_size, fptr, flen)) ||
+      (ocap > 0 && !range_ok(mem_size, optr, ocap))) {
+    results[0].of.i32 = HN_ERR_BAD_BUF;
+    return NULL;
+  }
+  results[0].of.i32 = hn_text_shape(
+      tlen > 0 ? base + (size_t)tptr : NULL, tlen,
+      flen > 0 ? base + (size_t)fptr : NULL, flen, size_q8, weight, italic,
+      base + (size_t)optr, ocap);
+  return NULL;
+}
+
+static wasm_trap_t *cb_text_raster_glyph(void *env, wasmtime_caller_t *caller,
+                                         const wasmtime_val_t *args,
+                                         size_t nargs,
+                                         wasmtime_val_t *results,
+                                         size_t nresults) {
+  (void)env;
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/text.raster_glyph: guest memory export not found");
+  int32_t font_id = args[0].of.i32, glyph_id = args[1].of.i32;
+  int32_t size_q8 = args[2].of.i32;
+  int32_t optr = args[3].of.i32, ocap = args[4].of.i32;
+  if (ocap < 0 || optr < 0 || (ocap > 0 && !range_ok(mem_size, optr, ocap))) {
+    results[0].of.i32 = HN_ERR_BAD_BUF;
+    return NULL;
+  }
+  results[0].of.i32 = hn_text_raster_glyph(font_id, glyph_id, size_q8,
+                                           base + (size_t)optr, ocap);
+  (void)st;
+  return NULL;
+}
+
+/* ------------------------------------------------------------------------- */
 /* image output                                                              */
 
 static bool write_png(const char *path, int32_t w, int32_t h,
@@ -1772,7 +1904,7 @@ static int run_guest(hn_host_t *st) {
   struct {
     const char *module;
     const char *name;
-    wasm_valkind_t params[8];
+    wasm_valkind_t params[12];
     size_t nparams;
     wasm_valkind_t result;
     bool has_result;
@@ -1806,6 +1938,17 @@ static int run_guest(hn_host_t *st) {
        cb_window_close},
       {"hn:os/event", "next", {WASM_I32, WASM_I32, WASM_I32, 0}, 3, WASM_I32,
        true, cb_event_next},
+      {"hn:os/app", "sidecar_css", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32,
+       true, cb_app_sidecar_css},
+      {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,
+       cb_text_available},
+      {"hn:os/text", "shape",
+       {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32,
+        WASM_I32, WASM_I32, 0, 0, 0},
+       9, WASM_I32, true, cb_text_shape},
+      {"hn:os/text", "raster_glyph",
+       {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0, 0, 0}, 5,
+       WASM_I32, true, cb_text_raster_glyph},
   };
   for (size_t i = 0; i < sizeof(defs) / sizeof(defs[0]); i++) {
     wasm_valtype_vec_t ps, rs;
@@ -1918,6 +2061,7 @@ cleanup:
     hn_window_close();
     st->win_open = false;
   }
+  hn_text_shutdown();
   script_free(&st->script);
   if (linker) wasmtime_linker_delete(linker);
   if (store) wasmtime_store_delete(store);
@@ -1984,6 +2128,7 @@ int hn_host_main(int argc, char **argv) {
   int rc = run_guest(&st);
   free(st.page);
   free(st.frame);
+  free(st.sidecar);
   return rc;
 }
 

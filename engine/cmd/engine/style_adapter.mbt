@@ -54,6 +54,20 @@ fn overflow_hidden_of(cs : @style.ComputedStyle) -> Bool {
   s == "hidden" || s == "clip" || s == "scroll" || s == "auto"
 }
 
+fn inline_for_layout(cs : @style.ComputedStyle) -> Bool {
+  match cs.display.to_string() {
+    "inline" | "inline-block" | "inline-flex" | "inline-grid" | "inline-table" => true
+    _ => false
+  }
+}
+
+fn inline_block_for_layout(cs : @style.ComputedStyle) -> Bool {
+  match cs.display.to_string() {
+    "inline-block" | "inline-flex" | "inline-grid" | "inline-table" => true
+    _ => false
+  }
+}
+
 fn to_layout_style(cs : @style.ComputedStyle, vw : Int, vh : Int) -> @layout.StyleView {
   let ctx = lctx(vw, vh)
   let dir = cs.flex_direction.to_string()
@@ -81,6 +95,18 @@ fn to_layout_style(cs : @style.ComputedStyle, vw : Int, vh : Int) -> @layout.Sty
     bottom: size_px(cs.bottom, ctx, @layout.UNSET),
     overflow_hidden: overflow_hidden_of(cs),
     font_size: cs.font_size.to_int(),
+    inline: inline_for_layout(cs),
+    font_family: cs.font_family,
+    font_weight: cs.font_weight,
+    font_italic: font_italic_of(cs),
+    line_height: cs.line_height,
+    text_align: cs.text_align.to_string(),
+    white_space: cs.white_space.to_string(),
+    flex_grow: cs.flex_grow,
+    flex_shrink: cs.flex_shrink,
+    flex_basis: size_px(cs.flex_basis, ctx, @layout.AUTO),
+    inline_block: inline_block_for_layout(cs),
+    border_box: cs.box_sizing.to_string() == "border-box",
   }
 }
 
@@ -105,6 +131,61 @@ fn paint_bg_gradient(cs : @style.ComputedStyle) -> (@render.Color, @render.Color
       } else {
         None
       }
+    _ => None
+  }
+}
+
+/// 多 stop 线性渐变（位置 0..1；缺省位置按 CSS 规则插值），供 paint_bg。
+fn paint_bg_stops(cs : @style.ComputedStyle) -> (Array[@render.Color], Array[Float], Float)? {
+  match cs.background_image {
+    @css.BackgroundImage::LinearGradient(angle, stops) => {
+      let n = stops.length()
+      if n == 0 {
+        return None
+      }
+      let colors : Array[@render.Color] = []
+      let pos : Array[Float] = []
+      for s in stops {
+        colors.push(paint_color(s.color))
+        match s.position {
+          Some(p) => pos.push(Float::from_double(p))
+          None => pos.push(-1.0)
+        }
+      }
+      if pos[0] < 0.0 { pos[0] = 0.0 }
+      if pos[n - 1] < 0.0 { pos[n - 1] = 1.0 }
+      // 中间缺省位置：按左右已知位置线性分配
+      let mut i = 0
+      while i < n {
+        if pos[i] < 0.0 {
+          let mut l = i - 1
+          while l >= 0 && pos[l] < 0.0 { l -= 1 }
+          let mut r = i + 1
+          while r < n && pos[r] < 0.0 { r += 1 }
+          let lp = if l >= 0 { pos[l] } else { 0.0 }
+          let rp = if r < n { pos[r] } else { 1.0 }
+          let cnt = Float::from_int(r - l)
+          let step = if r > l { (rp - lp) / cnt } else { 0.0 }
+          let mut k = l + 1
+          while k < r {
+            pos[k] = lp + step * Float::from_int(k - l)
+            k += 1
+          }
+          i = r
+        } else {
+          i += 1
+        }
+      }
+      // 保证单调
+      let mut j = 1
+      while j < n {
+        if pos[j] < pos[j - 1] {
+          pos[j] = pos[j - 1]
+        }
+        j += 1
+      }
+      Some((colors, pos, Float::from_double(angle)))
+    }
     _ => None
   }
 }

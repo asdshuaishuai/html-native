@@ -63,3 +63,38 @@ pub fn window_close() -> Unit = "hn:os/window" "close"
 #unsafe_skip_stub_check
 #borrow(out)
 pub fn event_next(out : FixedArray[Byte], cap : Int32, timeout_ms : Int32) -> Int32 = "hn:os/event" "next"
+
+
+// ---------------- ABI v0.3（M2：宿主文本服务；契约见 engine/README.md）----------------
+
+#unsafe_skip_stub_check
+pub fn text_available() -> Int32 = "hn:os/text" "available"
+
+#unsafe_skip_stub_check
+#borrow(text, family, out)
+pub fn text_shape(
+  text : FixedArray[Byte],
+  text_len : Int32,
+  family : FixedArray[Byte],
+  family_len : Int32,
+  size_q8 : Int32,
+  weight : Int32,
+  italic : Int32,
+  out : FixedArray[Byte],
+  out_cap : Int32,
+) -> Int32 = "hn:os/text" "shape"
+
+#unsafe_skip_stub_check
+#borrow(out)
+pub fn text_raster_glyph(
+  font_id : Int32,
+  glyph_id : Int32,
+  size_q8 : Int32,
+  out : FixedArray[Byte],
+  out_cap : Int32,
+) -> Int32 = "hn:os/text" "raster_glyph"
+
+
+#unsafe_skip_stub_check
+#borrow(out)
+pub fn app_sidecar_css(out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/app" "sidecar_css"

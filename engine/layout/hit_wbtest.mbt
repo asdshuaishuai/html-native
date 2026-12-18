@@ -25,7 +25,7 @@ fn mk_layout(doc : @dom.Document, w : Int, h : Int) -> Layout {
       None => ()
     }
   }
-  { boxes, viewport_w: w, viewport_h: h }
+  { boxes, text_runs: [], inline_boxes: [], viewport_w: w, viewport_h: h }
 }
 
 ///|

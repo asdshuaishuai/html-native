@@ -30,6 +30,8 @@ pub(all) struct Canvas {
   clip_stack : Array[ClipRect]
 }
 pub fn Canvas::blit_image(Self, Image, Int32, Int32, Int32, Int32, Filter) -> Unit
+pub fn Canvas::blit_image_1to1(Self, Image, Int32, Int32) -> Unit
+pub fn Canvas::blit_image_copy(Self, Image, Int32, Int32) -> Unit
 pub fn Canvas::blit_image_cover(Self, Image, Int32, Int32, Int32, Int32, Filter) -> Unit
 pub fn Canvas::clear(Self, Color) -> Unit
 pub fn Canvas::clear_rect(Self, Int32, Int32, Int32, Int32, Color) -> Unit
@@ -89,6 +91,7 @@ pub(all) struct Image {
   pixels : FixedArray[Byte]
 }
 pub fn Image::from_canvas(Canvas) -> Self
+pub fn Image::from_png(Bytes) -> Self?
 pub fn Image::from_ppm(Bytes) -> Self?
 pub fn Image::from_rgba(Int32, Int32, FixedArray[Byte]) -> Self
 pub fn Image::get_pixel(Self, Int32, Int32) -> Color

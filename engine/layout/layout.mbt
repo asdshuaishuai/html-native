@@ -35,6 +35,18 @@ pub(all) struct StyleView {
   bottom : Int
   overflow_hidden : Bool
   font_size : Int
+  inline : Bool
+  font_family : String
+  font_weight : Int
+  font_italic : Bool
+  line_height : Double
+  text_align : String
+  white_space : String
+  flex_grow : Double
+  flex_shrink : Double
+  flex_basis : Int
+  inline_block : Bool
+  border_box : Bool
 }
 
 pub fn StyleView::default() -> StyleView {
@@ -61,7 +73,53 @@ pub fn StyleView::default() -> StyleView {
     bottom: UNSET,
     overflow_hidden: false,
     font_size: 14,
+    inline: false,
+    font_family: "",
+    font_weight: 400,
+    font_italic: false,
+    line_height: 1.45,
+    text_align: "left",
+    white_space: "normal",
+    flex_grow: 0.0,
+    flex_shrink: 1.0,
+    flex_basis: AUTO,
+    inline_block: false,
+    border_box: false,
   }
+}
+
+/// 文本度量（由调用方的字体/宿主文本服务提供）。
+pub(all) struct TextMetrics {
+  width : Int
+  height : Int
+  ascent : Int
+  descent : Int
+}
+
+/// 文本行 run（布局输出；paint 用 node 的父元素 computed style 取颜色/字体）。
+pub(all) struct TextRun {
+  node : Int
+  x : Int
+  y : Int
+  baseline : Int
+  width : Int
+  height : Int
+  text : String
+}
+
+/// 内联元素在某行的背景片段（paint 画背景/边框用）。
+pub(all) struct InlineBox {
+  node : Int
+  x : Int
+  y : Int
+  w : Int
+  h : Int
+}
+
+struct Ctx {
+  boxes : Map[Int, Box]
+  runs : Array[TextRun]
+  iboxes : Array[InlineBox]
 }
 
 pub(all) struct Box {
@@ -74,6 +132,8 @@ pub(all) struct Box {
 
 pub(all) struct Layout {
   boxes : Map[Int, Box]
+  text_runs : Array[TextRun]
+  inline_boxes : Array[InlineBox]
   viewport_w : Int
   viewport_h : Int
 }
@@ -156,6 +216,29 @@ fn is_absolute(st : StyleView) -> Bool {
   st.position == "absolute" || st.position == "fixed"
 }
 
+/// border-box 尺寸（CSS box-sizing: content-box 时 width/height 仅内容；border 暂不计入）。
+fn box_w_of(st : StyleView) -> Int {
+  if st.width < 0 {
+    return -1
+  }
+  if st.border_box {
+    st.width
+  } else {
+    st.width + st.padding_left + st.padding_right
+  }
+}
+
+fn box_h_of(st : StyleView) -> Int {
+  if st.height < 0 {
+    return -1
+  }
+  if st.border_box {
+    st.height
+  } else {
+    st.height + st.padding_top + st.padding_bottom
+  }
+}
+
 /// 纯空白文本节点（标签间缩进/换行）不参与盒布局与 flex item。
 fn is_blank_text(doc : @dom.Document, node : Int) -> Bool {
   if !doc.is_text(node) {
@@ -176,7 +259,7 @@ fn intrinsic_size(
   node : Int,
   st : StyleView,
   get_style : (Int) -> StyleView,
-  measure_text : (String, Int) -> (Int, Int),
+  measure_text : (String, StyleView) -> TextMetrics,
 ) -> (Int, Int) {
   let tag = doc.tag(node)
   if is_replaced(tag) {
@@ -203,7 +286,9 @@ fn intrinsic_size(
         continue
       }
       let txt = doc.text_content(k)
-      let (tw, th) = measure_text(txt, st.font_size)
+      let m = measure_text(txt, st)
+      let tw = natural_inline_width(txt, st, measure_text)
+      let th = line_height_px(st).max(m.height)
       if tw > max_w {
         max_w = tw
       }
@@ -254,14 +339,14 @@ fn intrinsic_size(
 }
 
 fn place(
-  boxes : Map[Int, Box],
+  ctx : Ctx,
   node : Int,
   x : Int,
   y : Int,
   w : Int,
   h : Int,
 ) -> Unit {
-  boxes.set(node, { node, x, y, w: w.max(0), h: h.max(0) })
+  ctx.boxes.set(node, { node, x, y, w: w.max(0), h: h.max(0) })
 }
 
 /// 布局一个节点；返回该节点 border-box 尺寸。
@@ -275,14 +360,25 @@ fn layout_node(
   avail_h : Int,
   parent_st : StyleView,
   get_style : (Int) -> StyleView,
-  measure_text : (String, Int) -> (Int, Int),
-  boxes : Map[Int, Box],
+  measure_text : (String, StyleView) -> TextMetrics,
+  ctx : Ctx,
 ) -> (Int, Int) {
   if doc.is_text(node) {
     let txt = doc.text_content(node)
-    let (tw, th) = measure_text(txt, parent_st.font_size)
-    place(boxes, node, x, y, tw, th)
-    return (tw, th)
+    let m = measure_text(txt, parent_st)
+    let lh = line_height_px(parent_st).max(m.height)
+    place(ctx, node, x, y, m.width, lh)
+    let baseline = y + (lh - (m.ascent + m.descent)) / 2 + m.ascent
+    ctx.runs.push({
+      node,
+      x,
+      y,
+      baseline,
+      width: m.width,
+      height: m.ascent + m.descent,
+      text: txt,
+    })
+    return (m.width, lh)
   }
   if !doc.is_element(node) {
     return (0, 0)
@@ -295,12 +391,12 @@ fn layout_node(
   // ---- replaced ----
   if is_replaced(tag) {
     let (w, h) = replaced_size(doc, node, st)
-    place(boxes, node, x, y, w, h)
+    place(ctx, node, x, y, w, h)
     return (w, h)
   }
-  // ---- 决定 border-box 尺寸 ----
-  let mut box_w = st.width
-  let mut box_h = st.height
+  // ---- 决定 border-box 尺寸（content-box → 加上 padding；border 暂不计） ----
+  let mut box_w = box_w_of(st)
+  let mut box_h = box_h_of(st)
   if box_w < 0 || box_h < 0 {
     let (iw, ih) = intrinsic_size(doc, node, st, get_style, measure_text)
     if box_w < 0 {
@@ -336,7 +432,7 @@ fn layout_node(
         flow.push(k)
       }
     } else if doc.is_text(k) {
-      if !is_blank_text(doc, k) {
+      if !is_blank_text(doc, k) || !is_flex(st) {
         flow.push(k)
       }
     }
@@ -355,7 +451,9 @@ fn layout_node(
     while i < n {
       let k = flow[i]
       if doc.is_text(k) {
-        let (tw, th) = measure_text(doc.text_content(k), st.font_size)
+        let tm = measure_text(doc.text_content(k), st)
+        let tw = natural_inline_width(doc.text_content(k), st, measure_text)
+        let th = line_height_px(st).max(tm.height)
         item_w[i] = tw
         item_h[i] = th
         total_main += if row { tw } else { th }
@@ -366,8 +464,17 @@ fn layout_node(
       } else {
         let ks = get_style(k)
         let (iw, ih) = intrinsic_size(doc, k, ks, get_style, measure_text)
-        let kw = if ks.width >= 0 { ks.width } else { iw }
-        let kh = if ks.height >= 0 { ks.height } else { ih }
+        let mut kw = if ks.width >= 0 { box_w_of(ks) } else { iw }
+        let mut kh = if ks.height >= 0 { box_h_of(ks) } else { ih }
+        if row {
+          if ks.flex_basis >= 0 {
+            kw = if ks.border_box { ks.flex_basis } else { ks.flex_basis + ks.padding_left + ks.padding_right }
+          }
+        } else {
+          if ks.flex_basis >= 0 {
+            kh = if ks.border_box { ks.flex_basis } else { ks.flex_basis + ks.padding_top + ks.padding_bottom }
+          }
+        }
         item_w[i] = kw
         item_h[i] = kh
         total_main += if row { kw } else { kh }
@@ -379,7 +486,7 @@ fn layout_node(
       i += 1
     }
     let gap_total = if n > 1 { (n - 1) * st.gap } else { 0 }
-    let main_total = total_main + gap_total
+    let mut main_total = total_main + gap_total
     // 容器主轴/交叉轴尺寸
     let main_size = if row { cw } else {
       if st.height >= 0 { content_height(st.height, st) } else { main_total }
@@ -401,7 +508,55 @@ fn layout_node(
     if row && st.height < 0 {
       box_h = cross_size + st.padding_top + st.padding_bottom
     }
-    let main_free = (main_size - main_total).max(0)
+    let mut main_free = (main_size - main_total).max(0)
+    if main_free > 0 {
+      let mut total_grow = 0.0
+      let mut gi = 0
+      while gi < n {
+        let gk = flow[gi]
+        if doc.is_element(gk) {
+          let gs = get_style(gk)
+          if gs.flex_grow > 0.0 {
+            total_grow += gs.flex_grow
+          }
+        }
+        gi += 1
+      }
+      if total_grow > 0.0 {
+        let mut left = main_free
+        gi = 0
+        while gi < n {
+          let gk = flow[gi]
+          if doc.is_element(gk) {
+            let gs = get_style(gk)
+            if gs.flex_grow > 0.0 {
+              let add = (main_free.to_double() * (gs.flex_grow / total_grow)).to_int()
+              if add > 0 {
+                if row {
+                  item_w[gi] += add
+                } else {
+                  item_h[gi] += add
+                }
+                left -= add
+              }
+            }
+          }
+          gi += 1
+        }
+        // 余数给最后一个可增长项
+        gi = n - 1
+        while gi >= 0 && left > 0 {
+          let gk = flow[gi]
+          if doc.is_element(gk) && get_style(gk).flex_grow > 0.0 {
+            if row { item_w[gi] += left } else { item_h[gi] += left }
+            left = 0
+          }
+          gi -= 1
+        }
+        main_total += main_free - left
+        main_free = 0
+      }
+    }
     let mut start = 0
     let mut between = st.gap
     if st.justify_content == "center" {
@@ -423,7 +578,7 @@ fn layout_node(
       let mut ih = item_h[i]
       if row {
         // 交叉轴 stretch（仅无显式高度时）
-        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).height < 0 {
+        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).height < 0 && !get_style(k).inline_block {
           ih = cross_size
           item_h[i] = ih
         }
@@ -434,14 +589,14 @@ fn layout_node(
           yy = cy + cross_size - ih
         }
         if doc.is_text(k) {
-          let _ = layout_node(doc, k, pos, yy, iw, ih, st, get_style, measure_text, boxes)
+          let _ = layout_node(doc, k, pos, yy, iw, ih, st, get_style, measure_text, ctx)
         } else {
           // 直接把已确定尺寸传入：临时用 style 覆盖不可行，改走 layout_node_constrained
-          let _ = lay_constrained(doc, k, pos, yy, iw, ih, get_style, measure_text, boxes)
+          let _ = lay_constrained(doc, k, pos, yy, iw, ih, get_style, measure_text, ctx)
         }
         pos += iw + between
       } else {
-        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).width < 0 {
+        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).width < 0 && !get_style(k).inline_block {
           iw = cross_size
           item_w[i] = iw
         }
@@ -452,9 +607,9 @@ fn layout_node(
           xx = cx + cross_size - iw
         }
         if doc.is_text(k) {
-          let _ = layout_node(doc, k, xx, pos, iw, ih, st, get_style, measure_text, boxes)
+          let _ = layout_node(doc, k, xx, pos, iw, ih, st, get_style, measure_text, ctx)
         } else {
-          let _ = lay_constrained(doc, k, xx, pos, iw, ih, get_style, measure_text, boxes)
+          let _ = lay_constrained(doc, k, xx, pos, iw, ih, get_style, measure_text, ctx)
         }
         pos += ih + between
       }
@@ -462,33 +617,38 @@ fn layout_node(
     }
     content_h = if row { cross_size } else { main_total }
   } else {
-    // 普通 block 流：子项纵向堆叠
+    // 普通 block 流：连续行内内容走 IFC；块级子项纵向堆叠。
     let mut cur_y = cy
-    let mut prev_margin_bottom = 0
-    let mut first = true
-    for k in flow {
-      if doc.is_text(k) {
-        if is_blank_text(doc, k) {
-          continue
+    let mut i = 0
+    while i < flow.length() {
+      let k = flow[i]
+      if is_inline_start(doc, k, get_style) {
+        let group : Array[Int] = []
+        let mut j = i
+        while j < flow.length() {
+          let kk = flow[j]
+          if doc.is_text(kk) {
+            group.push(kk)
+            j += 1
+          } else if doc.is_element(kk) && is_inline_level(doc, kk, get_style) {
+            group.push(kk)
+            j += 1
+          } else {
+            break
+          }
         }
-        let (tw, th) = measure_text(doc.text_content(k), st.font_size)
-        place(boxes, k, cx, cur_y, tw, th)
-        cur_y += th
-        first = false
+        let ih = layout_inline_group(doc, node, group, cx, cur_y, cw, st, get_style, measure_text, ctx)
+        cur_y += ih
+        i = j
+      } else if doc.is_text(k) {
+        i += 1
       } else {
         let ks = get_style(k)
-        // 块级子项：宽度 auto 填满内容宽
-        let mt = ks.margin_top
-        if first {
-          // 第一个子项 margin-top 保留（demo 用 margin-top 控制间距）
-        }
-        let _ = prev_margin_bottom
-        cur_y += mt
-        let (kw, kh) = layout_node(doc, k, cx, cur_y, cw, avail_h, st, get_style, measure_text, boxes)
+        cur_y += ks.margin_top
+        let (kw, kh) = layout_node(doc, k, cx, cur_y, cw, avail_h, st, get_style, measure_text, ctx)
         let _ = kw
         cur_y += kh + ks.margin_bottom
-        prev_margin_bottom = ks.margin_bottom
-        first = false
+        i += 1
       }
     }
     content_h = (cur_y - cy).max(0)
@@ -501,8 +661,8 @@ fn layout_node(
   for k in abs {
     let ks = get_style(k)
     let (iw, ih) = intrinsic_size(doc, k, ks, get_style, measure_text)
-    let kw = if ks.width >= 0 { ks.width } else { iw }
-    let kh = if ks.height >= 0 { ks.height } else { ih }
+    let kw = if ks.width >= 0 { box_w_of(ks) } else { iw }
+    let kh = if ks.height >= 0 { box_h_of(ks) } else { ih }
     let mut ax = abs_cb_x
     let mut ay = abs_cb_y
     if ks.left != UNSET {
@@ -515,10 +675,10 @@ fn layout_node(
     } else if ks.bottom != UNSET {
       ay = abs_cb_y + abs_cb_h - ks.bottom - kh
     }
-    let _ = lay_constrained(doc, k, ax, ay, kw, kh, get_style, measure_text, boxes)
+    let _ = lay_constrained(doc, k, ax, ay, kw, kh, get_style, measure_text, ctx)
   }
 
-  place(boxes, node, x, y, box_w, box_h)
+  place(ctx, node, x, y, box_w, box_h)
   (box_w, box_h)
 }
 
@@ -531,8 +691,8 @@ fn lay_constrained(
   w : Int,
   h : Int,
   get_style : (Int) -> StyleView,
-  measure_text : (String, Int) -> (Int, Int),
-  boxes : Map[Int, Box],
+  measure_text : (String, StyleView) -> TextMetrics,
+  ctx : Ctx,
 ) -> (Int, Int) {
   let st = get_style(node)
   if st.display == "none" {
@@ -540,7 +700,7 @@ fn lay_constrained(
   }
   let tag = doc.tag(node)
   if is_replaced(tag) {
-    place(boxes, node, x, y, w, h)
+    place(ctx, node, x, y, w, h)
     return (w, h)
   }
   // 构造一个覆盖了 width/height 的样式视图：布局内部会尊重固定尺寸。
@@ -553,8 +713,17 @@ fn lay_constrained(
   // 所以这里用简化：直接按 st2 递归内部（复用 layout_node 的逻辑需传覆盖）。
   // 为避免重复实现，layout_node 改为可接收 override；这里通过临时策略：
   // 先按 st2 计算内容布局（调用 layout_contents），再 place。
-  layout_contents(doc, node, x, y, w, h, st2, get_style, measure_text, boxes)
-  (w, h)
+  let auto_h = st.height < 0
+  let ch = layout_contents(doc, node, x, y, w, h, st2, get_style, measure_text, ctx)
+  if auto_h {
+    let real_h = (ch + st.padding_top + st.padding_bottom).max(h)
+    if real_h != h {
+      ctx.boxes.set(node, { node, x, y, w, h: real_h })
+    }
+    (w, real_h)
+  } else {
+    (w, h)
+  }
 }
 
 /// 以固定 border-box 尺寸布局元素内部（供 layout_node 与 lay_constrained 复用）。
@@ -567,10 +736,11 @@ fn layout_contents(
   box_h : Int,
   st : StyleView,
   get_style : (Int) -> StyleView,
-  measure_text : (String, Int) -> (Int, Int),
-  boxes : Map[Int, Box],
-) -> Unit {
+  measure_text : (String, StyleView) -> TextMetrics,
+  ctx : Ctx,
+) -> Int {
   let cw = content_width(box_w, st)
+  let mut content_h = 0
   let cx = x + st.padding_left
   let cy = y + st.padding_top
   let kids = doc.children(node)
@@ -588,7 +758,7 @@ fn layout_contents(
         flow.push(k)
       }
     } else if doc.is_text(k) {
-      if !is_blank_text(doc, k) {
+      if !is_blank_text(doc, k) || !is_flex(st) {
         flow.push(k)
       }
     }
@@ -604,7 +774,9 @@ fn layout_contents(
     while i < n {
       let k = flow[i]
       if doc.is_text(k) {
-        let (tw, th) = measure_text(doc.text_content(k), st.font_size)
+        let tm = measure_text(doc.text_content(k), st)
+        let tw = natural_inline_width(doc.text_content(k), st, measure_text)
+        let th = line_height_px(st).max(tm.height)
         item_w[i] = tw
         item_h[i] = th
         total_main += if row { tw } else { th }
@@ -613,8 +785,17 @@ fn layout_contents(
       } else {
         let ks = get_style(k)
         let (iw, ih) = intrinsic_size(doc, k, ks, get_style, measure_text)
-        let kw = if ks.width >= 0 { ks.width } else { iw }
-        let kh = if ks.height >= 0 { ks.height } else { ih }
+        let mut kw = if ks.width >= 0 { box_w_of(ks) } else { iw }
+        let mut kh = if ks.height >= 0 { box_h_of(ks) } else { ih }
+        if row {
+          if ks.flex_basis >= 0 {
+            kw = if ks.border_box { ks.flex_basis } else { ks.flex_basis + ks.padding_left + ks.padding_right }
+          }
+        } else {
+          if ks.flex_basis >= 0 {
+            kh = if ks.border_box { ks.flex_basis } else { ks.flex_basis + ks.padding_top + ks.padding_bottom }
+          }
+        }
         item_w[i] = kw
         item_h[i] = kh
         total_main += if row { kw } else { kh }
@@ -624,10 +805,58 @@ fn layout_contents(
       i += 1
     }
     let gap_total = if n > 1 { (n - 1) * st.gap } else { 0 }
-    let main_total = total_main + gap_total
+    let mut main_total = total_main + gap_total
     let main_size = if row { cw } else { content_height(box_h, st) }
     let cross_size = if row { content_height(box_h, st) } else { cw }
-    let main_free = (main_size - main_total).max(0)
+    let mut main_free = (main_size - main_total).max(0)
+    if main_free > 0 {
+      let mut total_grow = 0.0
+      let mut gi = 0
+      while gi < n {
+        let gk = flow[gi]
+        if doc.is_element(gk) {
+          let gs = get_style(gk)
+          if gs.flex_grow > 0.0 {
+            total_grow += gs.flex_grow
+          }
+        }
+        gi += 1
+      }
+      if total_grow > 0.0 {
+        let mut left = main_free
+        gi = 0
+        while gi < n {
+          let gk = flow[gi]
+          if doc.is_element(gk) {
+            let gs = get_style(gk)
+            if gs.flex_grow > 0.0 {
+              let add = (main_free.to_double() * (gs.flex_grow / total_grow)).to_int()
+              if add > 0 {
+                if row {
+                  item_w[gi] += add
+                } else {
+                  item_h[gi] += add
+                }
+                left -= add
+              }
+            }
+          }
+          gi += 1
+        }
+        // 余数给最后一个可增长项
+        gi = n - 1
+        while gi >= 0 && left > 0 {
+          let gk = flow[gi]
+          if doc.is_element(gk) && get_style(gk).flex_grow > 0.0 {
+            if row { item_w[gi] += left } else { item_h[gi] += left }
+            left = 0
+          }
+          gi -= 1
+        }
+        main_total += main_free - left
+        main_free = 0
+      }
+    }
     let mut start = 0
     let mut between = st.gap
     if st.justify_content == "center" {
@@ -648,7 +877,7 @@ fn layout_contents(
       let mut iw = item_w[i]
       let mut ih = item_h[i]
       if row {
-        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).height < 0 {
+        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).height < 0 && !get_style(k).inline_block {
           ih = cross_size
         }
         let mut yy = cy
@@ -658,13 +887,13 @@ fn layout_contents(
           yy = cy + cross_size - ih
         }
         if doc.is_text(k) {
-          let _ = layout_node(doc, k, pos, yy, iw, ih, st, get_style, measure_text, boxes)
+          let _ = layout_node(doc, k, pos, yy, iw, ih, st, get_style, measure_text, ctx)
         } else {
-          let _ = lay_constrained(doc, k, pos, yy, iw, ih, get_style, measure_text, boxes)
+          let _ = lay_constrained(doc, k, pos, yy, iw, ih, get_style, measure_text, ctx)
         }
         pos += iw + between
       } else {
-        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).width < 0 {
+        if st.align_items == "stretch" && doc.is_element(k) && get_style(k).width < 0 && !get_style(k).inline_block {
           iw = cross_size
         }
         let mut xx = cx
@@ -674,39 +903,57 @@ fn layout_contents(
           xx = cx + cross_size - iw
         }
         if doc.is_text(k) {
-          let _ = layout_node(doc, k, xx, pos, iw, ih, st, get_style, measure_text, boxes)
+          let _ = layout_node(doc, k, xx, pos, iw, ih, st, get_style, measure_text, ctx)
         } else {
-          let _ = lay_constrained(doc, k, xx, pos, iw, ih, get_style, measure_text, boxes)
+          let _ = lay_constrained(doc, k, xx, pos, iw, ih, get_style, measure_text, ctx)
         }
         pos += ih + between
       }
       i += 1
     }
+    content_h = if row { cross_size } else { main_total }
   } else {
     let mut cur_y = cy
-    for k in flow {
-      if doc.is_text(k) {
-        if is_blank_text(doc, k) {
-          continue
+    let mut i = 0
+    while i < flow.length() {
+      let k = flow[i]
+      if is_inline_start(doc, k, get_style) {
+        let group : Array[Int] = []
+        let mut j = i
+        while j < flow.length() {
+          let kk = flow[j]
+          if doc.is_text(kk) {
+            group.push(kk)
+            j += 1
+          } else if doc.is_element(kk) && is_inline_level(doc, kk, get_style) {
+            group.push(kk)
+            j += 1
+          } else {
+            break
+          }
         }
-        let (tw, th) = measure_text(doc.text_content(k), st.font_size)
-        place(boxes, k, cx, cur_y, tw, th)
-        cur_y += th
+        let ih = layout_inline_group(doc, node, group, cx, cur_y, cw, st, get_style, measure_text, ctx)
+        cur_y += ih
+        i = j
+      } else if doc.is_text(k) {
+        i += 1
       } else {
         let ks = get_style(k)
         cur_y += ks.margin_top
-        let (kw, kh) = layout_node(doc, k, cx, cur_y, cw, box_h, st, get_style, measure_text, boxes)
+        let (kw, kh) = layout_node(doc, k, cx, cur_y, cw, box_h, st, get_style, measure_text, ctx)
         let _ = kw
         cur_y += kh + ks.margin_bottom
+        i += 1
       }
     }
+    content_h = (cur_y - cy).max(0)
   }
   // absolute children
   for k in abs {
     let ks = get_style(k)
     let (iw, ih) = intrinsic_size(doc, k, ks, get_style, measure_text)
-    let kw = if ks.width >= 0 { ks.width } else { iw }
-    let kh = if ks.height >= 0 { ks.height } else { ih }
+    let kw = if ks.width >= 0 { box_w_of(ks) } else { iw }
+    let kh = if ks.height >= 0 { box_h_of(ks) } else { ih }
     let mut ax = x
     let mut ay = y
     if ks.left != UNSET {
@@ -719,9 +966,10 @@ fn layout_contents(
     } else if ks.bottom != UNSET {
       ay = y + box_h - ks.bottom - kh
     }
-    let _ = lay_constrained(doc, k, ax, ay, kw, kh, get_style, measure_text, boxes)
+    let _ = lay_constrained(doc, k, ax, ay, kw, kh, get_style, measure_text, ctx)
   }
-  place(boxes, node, x, y, box_w, box_h)
+  place(ctx, node, x, y, box_w, box_h)
+  content_h
 }
 
 /// 布局整个文档：以 body 为根（body 宽度 = viewport 宽；高度 auto）。
@@ -730,9 +978,9 @@ pub fn layout_document(
   viewport_w : Int,
   viewport_h : Int,
   get_style : (Int) -> StyleView,
-  measure_text : (String, Int) -> (Int, Int),
+  measure_text : (String, StyleView) -> TextMetrics,
 ) -> Layout {
-  let boxes : Map[Int, Box] = Map([])
+  let ctx : Ctx = { boxes: Map([]), runs: [], iboxes: [] }
   let bodies = doc.elements_by_tag("body")
   let root = if bodies.length() > 0 {
     bodies[0]
@@ -741,7 +989,7 @@ pub fn layout_document(
     if els.length() > 0 { els[0] } else { -1 }
   }
   if root < 0 {
-    return { boxes, viewport_w, viewport_h }
+    return { boxes: ctx.boxes, text_runs: [], inline_boxes: [], viewport_w, viewport_h }
   }
   let st = get_style(root)
   let st2 = {
@@ -749,14 +997,14 @@ pub fn layout_document(
     width: if st.width >= 0 { st.width } else { viewport_w },
     height: if st.height >= 0 { st.height } else { viewport_h },
   }
-  layout_contents(doc, root, 0, 0, st2.width, st2.height, st2, get_style, measure_text, boxes)
+  let _ = layout_contents(doc, root, 0, 0, st2.width, st2.height, st2, get_style, measure_text, ctx)
   // 让 body 至少覆盖 viewport（背景绘制用）
-  match boxes.get(root) {
+  match ctx.boxes.get(root) {
     Some(b) =>
       if b.h < viewport_h {
-        boxes.set(root, { ..b, h: viewport_h })
+        ctx.boxes.set(root, { ..b, h: viewport_h })
       }
     None => ()
   }
-  { boxes, viewport_w, viewport_h }
+  { boxes: ctx.boxes, text_runs: ctx.runs, inline_boxes: ctx.iboxes, viewport_w, viewport_h }
 }

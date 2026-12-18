@@ -106,3 +106,9 @@ bash spikes/3d/run_samples.sh && bash spikes/3d/run_bench.sh all
 - **性能（1280×880，Apple M4）**：hover-only 稳态 33–45 ms/帧；动画交互页 30–32 ms/帧；bench（动画、cache off）31–32 ms/帧。优化：圆角不透明行段（2D 35→11 ms）、组件离屏缓存 + `blit_image_1to1`（hover 缓存命中 9/12 等）、背景单次拷贝。**hover ≤25 ms 目标未完全达到**（详见 `docs/phase1-window-input.md` §5）；M4 目标 60 fps。
 - **验证**：`spikes/window/run_e2e.sh` 146/146（含 cocoa_probe 61/61）；Phase 0 回归 114/114；引擎 native 57/57；窗口 `--out` 与 headless 逐字节一致；MoonBit host 同。截图：`screenshots/interactive.png`（hover 右卡）。
 - **边界**：真窗 OS 级真实键鼠在本机锁屏环境需解锁桌面人工验收（步骤见 `host/README.md`）；无 resize/HiDPI/IME/transition；CSS 3D 仍为 tilt-card 映射。
+
+## 8. M2 文本升级（2026-12-18）
+
+- 文本已从 8×12 位图升级为宿主 `hn:os/text`（CoreText shaping/光栅 + 引擎字形缓存），CSS 布局接入 IFC/自动换行/行高/对齐；`showcase.html` 增 `* { box-sizing: border-box; }`、`.page { line-height: 1; }` 以保持原构图（面板标签不再换行）；`screenshots/{showcase,interactive,bench}.png` 已用 M2 引擎重出。
+- 性能（1280×880）：bench 动画（cache off）≈30.5 ms/帧；hover 稳态 ≈45 ms/帧（文本 shaping 缓存命中；仍受卡片重渲染/合成主导）；one-shot showcase paint ≈106 ms（warm；含 PPM 解码/文本栅格化）。
+- 边界：C99 文本口径与本引擎不同（见 `docs/phase1-text-layout.md` §5）；伪 3D 的 3D 映射/缓存不变；M4 继续性能（60fps）与通用 CSS 3D。

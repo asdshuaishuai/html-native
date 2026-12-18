@@ -42,6 +42,12 @@ fn hit_node(
         // 测试/极端情况下 body 无盒：按视口处理
         { node, x: 0, y: 0, w: layout.viewport_w, h: layout.viewport_h }
       } else {
+        // 纯 inline 元素无盒：用行内背景片段命中（取包含点的片段）。
+        for ib in layout.inline_boxes {
+          if ib.node == node && in_rect(x, y, ib.x, ib.y, ib.x + ib.w, ib.y + ib.h) {
+            return node
+          }
+        }
         return -1
       }
   }
