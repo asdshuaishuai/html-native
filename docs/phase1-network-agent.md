@@ -34,7 +34,7 @@
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
 - **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点）；`scan`/`form_encode`/`resolve_target` 过滤未附着节点，避免 ghost 触发；`by_id` 仍可能命中 ghost（`outerHTML` 后同 id 查找）；`prepend`/`outerHTML` 用 append/detach 变通。无 `insert_before`/节点删除 API（M4 可补）。
-- 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **22/22**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- 测试：`engine/hx` 6 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **24/24**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
 ## 4. 验证
