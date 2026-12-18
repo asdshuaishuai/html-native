@@ -82,6 +82,9 @@ run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
 check "allow: POST http ok (form body)" "grepq httpallow 'hx: POST http://127.0.0.1:18080/post.*ok=true.*POST:value=net-ok'"
 check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_server.log') -eq 2 ]"
+run httpredirect spikes/hx/http-redirect.html 420 160 "" . --allow-host 127.0.0.1,localhost
+check "redirect 302 followed" "grepq httpredirect 'hx: redirect 302 http://127.0.0.1:18080/redirect -> http://127.0.0.1:18080/get\\?from=redir'"
+check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/get\\?from=redir\"'"
 run httpdeny spikes/hx/http.html 420 200 "" .
 check "deny: connect rejected (-3)" "grepq httpdeny 'net.connect failed rc=-3'"
 check "deny: no hx ok" "! grepq httpdeny 'ok=true'"

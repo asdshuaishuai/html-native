@@ -7,7 +7,11 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stdout.write("[server] %s\n" % (fmt % args)); sys.stdout.flush()
     def do_GET(self):
-        if self.path.startswith("/get") or self.path.startswith("/echo"):
+        if self.path.startswith("/redirect"):
+            self.send_response(302)
+            self.send_header("Location", "/get?from=redir")
+            self.send_header("Content-Length", "0"); self.end_headers()
+        elif self.path.startswith("/get") or self.path.startswith("/echo"):
             body = ("<span id=\"remote\">hello-get path=%s</span>" % self.path).encode()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)

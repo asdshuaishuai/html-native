@@ -23,6 +23,7 @@
 
 - `parse_url`（仅 `http://host[:port][/path][?query]`，默认 80，拒绝 https/ftp/坏端口/userinfo）；`build_request`（GET/POST/PUT/PATCH，`Host`、`Connection: close`、`Content-Length`、`Content-Type: application/x-www-form-urlencoded`）；`parse_response`（状态行/headers/大小写不敏感 `header()`；`Content-Length`、无 CL 读到 EOF、**chunked** 解码；body 二进制；畸形返回 None）；`body_text` UTF-8 lossy。
 - `hx_runtime.mbt` 用 `hn:os/net` 发请求（阻塞写完整、读至 EOF，响应上限 10MB），`@net.parse_response` 解析；`sys://` 走 `hn:os/system`；非法 scheme（`ftp://`）确定性拒绝并日志 `hx: fetch unsupported scheme: "..."`。
+- **重定向**：301/302/303/307/308 最多 3 跳；`Location` 支持绝对、`//host`、`/path`、相对路径；303 → 改 GET 清 body；每跳重查引擎 `hn-net` 白名单（host 侧仍强制 allowlist）；超限/坏 Location 失败并日志。
 - 测试：`engine/net` 8 个 native 测试（URL/请求/响应/content-length/404/chunked、方法大写与 GET/HEAD 无 body、fragment/端口溢出、严格状态行、chunked+CL 冲突）。
 
 ## 3. `hx-*` 运行时（`engine/hx` + `cmd/engine/hx_runtime.mbt`）
@@ -41,7 +42,7 @@
 | 项 | 结果 |
 |---|---|
 | `cd engine && moon test --target native` | **103/103**（M2 89 + net 8 + hx 6） |
-| `spikes/hx/run_e2e.sh --no-build` | **22/22**（sys:// hx 6 场景 + http allow/deny/manifest） |
+| `spikes/hx/run_e2e.sh --no-build` | **24/24**（sys:// hx 6 场景 + http allow/deny/manifest/redirect） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
@@ -53,9 +54,9 @@
 
 - **daemon/CLI 协议**：`tools/hn_daemon.c` 的 JSON-lines/命令协议与 `hn open/event/shot/text` CLI 兼容**未实现**；当前 agent 入口为现有 `hn-host --page … --out … [--events …]`/真窗 `--window`。`.hnapp`、签名、daemon socket 鉴权未做。
 - **权限模型**：仅 `hn:os/net` allowlist（CLI/env + manifest `hn-net`）强制；`sys://` 默认允许；`hn-system`/`hn-kv`/`hn-clipboard`/`hn-notify` 的 manifest 默认拒绝/授权未接入。
-- **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无重定向、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
+- **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
 - **KV/系统**：store 仅进程内内存（不落盘）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
 - **hx 语义**：点击只对 trigger 含 click/缺省的载体执行（htmx 语义；C99 任意点击最近载体即执行）；`load` 为启动快照一次（新换入内容里的 load 不自动跑）；`form_encode` 编码整文档（非单 form）；`select` 不提交；`hx-include` 局部范围不支持。
 - **DOM**：无真实节点删除/insert_before；ghost 节点对 `by_id` 可见；outerHTML 同 id 替换后查找可能命中 ghost（M4 修 DOM API）。
-- **M4 计划**：非阻塞网络状态机 + 超时/重定向/HTTPS 决策；daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。
+- **M4 计划**：非阻塞网络状态机 + HTTPS 决策；daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。

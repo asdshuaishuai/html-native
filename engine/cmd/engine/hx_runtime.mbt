@@ -57,91 +57,158 @@ fn net_host_allowed(host : String) -> Bool {
   false
 }
 
+fn resolve_location(base : @net.Url, loc : String) -> String? {
+  let l = loc.trim().to_owned()
+  if l == "" {
+    return None
+  }
+  if l.has_prefix("http://") {
+    return Some(l)
+  }
+  if l.has_prefix("//") {
+    return Some("http://" + l[2:].to_owned())
+  }
+  if l.has_prefix("/") {
+    let hostport = if base.port != 80 { base.host + ":" + base.port.to_string() } else { base.host }
+    return Some("http://" + hostport + l)
+  }
+  if l.has_prefix("https://") || l.contains("://") {
+    return None
+  }
+  // 相对路径：基于 base.path 的目录
+  let hostport = if base.port != 80 { base.host + ":" + base.port.to_string() } else { base.host }
+  let q = match base.path.find("?") { Some(i) => i; None => base.path.length() }
+  let p0 = base.path[0:q].to_owned()
+  let mut slash = -1
+  let mut i = 0
+  while i < p0.length() {
+    if p0[i].to_int() == 47 { slash = i }
+    i += 1
+  }
+  let dir = if slash >= 0 { p0[0:slash + 1].to_owned() } else { "/" }
+  Some("http://" + hostport + dir + l)
+}
+
 fn http_fetch(url : String, method : String, body : String) -> String? {
-  match @net.parse_url(url) {
-    Some(u) => {
-      if !net_host_allowed(u.host) {
-        log_str("hx: host not allowed by manifest hn-net: " + u.host)
-        return None
-      }
-      let req = @net.build_request(method, u, body)
-      let rb = to_byte_array(req)
-      let hb = to_byte_array(u.host)
-      let fd = net_connect(hb, hb.length(), u.port)
-      if fd <= 0 {
-        log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
-        return None
-      }
-      // 写请求（循环处理部分写）
-      let mut off = 0
-      let mut write_ok = true
-      while off < rb.length() {
-        let rem = rb.length() - off
-        let chunk : FixedArray[Byte] = FixedArray::make(rem, 0)
-        for k = 0; k < rem; k = k + 1 {
-          chunk[k] = rb[off + k]
+  let mut cur_url = url
+  let mut cur_method = method
+  let mut cur_body = body
+  let mut hops = 0
+  while true {
+    match @net.parse_url(cur_url) {
+      Some(u) => {
+        if !net_host_allowed(u.host) {
+          log_str("hx: host not allowed by manifest hn-net: " + u.host)
+          return None
         }
-        let n = net_write(fd, chunk, rem)
-        if n <= 0 {
-          write_ok = false
-          break
+        let req = @net.build_request(cur_method, u, cur_body)
+        let rb = to_byte_array(req)
+        let hb = to_byte_array(u.host)
+        let fd = net_connect(hb, hb.length(), u.port)
+        if fd <= 0 {
+          log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
+          return None
         }
-        off += n
-      }
-      if !write_ok {
-        net_close(fd)
-        log_str("hx: net.write failed url=" + url)
-        return None
-      }
-      // 读到 EOF（请求带 Connection: close）
-      let resp : Array[Byte] = []
-      let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
-      let mut total = 0
-      let mut stopped = false
-      while !stopped {
-        let n = net_read(fd, rbuf, 8192)
-        if n > 0 {
-          if total + n > 10 * 1024 * 1024 {
-            stopped = true
+        let mut off = 0
+        let mut write_ok = true
+        while off < rb.length() {
+          let rem = rb.length() - off
+          let chunk : FixedArray[Byte] = FixedArray::make(rem, 0)
+          for k = 0; k < rem; k = k + 1 {
+            chunk[k] = rb[off + k]
+          }
+          let n = net_write(fd, chunk, rem)
+          if n <= 0 {
+            write_ok = false
             break
           }
-          for i = 0; i < n; i = i + 1 {
-            resp.push(rbuf[i])
-          }
-          total += n
-        } else {
-          stopped = true
+          off += n
         }
-      }
-      net_close(fd)
-      if resp.length() == 0 {
-        log_str("hx: empty http response url=" + url)
-        return None
-      }
-      let raw : FixedArray[Byte] = FixedArray::make(resp.length(), 0)
-      for i = 0; i < resp.length(); i = i + 1 {
-        raw[i] = resp[i]
-      }
-      match @net.parse_response(Bytes::from_array(raw)) {
-        Some(r) => {
-          if r.status >= 400 {
-            log_str("hx: http " + r.status.to_string() + " url=" + url)
+        if !write_ok {
+          net_close(fd)
+          log_str("hx: net.write failed url=" + cur_url)
+          return None
+        }
+        let resp : Array[Byte] = []
+        let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
+        let mut total = 0
+        let mut stopped = false
+        while !stopped {
+          let n = net_read(fd, rbuf, 8192)
+          if n > 0 {
+            if total + n > 10 * 1024 * 1024 {
+              stopped = true
+              break
+            }
+            for i = 0; i < n; i = i + 1 {
+              resp.push(rbuf[i])
+            }
+            total += n
+          } else {
+            stopped = true
+          }
+        }
+        net_close(fd)
+        if resp.length() == 0 {
+          log_str("hx: empty http response url=" + cur_url)
+          return None
+        }
+        let raw : FixedArray[Byte] = FixedArray::make(resp.length(), 0)
+        for i = 0; i < resp.length(); i = i + 1 {
+          raw[i] = resp[i]
+        }
+        match @net.parse_response(Bytes::from_array(raw)) {
+          Some(r) => {
+            if r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308 {
+              match @net.header(r, "location") {
+                Some(loc) => {
+                  if hops >= 3 {
+                    log_str("hx: too many redirects url=" + url)
+                    return None
+                  }
+                  match resolve_location(u, loc) {
+                    Some(next) => {
+                      log_str("hx: redirect " + r.status.to_string() + " " + cur_url + " -> " + next)
+                      if r.status == 303 {
+                        cur_method = "GET"
+                        cur_body = ""
+                      }
+                      cur_url = next
+                      hops += 1
+                      continue
+                    }
+                    None => {
+                      log_str("hx: bad redirect location: " + loc)
+                      return None
+                    }
+                  }
+                }
+                None => {
+                  log_str("hx: redirect without location url=" + cur_url)
+                  return None
+                }
+              }
+            }
+            if r.status >= 400 {
+              log_str("hx: http " + r.status.to_string() + " url=" + cur_url)
+              return None
+            }
+            log_str("hx: http " + r.status.to_string() + " " + cur_method + " " + cur_url + " bytes=" + r.body.length().to_string())
+            return Some(@net.body_text(r))
+          }
+          None => {
+            log_str("hx: bad http response url=" + cur_url)
             return None
           }
-          log_str("hx: http " + r.status.to_string() + " " + method + " " + url + " bytes=" + r.body.length().to_string())
-          Some(@net.body_text(r))
-        }
-        None => {
-          log_str("hx: bad http response url=" + url)
-          None
         }
       }
-    }
-    None => {
-      log_str("hx: unsupported url " + url)
-      None
+      None => {
+        log_str("hx: unsupported url " + cur_url)
+        return None
+      }
     }
   }
+  None
 }
 
 pub fn hx_fetch(url : String, method : String, body : String) -> String? {
