@@ -1797,6 +1797,50 @@ typedef struct {
 static hn_store_entry_t sys_store[HN_STORE_MAX_ENTRIES];
 static int sys_store_count = 0;
 
+/* M3 host-side sys:// policy: 0=deny all (default until set), 1=allow all, 2=allow list.
+ * Engine sets it from manifest hn-system (absent -> "*" for C99 compat). */
+static int sys_policy_mode = 0;
+static char sys_policy_routes[16][32];
+static int sys_policy_n = 0;
+
+static bool sys_policy_allows(const char *route) {
+  if (sys_policy_mode == 1) return true;
+  if (sys_policy_mode == 0) return false;
+  for (int i = 0; i < sys_policy_n; i++) {
+    const char *a = sys_policy_routes[i];
+    size_t al = strlen(a);
+    if (strcmp(a, "*") == 0) return true;
+    if (strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/')) return true;
+  }
+  return false;
+}
+
+static void sys_policy_set(const char *spec) {
+  sys_policy_n = 0;
+  if (!spec || !*spec || strcmp(spec, "deny") == 0 || strcmp(spec, "none") == 0) {
+    sys_policy_mode = 0;
+    return;
+  }
+  if (strcmp(spec, "*") == 0) {
+    sys_policy_mode = 1;
+    return;
+  }
+  sys_policy_mode = 2;
+  char buf[1024];
+  snprintf(buf, sizeof(buf), "%s", spec);
+  char *save = NULL;
+  for (char *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+    while (*tok == ' ' || *tok == '\t') tok++;
+    char *e = tok + strlen(tok);
+    while (e > tok && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
+    if (!*tok) continue;
+    if (sys_policy_n < 16) {
+      snprintf(sys_policy_routes[sys_policy_n], sizeof(sys_policy_routes[sys_policy_n]), "%s", tok);
+      sys_policy_n++;
+    }
+  }
+}
+
 static bool sys_store_path(char *out, size_t cap) {
   const char *home = getenv("HOME");
   if (!home || !*home) return false;
@@ -2256,6 +2300,32 @@ static char *sys_fragment(const char *route, const char *form_body) {
   return out;
 }
 
+static wasm_trap_t *cb_system_set_policy(void *env, wasmtime_caller_t *caller,
+                                         const wasmtime_val_t *args, size_t nargs,
+                                         wasmtime_val_t *results, size_t nresults) {
+  (void)env;
+  (void)nargs;
+  (void)nresults;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASM_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/system.set_policy: guest memory export not found");
+  if (len < 0 || len > 1024 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) {
+    fprintf(stderr, "[hn:os] system.set_policy: bad ptr=%d len=%d\n", ptr, len);
+    return NULL;
+  }
+  char spec[1025];
+  if (len > 0) memcpy(spec, base + (size_t)ptr, (size_t)len);
+  spec[len] = 0;
+  sys_policy_set(spec);
+  fprintf(stderr, "[hn:os] system policy: %s\n", sys_policy_mode == 1 ? "allow all" : (sys_policy_mode == 0 ? "deny all" : spec));
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
 static wasm_trap_t *cb_system_request(void *env, wasmtime_caller_t *caller,
                                       const wasmtime_val_t *args, size_t nargs,
                                       wasmtime_val_t *results, size_t nresults) {
@@ -2312,6 +2382,11 @@ static wasm_trap_t *cb_system_request(void *env, wasmtime_caller_t *caller,
             "[hn:os] system.request: unsupported url \"%s\" (only sys://)\n",
             url);
     results[0].of.i32 = HN_ERR_NOT_FOUND;
+    return NULL;
+  }
+  if (!sys_policy_allows(url + 6)) {
+    fprintf(stderr, "[hn:os] system.request: denied by host policy: %s\n", url);
+    results[0].of.i32 = HN_ERR_DENIED;
     return NULL;
   }
   char *frag = sys_fragment(url + 6, body);
@@ -3072,6 +3147,9 @@ static int run_guest(hn_host_t *st) {
        {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0, 0, 0,
         0, 0, 0},
        6, WASM_I32, true, cb_system_request},
+      {"hn:os/system", "set_policy",
+       {WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 2, WASM_I32, true,
+       cb_system_set_policy},
       {"hn:os/net", "connect",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_connect},

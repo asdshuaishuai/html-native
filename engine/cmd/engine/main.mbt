@@ -76,7 +76,7 @@ fn main {
   }
   match manifest.get("hn-system") {
     Some(v) => set_system_allow(v)
-    None => ()
+    None => set_system_allow("*")
   }
   // M4 纯 wasm 文本路径（opt-in）：<meta name="hn-font" content="Arial.ttf">；
   // 字体字节走 hn:os/app.asset，engine/font 解析/度量/光栅，不调用 hn:os/text。

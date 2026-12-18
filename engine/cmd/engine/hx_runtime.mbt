@@ -18,6 +18,10 @@ pub fn set_system_allow(spec : String) -> Unit {
     }
   }
   hx_system_allow.val = arr
+  // 同步给 host 强制（host 默认 deny all，直到收到策略；空/未声明 = "*" 兼容 C99 示例）。
+  let hs = if spec.trim() == "" { "*" } else { spec.trim().to_owned() }
+  let sb = to_byte_array(hs)
+  let _ = system_set_policy(sb, sb.length())
 }
 
 fn system_route_allowed(url : String) -> Bool {

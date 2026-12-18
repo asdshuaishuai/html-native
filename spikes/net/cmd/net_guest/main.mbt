@@ -36,6 +36,10 @@ fn host_system_request(
   out_cap : Int32,
 ) -> Int32 = "hn:os/system" "request"
 
+#unsafe_skip_stub_check
+#borrow(spec)
+fn host_system_set_policy(spec : FixedArray[Byte], spec_len : Int32) -> Int32 = "hn:os/system" "set_policy"
+
 // Raw all-Int32 variant of the same import: lets the guest pass deliberately
 // invalid pointers (negative / out-of-range) to exercise host validation.
 #unsafe_skip_stub_check
@@ -593,6 +597,9 @@ fn run_fdlimit(host : String, port : Int) -> Unit {
 // ---------------------------------------------------------------------------
 
 fn main {
+  // Host default policy is deny-all until set; this privileged test guest opts in to all sys:// routes.
+  let pbytes : FixedArray[Byte] = FixedArray::make(1, b'*')
+  let _ = host_system_set_policy(pbytes, 1)
   let page = match read_page() {
     Some(p) => p
     None => FixedArray::make(0, b'\x00')
