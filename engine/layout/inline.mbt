@@ -33,6 +33,28 @@ fn is_cjk_char(ch : Char) -> Bool {
   (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x3040 && c <= 0x30FF)
 }
 
+// 文本测量缓存（按 text + 影响测量的样式字段）：重复段落/标签在布局期只测一次；
+// 真实引擎 measure_text 会走宿主 shape 缓存，这里再省去每次 token 的 Map 查找与键构造。
+let measure_cache : Ref[Map[String, TextMetrics]] = { val: Map([]) }
+
+fn cached_measure(
+  text : String,
+  st : StyleView,
+  measure_text : (String, StyleView) -> TextMetrics,
+) -> TextMetrics {
+  let key = text + "|" + st.font_size.to_string() + "|" + st.font_weight.to_string() + "|" + st.font_italic.to_string() + "|" + st.font_family
+  match measure_cache.val.get(key) {
+    Some(m) => m
+    None => {
+      let m = measure_text(text, st)
+      if measure_cache.val.length() < 40000 {
+        measure_cache.val.set(key, m)
+      }
+      m
+    }
+  }
+}
+
 fn make_text_piece(
   text : String,
   node : Int,
@@ -41,7 +63,7 @@ fn make_text_piece(
   nowrap : Bool,
   measure_text : (String, StyleView) -> TextMetrics,
 ) -> InlinePiece {
-  let m = measure_text(text, st)
+  let m = cached_measure(text, st, measure_text)
   let lh = line_height_px(st).max(m.height)
   {
     is_break: false,

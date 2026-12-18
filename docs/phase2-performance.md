@@ -5,7 +5,7 @@
 ## 实测
 | 场景 | 元素 | parse | 首帧 paint | 稳态 | 备注 |
 |---|---:|---:|---:|---:|---|
-| `demos/bench/cards2000.html`（1280×900，`hn-bench=5`，cache off） | 8009 | 10–12 ms | 382–386 ms | **13.75 ms/帧（≈73 fps，稳态 60fps 达标）**（初版 81.25ms） | flex-wrap 未实现（单行 flex）；2000 卡 × 3 行文本（约 6000 text runs）；卡 `overflow:hidden` 使离屏子树可裁剪；无阴影变体 11 ms/帧；host total ≈0.5–0.9 s，RSS ≈102 MB |
+| `demos/bench/cards2000.html`（1280×900，`hn-bench=5`，cache off） | 8009 | 10–12 ms | **372 ms**（布局测量缓存后；此前 382–386） | **12.75 ms/帧（≈78 fps，稳态 60fps 达标）**（初版 81.25ms） | flex-wrap 未实现（单行 flex）；2000 卡 × 3 行文本（约 6000 text runs）；卡 `overflow:hidden` 使离屏子树可裁剪；无阴影变体 11 ms/帧；host total ≈0.5–0.9 s，RSS ≈102 MB |
 | `demos/pseudo3d/showcase.html`（1280×880） | 59 | ~0 | ~106 ms（warm；首轮冷启动可 300ms+） | hover 稳态 ~45 ms/帧；bench 动画 30.5 ms/帧（M2） | 文本 shaping 缓存命中；卡片组件缓存 |
 | `demos/css3d/demo.html`（760×460） | 19 | 3 ms | 33 ms | hover ~21 ms（events 稳态） | 3 张 transform 图层每帧离屏 + 透视合成（父级 perspective） |
 | `examples/inline-flow.html` | 19 | 0 | 19–20 ms | — | 文本/行内 |
@@ -13,6 +13,7 @@
 
 ## 已做优化（本轮）
 - **视口裁剪**：① 文本 run 完全在 canvas clip 外时跳过 shape 查找/逐 glyph 合成；② `runs_by_node`/`inline_boxes_by_node` 只收视口内 run；③ `overflow:hidden|clip` 且非 absolute/fixed、无 transform 的元素，若「盒 + 外阴影扩展」完全在 clip 外则整棵跳过（阴影范围并入包围盒，避免漏画进入视口的阴影）。
+- **布局期文本测量缓存**（`engine/layout/inline.mbt`：`measure_cache`，key=text+font_size/weight/italic/family）：重复段落/标签在布局期只测一次；首帧 382–386→372 ms（重复文本变体 260→250ms），稳态 12.75–13.75ms/帧。剩余冷启动主因仍是 4000+ 唯一字符串的宿主 shape（~120ms）与 8000 元素 style/layout（~68ms 无文本基线）。
 - **跳过 body 重复整屏背景**：`paint_document` 已用 `canvas.clear(body_bg)` 清屏，若 body 是纯色不透明（无渐变/图片/圆角/透明度）则 `paint_node` 不再重复整屏填充（`skip_body_bg`）。
 - 效果：2000 卡稳态 **81.25 → 19.25 → 13.75 ms/帧（≈73 fps，稳态 60fps 达标）**；无阴影变体 11ms；5 卡 8ms；首帧 453→382–386 ms（冷启动/首帧仍不达标）。对普通页面无回归（`spikes/parity` 10 例数值不变；`spikes/window` 146/114 全绿；native 103/103）。
 
