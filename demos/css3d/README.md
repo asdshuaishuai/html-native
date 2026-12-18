@@ -1,6 +1,6 @@
 # M4 CSS 3D 变换演示
 
-`demos/css3d/demo.html`：三张卡片分别使用 `transform: perspective(700px) rotateY(±18deg) rotateX(∓6deg)` 与 `translateY(-14px) scale(1.06)`；文本/渐变/边框/阴影在离屏图层内光栅后经透视四边形合成。截图 `screenshots/demo.png`。
+`demos/css3d/demo.html`：`.wrap { perspective: 700px }`，三张卡片分别使用 `transform: rotateY(±18deg) rotateX(∓6deg)` 与 `translateY(-14px) scale(1.06)`；文本/渐变/边框/阴影在离屏图层内光栅后经透视四边形合成。截图 `screenshots/demo.png`。
 
 复现：
 ```

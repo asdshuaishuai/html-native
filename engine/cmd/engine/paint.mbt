@@ -1189,6 +1189,56 @@ fn paint_node(
     paint_scene(doc, node, b, cs, canvas, images, anim_ms, use_cache)
     return
   }
+  // M4：通用 CSS transform（translate/scale/rotate/perspective）→ 离屏图层 + 透视四边形合成。
+  if cs.transform.length() > 0 && transform_guard.val != node && tag != "hn-mesh" && tag != "hn-scene" && b.w > 0 && b.h > 0 {
+    let (m, own_persp) = transform_matrix_of(cs, vw, vh)
+    let mut persp = own_persp
+    let mut pox = Float::from_int(b.x + b.w / 2)
+    let mut poy = Float::from_int(b.y + b.h / 2)
+    // CSS `perspective` 在父元素上作用于子元素（无自身 perspective() 时采用父级距离，消失点为父盒中心）。
+    if persp <= 0.0 {
+      match parent_cs {
+        Some(pcs) =>
+          if pcs.perspective > 0.5 {
+            persp = Float::from_double(pcs.perspective)
+            let pid = doc.parent(node)
+            match layout.boxes.get(pid) {
+              Some(pb) => {
+                pox = Float::from_int(pb.x + pb.w / 2)
+                poy = Float::from_int(pb.y + pb.h / 2)
+              }
+              None => ()
+            }
+          }
+        None => ()
+      }
+    }
+    let (ox, oy) = transform_origin_px(cs, b.w, b.h, vw, vh)
+    let (sl, sruns, siboxes) = shift_layout_subtree(doc, layout, node, b.x, b.y)
+    let tmp = @render.Canvas::new(b.w, b.h)
+    let old = transform_guard.val
+    transform_guard.val = node
+    paint_node(doc, node, None, style_map, sl, tmp, b.w, b.h, images, anim_ms, false, sruns, siboxes)
+    transform_guard.val = old
+    let img = tmp.to_image()
+    let vp = @render.Viewport::full(canvas.width, canvas.height)
+    let _ = @scene.render_css_image_layer(
+      canvas,
+      img,
+      vp,
+      Float::from_int(b.x),
+      Float::from_int(b.y),
+      Float::from_int(b.w),
+      Float::from_int(b.h),
+      m,
+      persp,
+      pox,
+      poy,
+      ox,
+      oy,
+    )
+    return
+  }
   // 自身背景：box-shadow → 背景色/渐变/URL
   paint_box_shadows(canvas, cs, b, vw, vh)
   let mut do_body_bg = true

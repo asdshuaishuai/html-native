@@ -151,7 +151,27 @@ fn hit_at(
                 if b.w > 0 && b.h > 0 {
                   let vw = layout.viewport_w
                   let vh = layout.viewport_h
-                  let (tf, persp) = transform_matrix_of(cs, vw, vh)
+                  let (tf, own_persp) = transform_matrix_of(cs, vw, vh)
+                  let mut persp = own_persp
+                  let mut pox = Float::from_int(b.x + b.w / 2)
+                  let mut poy = Float::from_int(b.y + b.h / 2)
+                  if persp <= 0.0 {
+                    let pid = doc.parent(id)
+                    match styles.get(pid) {
+                      Some(pcs) =>
+                        if pcs.perspective > 0.5 {
+                          persp = Float::from_double(pcs.perspective)
+                          match layout.boxes.get(pid) {
+                            Some(pb) => {
+                              pox = Float::from_int(pb.x + pb.w / 2)
+                              poy = Float::from_int(pb.y + pb.h / 2)
+                            }
+                            None => ()
+                          }
+                        }
+                      None => ()
+                    }
+                  }
                   let (ox, oy) = transform_origin_px(cs, b.w, b.h, vw, vh)
                   let m = @scene.css_layer_matrix(
                     Float::from_int(b.x),
@@ -160,8 +180,8 @@ fn hit_at(
                     Float::from_int(b.h),
                     tf,
                     persp,
-                    Float::from_int(b.x + b.w / 2),
-                    Float::from_int(b.y + b.h / 2),
+                    pox,
+                    poy,
                     ox,
                     oy,
                   )

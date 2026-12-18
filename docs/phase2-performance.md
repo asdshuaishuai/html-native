@@ -7,7 +7,7 @@
 |---|---:|---:|---:|---:|---|
 | `demos/bench/cards2000.html`（1280×900，`hn-bench=5`，cache off） | 8009 | 10–12 ms | 382–386 ms | **13.75 ms/帧（≈73 fps，稳态 60fps 达标）**（初版 81.25ms） | flex-wrap 未实现（单行 flex）；2000 卡 × 3 行文本（约 6000 text runs）；卡 `overflow:hidden` 使离屏子树可裁剪；无阴影变体 11 ms/帧；host total ≈0.5–0.9 s，RSS ≈102 MB |
 | `demos/pseudo3d/showcase.html`（1280×880） | 59 | ~0 | ~106 ms（warm；首轮冷启动可 300ms+） | hover 稳态 ~45 ms/帧；bench 动画 30.5 ms/帧（M2） | 文本 shaping 缓存命中；卡片组件缓存 |
-| `demos/css3d/demo.html`（760×460） | 19 | 3 ms | 23 ms | hover 12 ms（events 稳态） | 3 张 transform 图层每帧离屏 + 透视合成 |
+| `demos/css3d/demo.html`（760×460） | 19 | 3 ms | 33 ms | hover ~21 ms（events 稳态） | 3 张 transform 图层每帧离屏 + 透视合成（父级 perspective） |
 | `examples/inline-flow.html` | 19 | 0 | 19–20 ms | — | 文本/行内 |
 | `examples/agent-card.html` | 33 | 0 | 17 ms | — | — |
 
