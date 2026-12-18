@@ -99,3 +99,22 @@ test "apply_swap inner/append/prepend/outer" {
   assert_eq(doc.tag(doc.children(body)[0]), "em")
   assert_eq(doc.tag(doc.children(body)[1]), "div")
 }
+
+///|
+test "apply_swap prepend/outer multi-node order" {
+  let doc = hx_doc("<body><div id=\"t\"><b>old</b></div><div id=\"x\">X</div></body>")
+  let t = doc.by_id("t").unwrap()
+  assert_true(apply_swap(doc, t, SWAP_PREPEND, "<i>1</i><i>2</i>"))
+  assert_eq(doc.text_content(t), "12old")
+  assert_eq(doc.tag(doc.children(t)[0]), "i")
+  assert_eq(doc.tag(doc.children(t)[2]), "b")
+  assert_true(apply_swap(doc, t, SWAP_OUTER, "<em>A</em><em>B</em>"))
+  let body = doc.body
+  assert_eq(doc.text_content(body), "ABX")
+  let kids = doc.children(body)
+  assert_eq(kids.length(), 3)
+  assert_eq(doc.tag(kids[0]), "em")
+  assert_eq(doc.tag(kids[1]), "em")
+  assert_eq(doc.tag(kids[2]), "div")
+  assert_eq(doc.get_attr(kids[2], "id"), Some("x"))
+}

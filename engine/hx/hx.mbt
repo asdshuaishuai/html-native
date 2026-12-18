@@ -318,22 +318,35 @@ pub fn form_encode(doc : @dom.Document) -> String {
   sb.to_string()
 }
 
-fn import_children(doc : @dom.Document, parent : Int, src : @dom.Document, src_parent : Int) -> Unit {
+fn import_children_before(doc : @dom.Document, parent : Int, src : @dom.Document, src_parent : Int, before : Int) -> Unit {
   for k in src.children(src_parent) {
     if src.is_element(k) {
       let nid = doc.create_element(src.tag(k), [])
       for (an, av) in src.attrs(k) {
         doc.set_attr(nid, an, av)
       }
-      doc.append_child(parent, nid)
-      import_children(doc, nid, src, k)
+      if before >= 0 {
+        doc.insert_before(parent, nid, before)
+      } else {
+        doc.append_child(parent, nid)
+      }
+      import_children_before(doc, nid, src, k, -1)
     } else if src.is_text(k) {
       let t = src.text_content(k)
       if t != "" {
-        doc.append_text(parent, t)
+        let tid = doc.create_text(t)
+        if before >= 0 {
+          doc.insert_before(parent, tid, before)
+        } else {
+          doc.append_child(parent, tid)
+        }
       }
     }
   }
+}
+
+fn import_children(doc : @dom.Document, parent : Int, src : @dom.Document, src_parent : Int) -> Unit {
+  import_children_before(doc, parent, src, src_parent, -1)
 }
 
 fn detach_children(doc : @dom.Document, node : Int) -> Unit {
@@ -357,36 +370,18 @@ pub fn apply_swap(doc : @dom.Document, target : Int, mode : Int, fragment_html :
     import_children(doc, target, src, src_body)
     true
   } else if mode == SWAP_PREPEND {
-    let old : Array[Int] = []
-    for k in doc.children(target) {
-      old.push(k)
-    }
-    detach_children(doc, target)
-    import_children(doc, target, src, src_body)
-    for k in old {
-      doc.append_child(target, k)
-    }
+    let first = doc.first_child(target)
+    import_children_before(doc, target, src, src_body, first)
     true
   } else {
-    // OUTER：先摘除 target 后续兄弟，保证 append 导入后顺序正确
+    // OUTER：替换 target 为片段（插在 target 原位置，后续兄弟顺序保持）。
     let parent = doc.parent(target)
     if parent < 0 {
       return false
     }
-    let after : Array[Int] = []
-    let mut nxt = doc.next_sibling(target)
-    while nxt >= 0 {
-      after.push(nxt)
-      nxt = doc.next_sibling(nxt)
-    }
-    for k in after {
-      doc.detach(k)
-    }
+    let after = doc.next_sibling(target)
     doc.detach(target)
-    import_children(doc, parent, src, src_body)
-    for k in after {
-      doc.append_child(parent, k)
-    }
+    import_children_before(doc, parent, src, src_body, after)
     true
   }
 }

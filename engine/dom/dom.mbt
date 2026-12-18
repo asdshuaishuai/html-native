@@ -172,6 +172,53 @@ pub fn Document::create_doctype(
   id
 }
 
+fn reindex_element_children(doc : Document, parent : Int) -> Unit {
+  let mut idx = 0
+  let mut cur = doc.nodes[parent].first_child
+  while cur != NO_NODE {
+    if is_element_kind(doc.nodes[cur].kind) {
+      idx += 1
+      doc.nodes[cur].elem_index = idx
+    }
+    cur = doc.nodes[cur].next_sibling
+  }
+  doc.nodes[parent].elem_count = idx
+}
+
+pub fn Document::insert_before(self : Document, parent : Int, child : Int, at : Int) -> Unit {
+  if parent < 0 || parent >= self.nodes.length() || child < 0 || child >= self.nodes.length() || child == parent {
+    return
+  }
+  if at < 0 || at >= self.nodes.length() || self.nodes[at].parent != parent || at == child {
+    if at == child { return }
+    self.append_child(parent, child)
+    return
+  }
+  // 防环
+  let mut cur = parent
+  while cur != NO_NODE {
+    if cur == child { return }
+    cur = self.nodes[cur].parent
+  }
+  if self.nodes[child].parent != NO_NODE {
+    self.detach(child)
+  }
+  let r = self.nodes[at]
+  let prev = r.prev_sibling
+  let c = self.nodes[child]
+  c.parent = parent
+  c.prev_sibling = prev
+  c.next_sibling = at
+  r.prev_sibling = child
+  if prev != NO_NODE {
+    self.nodes[prev].next_sibling = child
+  } else {
+    self.nodes[parent].first_child = child
+  }
+  self.nodes[parent].child_count = self.nodes[parent].child_count + 1
+  reindex_element_children(self, parent)
+}
+
 pub fn Document::append_child(self : Document, parent : Int, child : Int) -> Unit {
   if parent < 0 || parent >= self.nodes.length() {
     return
@@ -233,13 +280,11 @@ pub fn Document::detach(self : Document, child : Int) -> Unit {
   if p.child_count > 0 {
     p.child_count = p.child_count - 1
   }
-  if is_element_kind(c.kind) && p.elem_count > 0 {
-    p.elem_count = p.elem_count - 1
-  }
   c.parent = NO_NODE
   c.prev_sibling = NO_NODE
   c.next_sibling = NO_NODE
   c.elem_index = 0
+  reindex_element_children(self, parent)
 }
 
 // 追加文本；若父节点最后一个孩子已是文本节点则合并（减少碎片节点）。
