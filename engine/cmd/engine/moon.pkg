@@ -10,6 +10,7 @@ import {
   "hn/engine/text" @text,
   "hn/engine/net" @net,
   "hn/engine/hx" @hx,
+  "hn/engine/font" @font,
 }
 
 pkgtype(kind: "executable")

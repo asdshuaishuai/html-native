@@ -10,11 +10,13 @@
 - **glyf 简单字形 + 光栅**（`engine/font/glyph.mbt`）：`Font::glyph_points(cp)` 解析 TrueType 简单轮廓（flags 重复/短坐标/同值、x/y delta、endPts 分段）；`Font::raster_glyph(cp, size_px)` 轮廓缩放、4×4 超采样非零环绕填充、输出 `RasterGlyph{width,height,bearing_x,bearing_y,advance,alpha}`（alpha 0..255）。测试：Arial `'A'@32px` 位图非空/尺寸/bearing/墨量；空格返回 None；测试 3/3。
   - **精确二次贝塞尔 + 复合字形**：`flatten_contour` 按 on/off 点规则做 8 段二次曲线线性化（off→off 取中点）；`glyph_points_gid` 递归解析复合字形（ARG_1_AND_2_ARE_WORDS、XY 偏移、单 scale / xy scale / 2x2 变换；点对齐不支持）；测试 Arial `É (U+00C9)`（A + acute 复合）轮廓 ≥2 且光栅有墨。
   - 限制：CFF/OTF 无 glyf；复合点对齐不支持；无 hinting/抗锯齿精度仅 4×4；无字形图集/缓存。
-- 未接入布局/绘制：引擎仍走宿主 `hn:os/text`（CoreText）；本包是 M4 纯 wasm 文本栈的可测试起点。
+- **已接入引擎（opt-in）**：`<meta name="hn-font" content="Arial.ttf">` → `main` 经 `load_asset` 读字体字节并 `@font.Font::parse` → `shaper.mbt` 的 `wasm_font` 路径：`measure_text_styled` 用字体度量；`draw_text_run` 用 `raster_glyph`（字形缓存 `cp|size`）+ alpha 合成，**不调用宿主 `hn:os/text`**；无 `hn-font` 时默认仍走 CoreText。demo：`demos/font-wasm/demo.html`（app-root `/System/Library/Fonts/Supplemental`，Arial），截图文本正立可读（Hello, Arial — Éé 123 + 两行）；`demos/font-wasm/run_e2e.sh` 校验日志 `text: wasm font loaded: Arial.ttf` + PNG 非空。
+  - 限制：仅 Latin/ASCII（Arial 无 CJK；缺失字形按 0.55×size 前进留空）；无 kerning/整形/hinting；仅 TTF glyf（CFF/OTF 未支持）；每帧按 run 逐字形查缓存/光栅（首帧慢）；字体字节从 app.asset 读取（demo 依赖 macOS 系统 Arial 路径，字体不入库）。
 
 ## 后续（未完成）
-- CFF 轮廓/复合点对齐；字形图集/缓存；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
-- 与宿主 CoreText 的像素/度量差异需单独报告（C99 单 face 整数 advance 口径差异已存在，见 `docs/phase1-text-layout.md` §5）。
+- CFF 轮廓/复合点对齐；字形图集（跨帧缓存已做）；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
+- 与宿主 CoreText 的像素/度量差异需单独报告（C99 单 face 整数 advance 口径差异已存在，见 `docs/phase1-text-layout.md` §5）；当前 wasm 路径是 opt-in，不用于对等报告。
+- 复合点对齐、CFF/OTF、kerning/GPOS、fallback、BiDi、hinting、多 face TTC 选择。
 
 ## 验证
 ```

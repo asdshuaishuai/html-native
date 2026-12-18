@@ -377,7 +377,8 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
     for xx = 0; xx < w; xx = xx + 1 {
       let mut cov = 0
       for sy = 0; sy < 4; sy = sy + 1 {
-        let py = (Float::from_int(by0 + yy) + (Float::from_int(sy) + (0.5 : Float)) / (4.0 : Float)) / scale
+        // 位图第 0 行 = 字形顶部（by1），字体 y 向上 → 采样 y 从 by1 向下减。
+        let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (4.0 : Float)) / scale
         for sx = 0; sx < 4; sx = sx + 1 {
           let px = (Float::from_int(bx0 + xx) + (Float::from_int(sx) + (0.5 : Float)) / (4.0 : Float)) / scale
           if winding(edges, px, py) != 0 {

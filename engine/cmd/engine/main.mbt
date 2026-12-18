@@ -78,6 +78,25 @@ fn main {
     Some(v) => set_system_allow(v)
     None => ()
   }
+  // M4 纯 wasm 文本路径（opt-in）：<meta name="hn-font" content="Arial.ttf">；
+  // 字体字节走 hn:os/app.asset，engine/font 解析/度量/光栅，不调用 hn:os/text。
+  match manifest.get("hn-font") {
+    Some(name) => {
+      match load_asset(name) {
+        Some(fbytes) => {
+          match @font.Font::parse(fbytes) {
+            Some(f) => {
+              set_wasm_font(f)
+              log_str("text: wasm font loaded: " + name + " (" + fbytes.length().to_string() + " bytes)")
+            }
+            None => log_str("text: wasm font parse failed: " + name)
+          }
+        }
+        None => log_str("text: wasm font asset missing: " + name)
+      }
+    }
+    None => ()
+  }
   let interactive = app_interactive() != 0
   let mut in_window = false
   let t_win0 = now_ms()

@@ -1,0 +1,12 @@
+# M4 纯 wasm 文本路径 demo（opt-in）
+
+`demo.html`：`<meta name="hn-font" content="Arial.ttf">` → 引擎经 `hn:os/app.asset` 读取字体字节（`--app-root /System/Library/Fonts/Supplemental`），`engine/font` 解析 TTF（head/hhea/maxp/hmtx/cmap/glyf/loca）→ 度量（`measure`/ascent/descent）→ glyf 轮廓（含复合字形 É）→ 4×4 超采样 alpha 光栅 → 引擎按字形缓存绘制；**不调用宿主 `hn:os/text`**。
+
+```
+./host/build/hn-host --page demos/font-wasm/demo.html \
+  --app-root /System/Library/Fonts/Supplemental \
+  --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
+  --out demos/font-wasm/screenshots/demo.png --width 620 --height 220
+```
+日志：`text: wasm font loaded: Arial.ttf (773236 bytes)`；截图 `screenshots/demo.png` 文本正立可读（Hello, Arial — Éé 123 / 两行说明）。
+注意：demo 依赖 macOS 系统 Arial 路径（字体不入库）；缺字体/解析失败时日志报错并回退宿主文本。仅 Latin/ASCII（Arial 无 CJK；缺失字形按 0.55×size 前进并留空）；无 kerning/整形；仅 TTF glyf（CFF/OTF 未支持）。
