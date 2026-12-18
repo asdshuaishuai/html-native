@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""M3 multi-app daemon subset (Unix socket JSON-lines supervisor).
+
+Protocol ops: ping / open / event / shot / close / list.
+- open: spawns one `hn-host --daemon --page <path>` child per app (headless);
+  `html` inline is NOT supported (use `path`); `window` not supported.
+- event/shot are proxied to the child's stdin JSON-lines; `text`/`eval`/`dom`/`update`
+  are unsupported (see docs/phase1-network-agent.md §5).
+- No auth; intended for local agent/test use (not production).
+"""
+import argparse, json, os, select, signal, socket, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
+ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/release/build/cmd/engine/engine.wasm"))
+
+class App:
+    def __init__(self, app_id, path, w, h, app_root, allow_host):
+        cmd = [HOST, "--daemon", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
+               "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
+        if allow_host:
+            cmd += ["--allow-host", allow_host]
+        self.id = app_id
+        self.w, self.h = w, h
+        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        self.pid = self.proc.pid
+        self.ready = False
+    def send(self, obj):
+        self.proc.stdin.write(json.dumps(obj) + "\n"); self.proc.stdin.flush()
+    def recv(self, timeout=5.0):
+        r, _, _ = select.select([self.proc.stdout], [], [], timeout)
+        if not r:
+            return {"ok": False, "error": "child timeout"}
+        line = self.proc.stdout.readline()
+        if not line:
+            return {"ok": False, "error": "child closed"}
+        try:
+            return json.loads(line)
+        except Exception:
+            return {"ok": False, "error": "bad child json"}
+    def ping(self):
+        self.send({"op": "ping"})
+        r = self.recv(8.0)
+        self.ready = r.get("ok") is True
+        return r
+    def close(self):
+        try:
+            self.send({"op": "close"})
+            self.recv(1.0)
+        except Exception:
+            pass
+        try:
+            self.proc.wait(timeout=2.0)
+        except Exception:
+            self.proc.kill()
+
+class Daemon:
+    def __init__(self, sock_path, default_app_root="examples", default_allow=None):
+        self.apps = {}
+        self.default_app_root = default_app_root
+        self.default_allow = default_allow
+        self.sock_path = sock_path
+
+    def handle(self, req):
+        op = req.get("op")
+        if op == "ping":
+            return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless"], "apps": len(self.apps)}
+        if op == "list":
+            return {"ok": True, "apps": [{"id": a.id, "kind": "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
+        if op == "open":
+            app_id = req.get("id") or ("app%d" % (len(self.apps) + 1))
+            if app_id in self.apps:
+                return {"ok": False, "error": "duplicate id"}
+            path = req.get("path")
+            if not path:
+                return {"ok": False, "error": "open: only path supported (inline html not supported)"}
+            w = int(req.get("w", 360)); h = int(req.get("h", 180))
+            app_root = req.get("app_root") or self.default_app_root
+            allow = req.get("allow_host") or self.default_allow
+            try:
+                a = App(app_id, path, w, h, app_root, allow)
+            except Exception as e:
+                return {"ok": False, "error": "spawn failed: %s" % e}
+            r = a.ping()
+            if not r.get("ok"):
+                a.close()
+                return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
+            self.apps[app_id] = a
+            return {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
+        if op in ("event", "shot"):
+            app_id = req.get("id")
+            a = self.apps.get(app_id)
+            if not a:
+                return {"ok": False, "error": "unknown app id"}
+            a.send(req)
+            return a.recv(10.0)
+        if op == "close":
+            app_id = req.get("id")
+            a = self.apps.pop(app_id, None)
+            if not a:
+                return {"ok": False, "error": "unknown app id"}
+            a.close()
+            return {"ok": True}
+        if op in ("text", "eval", "dom", "update", "resident"):
+            return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
+        return {"ok": False, "error": "unknown op"}
+
+    def serve(self):
+        try:
+            os.unlink(self.sock_path)
+        except FileNotFoundError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(self.sock_path); srv.listen(4)
+        signal.signal(signal.SIGINT, lambda *a: sys.exit(0))
+        signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+        try:
+            while True:
+                conn, _ = srv.accept()
+                f = conn.makefile("rwb", buffering=0)
+                try:
+                    for raw in f:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line:
+                            continue
+                        try:
+                            req = json.loads(line)
+                            resp = self.handle(req)
+                        except Exception as e:
+                            resp = {"ok": False, "error": "bad request: %s" % e}
+                        f.write((json.dumps(resp) + "\n").encode())
+                finally:
+                    try: f.close()
+                    except Exception: pass
+                    conn.close()
+        finally:
+            for a in list(self.apps.values()):
+                a.close()
+            srv.close()
+            try: os.unlink(self.sock_path)
+            except Exception: pass
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--socket", default=os.path.join(ROOT, "spikes/daemon/out/hn-m3.sock"))
+    ap.add_argument("--app-root", default="examples")
+    ap.add_argument("--allow-host", default=None)
+    args = ap.parse_args()
+    os.makedirs(os.path.dirname(args.socket), exist_ok=True)
+    Daemon(args.socket, args.app_root, args.allow_host).serve()
+
+if __name__ == "__main__":
+    main()
