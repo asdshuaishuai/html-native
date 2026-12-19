@@ -20,13 +20,14 @@
 - `event` / `shot` / `text {element}` / `dom` / `stats` / `eval` → 透传子进程 stdin JSON-lines 并回包（`event` 支持 `target` id 或 x/y 坐标）；**window app 对这些 op 返回 `unsupported for window apps (headless only)`**（同 C99 口径）（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
 - `close {id}` → headless 发送 close；window terminate/回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
-- `update {id,html?,css?}` → **仅 inline html app**（headless 或 window）：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`（window 另带 `window:true`）；非 inline 返回 error
+- `update {id, html?|path?, css?}` → inline/headless/window 均**重启子进程**（无状态保留）：`html` 写 inline 文件或 `out/apps/update_<id>.html`；`path` 切换源文件；`css` 写同 stem `.css`；→ `{ok:true,reloaded:true,id,pid}`（window 另带 `window:true`）
 - `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
 限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/event target-id/shot×2/inline html open/update 重启帧变化/text a/c/dom/stats/eval 算术/不支持 JS/unknown/close/list empty（**27/27**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）；`run_policy.py` 覆盖 `--sys-policy host` 下 uptime 被拒 + stats `sys_denied>=1`（**3/3**）；`run_peer.py` 覆盖 socket 0600/same-uid 接受/错 uid 拒绝（**3/3**）；`spikes/verify_all.sh` 统一跑全部套件（当前 0 failed）。`run_window.py` 覆盖 `open window:1` 真窗 spawn/list kind window/headless ops 拒绝/inline window update 重启（pid 变化）/外部文件修改 watcher 自动重启（pid 变化）/close（**14/14**）；`run_e2e.py`/`run_multi.py` 增加 stats 校验（**12/12** / **25/25**）。
 
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
-`python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `spikes/daemon/out/hn-m3.sock`，或 `HN_SOCKET`）：`ping` / `list` / `open <path> --id --w --h --app-root` / `event <id> <kind> --x --y --dx --dy` / `shot <id> <path>` / `text <id> [element]` / `dom <id>` / `close <id>` / `resident <id> <file> --w --h`；输出一行 JSON，`ok:true` 退出 0，否则 1。
+`python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `spikes/daemon/out/hn-m3.sock`，或 `HN_SOCKET`）：
+`ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
 
-不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/open/shot/event click→帧变化/text/dom/list/close（**11/11**）。
+不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/C99 风格 open/shot/event/text/dom/--element/--kind --target/update 路径重启/close（**15/15**）。

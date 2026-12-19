@@ -193,47 +193,48 @@ class Daemon:
             a = self.apps.get(app_id)
             if not a:
                 return {"ok": False, "error": "unknown app id"}
-            if a.window:
-                if "html" not in req:
-                    return {"ok": False, "error": "update window: only inline html supported (restart-based)"}
-                with open(a.path, "w", encoding="utf-8") as f:
+            # 更新内容：inline/headless/window 均支持重启式（状态不保留）。
+            if "html" in req:
+                if a.inline:
+                    new_path = a.path
+                else:
+                    apps_dir = os.path.join(ROOT, "spikes/daemon/out/apps")
+                    os.makedirs(apps_dir, exist_ok=True)
+                    new_path = os.path.join(apps_dir, "update_" + app_id + ".html")
+                with open(new_path, "w", encoding="utf-8") as f:
                     f.write(req["html"])
-                if "css" in req:
-                    with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
-                        f.write(req["css"])
-                a.close()
-                try:
-                    na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, True, True)
-                except Exception as e:
-                    self.apps.pop(app_id, None)
-                    return {"ok": False, "error": "respawn failed: %s" % e}
+                a.path = new_path
+                a.inline = True
+            elif "path" in req:
+                a.path = req["path"]
+                a.inline = False
+            else:
+                return {"ok": False, "error": "update: html or path required"}
+            if "css" in req:
+                with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
+                    f.write(req["css"])
+            was_window = a.window
+            a.close()
+            try:
+                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, was_window)
+            except Exception as e:
+                self.apps.pop(app_id, None)
+                return {"ok": False, "error": "respawn failed: %s" % e}
+            if was_window:
                 time.sleep(0.35)
                 if na.proc.poll() is not None:
                     self.apps.pop(app_id, None)
                     return {"ok": False, "error": "window child exited early"}
-                self.apps[app_id] = na
-                return {"ok": True, "reloaded": True, "window": True, "id": app_id, "pid": na.pid}
-            if not a.inline:
-                return {"ok": False, "error": "update: only inline-html apps supported (restart-based)"}
-            if "html" in req:
-                with open(a.path, "w", encoding="utf-8") as f:
-                    f.write(req["html"])
-            if "css" in req:
-                with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
-                    f.write(req["css"])
-            # 重启子进程（无热重载；headless 重启代价小，状态会丢失——M3 子集限制）
-            a.close()
-            try:
-                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, True)
-            except Exception as e:
-                self.apps.pop(app_id, None)
-                return {"ok": False, "error": "respawn failed: %s" % e}
-            r = na.ping()
-            if not r.get("ok"):
-                na.close(); self.apps.pop(app_id, None)
-                return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
+            else:
+                r = na.ping()
+                if not r.get("ok"):
+                    na.close(); self.apps.pop(app_id, None)
+                    return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = na
-            return {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
+            out = {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
+            if was_window:
+                out["window"] = True
+            return out
         if op in ("event", "shot", "text", "dom", "stats", "eval"):
             app_id = req.get("id")
             a = self.apps.get(app_id)

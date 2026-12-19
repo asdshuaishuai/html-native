@@ -22,7 +22,7 @@ def cli(*args):
     except Exception: return p.returncode, {"_raw": p.stdout, "_err": p.stderr}
 try:
     rc, r = cli("ping"); check("cli ping", rc == 0 and r.get("ok") and r.get("apps") == 0)
-    rc, r = cli("open", "examples/hx-test-get.html", "--id", "a", "--w", "360", "--h", "180"); check("cli open", rc == 0 and r.get("ok"))
+    rc, r = cli("open", "a", "examples/hx-test-get.html", "--w", "360", "--h", "180"); check("cli open (C99 style id file)", rc == 0 and r.get("ok") and r.get("id") == "a")
     rc, r = cli("shot", "a", f"{OUT}/cli_before.png"); check("cli shot before", rc == 0 and r.get("ok"))
     rc, r = cli("event", "a", "click", "--x", "180", "--y", "34"); check("cli event click", rc == 0 and r.get("ok"))
     time.sleep(0.5)
@@ -32,6 +32,11 @@ try:
     check("cli click changed frame", b1 != b2)
     rc, r = cli("text", "a", "out"); check("cli text", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
     rc, r = cli("dom", "a"); check("cli dom", rc == 0 and r.get("ok") and "div#out" in r.get("dom", ""))
+    rc, r = cli("text", "a", "--element", "out"); check("cli text --element", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
+    rc, r = cli("event", "a", "--kind", "click", "--target", "go"); check("cli event --kind/--target", rc == 0 and r.get("ok"))
+    rc, r = cli("update", "a", "examples/hx-test-load.html"); check("cli update path (restart)", rc == 0 and r.get("ok") and r.get("reloaded") is True)
+    time.sleep(0.4)
+    rc, r = cli("text", "a", "box"); check("cli update loaded new page text", rc == 0 and r.get("ok") and "s" in r.get("text", ""))
     rc, r = cli("list"); check("cli list", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 1)
     rc, r = cli("close", "a"); check("cli close", rc == 0 and r.get("ok"))
     rc, r = cli("list"); check("cli list empty", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 0)
