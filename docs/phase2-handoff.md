@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第十五轮续作更新**：host `--sys-policy-locked`（忽略 guest set_policy，仅 host 基策略；hx 46/46）。
+>
 > **2026-12-19 第十四轮续作更新**：applet 槽位（`hn-applet` meta → `~/.html-native/applets/<name>.json`；`applets` 列出；close 后保留；run_applet 6/6）。
 >
 > **2026-12-19 第十三轮续作更新**：`demos/bench/run_bench.sh` 自动阈值（稳态 ≤16.67ms PASS；冷启动报告/`--strict` FAIL）；`verify_all.sh` 纳入 bench；胶囊验签先于 KV 写回修复。

@@ -87,6 +87,12 @@ check "hn-system=host rejects uptime" "grepq permallow 'sys route not allowed by
 echo "== host --sys-policy base (guest cannot widen) =="
 run hostbase spikes/hx/perm-system-deny.html 360 140 "" . --sys-policy host
 check "guest deny narrows host base to deny all" "grepq hostbase 'system policy: deny all'"
+run hostlocked-get examples/hx-test-get.html 360 180 $'move 180 34\ndown 180 34\nup 180 34\nwait 250\nclose' examples --sys-policy host --sys-policy-locked
+check "locked host policy: host route allowed" "grepq hostlocked-get 'hx: GET sys://host.*ok=true'"
+run hostlocked-load examples/hx-test-load.html 360 140 "" examples --sys-policy host --sys-policy-locked
+check "locked host policy: uptime denied" "grepq hostlocked-load 'denied by host policy: sys://uptime'"
+run hostlocked-deny spikes/hx/perm-system-deny.html 360 140 "" . --sys-policy '*' --sys-policy-locked
+check "locked host policy: engine manifest deny still enforced (defense in depth)" "grepq hostlocked-deny 'sys route not allowed by manifest hn-system: sys://host' && ! grepq hostlocked-deny 'ok=true'"
 run hostbase-load examples/hx-test-load.html 360 140 "" examples --sys-policy host
 check "host base denies uptime (guest '*' cannot widen)" "grepq hostbase-load 'system.request: denied by host policy: sys://uptime'"
 check "host base deny: no hx ok" "! grepq hostbase-load 'ok=true'"

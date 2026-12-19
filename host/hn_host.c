@@ -484,6 +484,7 @@ static bool write_ppm(const char *path, int32_t w, int32_t h,
                       const uint8_t *rgba, char *err, size_t err_sz);
 
 static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
+static bool sys_policy_locked; /* host CLI --sys-policy-locked: ignore guest set_policy */
 
 static void daemon_respond(const char *json) {
   fputs(json, stdout);
@@ -2282,6 +2283,17 @@ static void sys_base_set(const char *spec) {
 }
 
 static void sys_policy_set(const char *spec) {
+  if (sys_policy_locked) {
+    fprintf(stderr, "[hn:os] system policy: guest set_policy ignored (host locked)\n");
+    sys_policy_mode = sys_base_mode;
+    sys_policy_n = 0;
+    if (sys_base_mode == 2) {
+      for (int i = 0; i < sys_base_n; i++) {
+        snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", sys_base_routes[i]);
+      }
+    }
+    return;
+  }
   int req_mode;
   char req_routes[16][32];
   int req_n = 0;
@@ -3407,6 +3419,7 @@ static void print_usage(FILE *out, const char *argv0) {
           "  --daemon            stdin JSON-lines subset (ping/event/shot/text/dom/dump/stats/eval/close; headless, --page)\n"
           "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
           "                      guest set_policy can only narrow; default $HN_SYS_POLICY or allow all\n"
+          "  --sys-policy-locked ignore guest set_policy entirely (host capability policy only)\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
           "                      wait/close; # comments); headless or with --window\n"
           "  --allow-host <list> comma-separated hostnames allowed for\n"
@@ -3482,6 +3495,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       frames_given = true;
     } else if (strcmp(a, "--sys-policy") == 0 && i + 1 < argc) {
       sys_base_set(argv[++i]);
+    } else if (strcmp(a, "--sys-policy-locked") == 0) {
+      sys_policy_locked = true;
     } else if (strcmp(a, "--tls-insecure") == 0) {
       st->tls_insecure = true;
     } else if (strcmp(a, "--daemon") == 0) {
