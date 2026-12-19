@@ -8,7 +8,7 @@ Protocol ops: ping / open / event / shot / close / list.
   are unsupported (see docs/phase1-network-agent.md §5).
 - No auth; intended for local agent/test use (not production).
 """
-import argparse, json, os, select, signal, socket, subprocess, sys, threading, time
+import argparse, ctypes, json, os, select, signal, socket, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -78,13 +78,34 @@ class App:
         except Exception:
             self.proc.kill()
 
+def peer_uid_of(conn):
+    """Best-effort Unix peer uid (macOS getpeereid / Linux SO_PEERCRED)."""
+    try:
+        if sys.platform == "darwin":
+            libc = ctypes.CDLL("libc.dylib", use_errno=True)
+            uid = ctypes.c_uint()
+            gid = ctypes.c_uint()
+            rc = libc.getpeereid(conn.fileno(), ctypes.byref(uid), ctypes.byref(gid))
+            if rc == 0:
+                return int(uid.value)
+            return None
+        if sys.platform.startswith("linux"):
+            data = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            pid, uid, gid = struct.unpack("iII", data)
+            return int(uid)
+    except Exception:
+        return None
+    return None
+
 class Daemon:
-    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None):
+    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None, peer_uid=None, same_uid=False):
         self.apps = {}
         self.default_app_root = default_app_root
         self.default_allow = default_allow
         self.sock_path = sock_path
         self.token = token or os.environ.get("HN_DAEMON_TOKEN") or None
+        self.peer_uid = peer_uid
+        self.same_uid = same_uid
         self.lock = threading.Lock()
         self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
@@ -254,6 +275,13 @@ class Daemon:
         return {"ok": False, "error": "unknown op"}
 
     def _serve_conn(self, conn):
+        if self.same_uid or self.peer_uid is not None:
+            want = os.getuid() if self.same_uid else int(self.peer_uid)
+            got = peer_uid_of(conn)
+            if got != want:
+                try: conn.close()
+                except Exception: pass
+                return
         f = conn.makefile("rwb", buffering=0)
         try:
             for raw in f:
@@ -278,7 +306,10 @@ class Daemon:
         except FileNotFoundError:
             pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(self.sock_path); srv.listen(16)
+        srv.bind(self.sock_path)
+        try: os.chmod(self.sock_path, 0o600)
+        except Exception: pass
+        srv.listen(16)
         # 重开 resident 应用（daemon 启动时）
         for rid, spec in list(self.resident.items()):
             self._spawn_resident(rid, spec)
@@ -302,9 +333,11 @@ def main():
     ap.add_argument("--app-root", default="examples")
     ap.add_argument("--allow-host", default=None)
     ap.add_argument("--token", default=None, help="require token on all ops except ping (default $HN_DAEMON_TOKEN)")
+    ap.add_argument("--same-uid", action="store_true", help="only accept peers with the daemon's uid (peer credential check)")
+    ap.add_argument("--peer-uid", type=int, default=None, help="only accept peers with this uid (peer credential check)")
     args = ap.parse_args()
     os.makedirs(os.path.dirname(args.socket), exist_ok=True)
-    Daemon(args.socket, args.app_root, args.allow_host, args.token).serve()
+    Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid).serve()
 
 if __name__ == "__main__":
     main()

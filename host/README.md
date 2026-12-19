@@ -351,6 +351,7 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 - **注册**：`host/hn_host.c` 末尾 `hn_os` import 表含上述 6 项；guest 指针/长度校验；cleanup 关闭 fd。`host/build.sh` 无新增 framework（POSIX socket/poll）。
 - **验证**：`engine/net` 8 + `engine/hx` 6 native 测试；`spikes/hx/run_e2e.sh` **24/24**（sys:// hx + 本地 HTTP 18080 allow/deny/manifest）；M1/M2 e2e 146/146 + 114/114；`spikes/parity` 无回归。`spikes/net/run_e2e.sh` **252/252**（C/MB host 各 126：sys 路由/非法参数/allowlist/HTTP/部分读写/fd 上限/DNS 等）。
 - **sys:// host 策略**：host 基策略 `--sys-policy <list>` / `HN_SYS_POLICY`（`*` 全允许默认、`deny`/`none` 全拒、逗号路由前缀白名单）；**guest `set_policy` 只能收窄（交集），不能放宽**；host 在未收到策略前默认 deny all；`system.request` 拒绝返回 -1 + 日志 `denied by host policy`；引擎按 manifest `hn-system` 同步（未声明→`*` 兼容 C99）；`spikes/net` guest 显式 `set_policy("*")`。`spikes/hx` 验证 `--sys-policy host` 下 host 允许、uptime 被 host 拒绝；manifest `hn-kv`/`hn-clipboard`/`hn-notify` 独立 deny 开关（37/37）。
+- **daemon 安全**：`spikes/daemon/daemon.py` socket chmod 0600；`--same-uid`/`--peer-uid` peer 凭据校验；`--token` 共享密钥；详见 `spikes/daemon/README.md`。
 - **`--daemon` 子集**：stdin JSON-lines（`ping`/`event`（坐标或 `target` id）/`shot`/`text`/`dom`/`stats`/`close`；`stats` 返回 sys_requests/sys_denied/net_requests/net_denied/policy 审计计数；`text` 读 `hn:os/app publish_text` 快照、`dom` 读 `publish_dom` 轮廓；headless 单页 `--page`；响应 stdout，日志 stderr）；`spikes/daemon/run_e2e.py` 11/11。完整 C99 多应用 daemon/Unix socket/CLI 未做。
 - **已知**：同步阻塞；`https`/TLS、keep-alive、gzip、IPv6 未做；store 已落盘（非原子写/无锁）；完整 daemon/CLI 协议与 manifest 全量权限未做（见 `docs/phase1-network-agent.md` §5）；`sys://` 默认允许（对齐 C99 示例）。
 

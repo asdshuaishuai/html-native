@@ -13,7 +13,7 @@
 
 ## 多应用 Unix socket 子集（`daemon.py` + `run_multi.py`，21/21）
 
-`python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples [--token T]`：Unix socket JSON-lines 监督进程（多客户端线程 + 锁串行处理）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
+`python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples [--token T] [--same-uid | --peer-uid UID]`：Unix socket JSON-lines 监督进程（socket chmod 0600；多客户端线程 + 锁串行处理；`--same-uid`/`--peer-uid` 做 peer 凭据校验，不匹配直接关闭连接）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?,window?}` → headless：spawn `hn-host --daemon` 并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；`window:1`：spawn `hn-host --window`（真 Cocoa 窗）→ `{ok:true,id,kind:"window",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`
@@ -23,7 +23,7 @@
 - `update {id,html?,css?}` → **仅 inline html app**（headless 或 window）：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`（window 另带 `window:true`）；非 inline 返回 error
 - `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
-限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/event target-id/shot×2/inline html open/update 重启帧变化/text a/c/dom/stats/eval unsupported/unknown/close/list empty（**26/26**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）；`run_policy.py` 覆盖 `--sys-policy host` 下 uptime 被拒 + stats `sys_denied>=1`（**3/3**）；`run_window.py` 覆盖 `open window:1` 真窗 spawn/list kind window/headless ops 拒绝/inline window update 重启（pid 变化）/close（**11/11**）；`run_e2e.py`/`run_multi.py` 增加 stats 校验（**12/12** / **25/25**）。
+限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/event target-id/shot×2/inline html open/update 重启帧变化/text a/c/dom/stats/eval unsupported/unknown/close/list empty（**26/26**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）；`run_policy.py` 覆盖 `--sys-policy host` 下 uptime 被拒 + stats `sys_denied>=1`（**3/3**）；`run_peer.py` 覆盖 socket 0600/same-uid 接受/错 uid 拒绝（**3/3**）；`run_window.py` 覆盖 `open window:1` 真窗 spawn/list kind window/headless ops 拒绝/inline window update 重启（pid 变化）/close（**11/11**）；`run_e2e.py`/`run_multi.py` 增加 stats 校验（**12/12** / **25/25**）。
 
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
