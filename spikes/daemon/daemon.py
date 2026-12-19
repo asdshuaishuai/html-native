@@ -262,8 +262,11 @@ class Daemon:
                     name = m.group(1)
                     adir = self._applets_dir()
                     os.makedirs(adir, exist_ok=True)
+                    slot_data = {"name": name, "id": app_id, "w": w, "h": h, "kind": "headless", "path": path}
+                    if "x" in req: slot_data["x"] = req["x"]
+                    if "y" in req: slot_data["y"] = req["y"]
                     with open(os.path.join(adir, name + ".json"), "w", encoding="utf-8") as f:
-                        json.dump({"name": name, "id": app_id, "w": w, "h": h, "kind": "headless", "path": path}, f, ensure_ascii=False)
+                        json.dump(slot_data, f, ensure_ascii=False)
                     out["applet"] = name
             except Exception:
                 pass
@@ -333,6 +336,18 @@ class Daemon:
             return a.recv(10.0)
         if op == "applets":
             return {"ok": True, "applets": self._scan_applets()}
+        if op == "applet-remove":
+            name = req.get("name")
+            if not name:
+                return {"ok": False, "error": "applet-remove: name required"}
+            p = os.path.join(self._applets_dir(), name + ".json")
+            try:
+                os.unlink(p)
+            except FileNotFoundError:
+                return {"ok": False, "error": "applet-remove: unknown slot"}
+            except Exception as e:
+                return {"ok": False, "error": "applet-remove: %s" % e}
+            return {"ok": True, "removed": name}
         if op == "persist":
             app_id = req.get("id")
             a = self.apps.get(app_id)

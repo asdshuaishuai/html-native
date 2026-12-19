@@ -34,6 +34,10 @@ try:
     r = call({"op": "applets"}); check("applets lists clock", r and r.get("ok") and any(a.get("name") == "clock" and a.get("id") == "clk" for a in r.get("applets", [])))
     r = call({"op": "close", "id": "clk"}); check("close applet", r and r.get("ok"))
     r = call({"op": "applets"}); check("slot persists after close", r and r.get("ok") and any(a.get("name") == "clock" for a in r.get("applets", [])))
+    r = call({"op": "applet-remove", "name": "clock"}); check("applet-remove ok", r and r.get("ok") and r.get("removed") == "clock")
+    check("slot file removed", not os.path.exists(slot))
+    r = call({"op": "applets"}); check("applets empty after remove", r and r.get("ok") and r.get("applets") == [])
+    r = call({"op": "applet-remove", "name": "clock"}); check("applet-remove unknown errors", r and r.get("ok") is False)
 finally:
     try:
         if old is not None:
