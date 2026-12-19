@@ -12,7 +12,7 @@
 7. **安全/沙箱**：guest 不能自设 policy（能力句柄/授权）、加密 socket（当前仅共享 token + peer uid + 0600）。
 
 ## 当前已具备
-- M2/M3/M4 功能切片与测试：native 112、window 146+114、hx 47、net 252、daemon 12 套（e2e 18/multi 28/resident 6/cli 25/auth 8/policy 3/peer 3/window 14/capsule 16/sign 8/tls 6/applet 10）、font e2e + gate 11、bench steady PASS。
+- M2/M3/M4 功能切片与测试：native 112、window 146+114、hx 48、net 252、daemon 12 套（e2e 18/multi 28/resident 6/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 10）、font e2e + gate 11、bench steady PASS。
 - 纯 wasm 文本 opt-in：TTF/TTC 度量/glyf 光栅/kern format 0/fallback 链/CJK/`hn-text=wasm|host`/gate。
 - 性能稳态 60fps；冷启动 300ms（style 67 / layout 218 / paint 15）。
 
