@@ -23,17 +23,32 @@ def check(name, cond):
     if cond: PASS += 1; print("  ok  ", name)
     else: FAIL += 1; print("  FAIL", name)
 try:
+    store_path = os.path.expanduser("~/.html-native/store/default.json")
+    old_store = None
+    try:
+        old_store = open(store_path, encoding="utf-8").read()
+    except Exception:
+        pass
+    os.makedirs(os.path.dirname(store_path), exist_ok=True)
+    with open(store_path, "w", encoding="utf-8") as fh: json.dump({"capsule_k": "kv-value"}, fh)
     r = call({"op": "open", "id": "cap", "html": "<div id=\"o\">capsule-hi</div>", "css": "#o { color: #fff; }", "w": 320, "h": 140})
     check("open inline app", r and r.get("ok"))
     r = call({"op": "persist", "id": "cap", "path": cap, "instructions": "capsule test"})
     check("persist ok", r and r.get("ok") and os.path.getsize(cap) > 0)
     try:
         data = json.load(open(cap, encoding="utf-8"))
-        check("capsule has html/css/instructions", data.get("html") and "capsule-hi" in data["html"] and data.get("css") and data.get("instructions") == "capsule test")
+        check("capsule has html/css/instructions/kv", data.get("html") and "capsule-hi" in data["html"] and data.get("css") and data.get("instructions") == "capsule test" and data.get("kv", {}).get("capsule_k") == "kv-value")
     except Exception:
         check("capsule has html/css/instructions", False)
     r = call({"op": "close", "id": "cap"}); check("close original", r and r.get("ok"))
+    try: os.unlink(store_path)
+    except FileNotFoundError: pass
     r = call({"op": "restore", "path": cap}); check("restore ok", r and r.get("ok") and r.get("restored") is True)
+    try:
+        restored_kv = json.load(open(store_path, encoding="utf-8"))
+    except Exception:
+        restored_kv = {}
+    check("restore restores KV", restored_kv.get("capsule_k") == "kv-value")
     rid = r.get("id")
     r = call({"op": "text", "id": rid, "element": "o"}); check("restored text", r and r.get("ok") and r.get("text") == "capsule-hi")
     r = call({"op": "shot", "id": rid, "path": f"{OUT}/capsule_restored.png"}); check("restored shot", r and r.get("ok"))
@@ -49,6 +64,11 @@ try:
     r = call({"op": "list"}); check("restored window in list", r and r.get("ok") and any(a.get("id") == wid and a.get("kind") == "window" for a in r.get("apps", [])))
     r = call({"op": "close", "id": wid}); check("close restored window", r and r.get("ok"))
 finally:
+    try:
+        if old_store is not None:
+            with open(store_path, "w", encoding="utf-8") as fh: fh.write(old_store)
+    except Exception:
+        pass
     try: f.close(); s.close()
     except Exception: pass
     daemon.terminate()

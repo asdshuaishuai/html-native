@@ -150,6 +150,10 @@ class Daemon:
             return False
 
     @staticmethod
+    def _store_path():
+        return os.path.join(os.path.expanduser("~"), ".html-native", "store", "default.json")
+
+    @staticmethod
     def _canonical_capsule(cap):
         payload = {k: v for k, v in cap.items() if k != "sig"}
         return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -306,6 +310,14 @@ class Daemon:
             except Exception as e:
                 return {"ok": False, "error": "persist: read html failed: %s" % e}
             instructions = req.get("instructions") or ("M3 capsule %s: open via restore; drive with event/text/shot; headless=%s" % (app_id, "no" if a.window else "yes"))
+            kv = {}
+            try:
+                with open(self._store_path(), encoding="utf-8") as f:
+                    v = json.load(f)
+                    if isinstance(v, dict):
+                        kv = v
+            except Exception:
+                pass
             capsule = {
                 "format": "hnapp-m3-subset",
                 "version": 1,
@@ -317,6 +329,7 @@ class Daemon:
                 "html": html,
                 "css": self._read_app_css(a),
                 "instructions": instructions,
+                "kv": kv,
             }
             if self.capsule_key:
                 capsule["sig"] = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(capsule), hashlib.sha256).hexdigest()
@@ -338,6 +351,14 @@ class Daemon:
                 return {"ok": False, "error": "restore: read failed: %s" % e}
             if not isinstance(cap, dict) or "html" not in cap:
                 return {"ok": False, "error": "restore: not an hnapp capsule"}
+            if isinstance(cap.get("kv"), dict) and cap.get("kv"):
+                try:
+                    sp = self._store_path()
+                    os.makedirs(os.path.dirname(sp), exist_ok=True)
+                    with open(sp, "w", encoding="utf-8") as f:
+                        json.dump(cap["kv"], f, ensure_ascii=False)
+                except Exception as e:
+                    return {"ok": False, "error": "restore: write kv failed: %s" % e}
             if self.capsule_key:
                 sig = cap.get("sig")
                 if not sig:

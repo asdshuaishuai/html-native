@@ -53,7 +53,7 @@
 | `python3 spikes/daemon/run_window.py` | **14/14**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/外部文件 watcher 自动重启/close） |
 | `python3 spikes/daemon/run_peer.py` | **3/3**（socket 0600；`--same-uid` 接受；`--peer-uid 0` 错 uid 连接关闭） |
 | `python3 spikes/daemon/run_tls.py` | **6/6**（TLS 加密 socket：明文无 JSON、`--tls-insecure`/`--tls-ca` ping、open/text/close） |
-| `python3 spikes/daemon/run_capsule.py` | **14/14**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions、headless/window 胶囊 restore 后 text/shot/list） |
+| `python3 spikes/daemon/run_capsule.py` | **15/15**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions/kv、KV 还原、headless/window 胶囊 restore 后 text/shot/list） |
 | `python3 spikes/daemon/run_sign.py` | **8/8**（`--capsule-key` HMAC-SHA256 签名：sig 校验、验签 restore、篡改/缺签名拒绝） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
