@@ -78,39 +78,49 @@ fn main {
     Some(v) => set_system_allow(v)
     None => set_system_allow("*")
   }
-  // M4 纯 wasm 文本路径（opt-in）：<meta name="hn-font" content="Arial.ttf">；
-  // 字体字节走 hn:os/app.asset，engine/font 解析/度量/光栅，不调用 hn:os/text。
-  match manifest.get("hn-font") {
-    Some(spec) => {
-      let fonts : Array[@font.Font] = []
-      let names : Array[String] = []
-      for part in spec.split(",") {
-        let name = part.trim().to_owned()
-        if name == "" { continue }
-        match load_asset(name) {
-          Some(fbytes) => {
-            match @font.Font::parse(fbytes) {
-              Some(f) => {
-                fonts.push(f)
-                names.push(name + "(" + fbytes.length().to_string() + "B)")
+  // M4 纯 wasm 文本路径（opt-in/显式开关）：
+  //   hn-text=wasm + hn-font → wasm；hn-text=host → 忽略 hn-font；未声明 → 有 hn-font 则 wasm，否则 host。
+  let text_mode = match manifest.get("hn-text") { Some(v) => v.trim().to_owned().to_lower(); None => "" }
+  let font_spec = manifest.get("hn-font")
+  let want_wasm = text_mode == "wasm" || (text_mode == "" && font_spec is Some(_))
+  if want_wasm {
+    match font_spec {
+      Some(spec) => {
+        let fonts : Array[@font.Font] = []
+        let names : Array[String] = []
+        for part in spec.split(",") {
+          let name = part.trim().to_owned()
+          if name == "" { continue }
+          match load_asset(name) {
+            Some(fbytes) => {
+              match @font.Font::parse(fbytes) {
+                Some(f) => {
+                  fonts.push(f)
+                  names.push(name + "(" + fbytes.length().to_string() + "B)")
+                }
+                None => log_str("text: wasm font parse failed: " + name)
               }
-              None => log_str("text: wasm font parse failed: " + name)
             }
+            None => log_str("text: wasm font asset missing: " + name)
           }
-          None => log_str("text: wasm font asset missing: " + name)
+        }
+        if fonts.length() > 0 {
+          set_wasm_fonts(fonts)
+          let mut joined = ""
+          for n in names {
+            if joined != "" { joined = joined + "," }
+            joined = joined + n
+          }
+          log_str("text: wasm fonts loaded: " + joined)
+        } else if text_mode == "wasm" {
+          log_str("text: hn-text=wasm but no font loaded; falling back to host")
         }
       }
-      if fonts.length() > 0 {
-        set_wasm_fonts(fonts)
-        let mut joined = ""
-        for n in names {
-          if joined != "" { joined = joined + "," }
-          joined = joined + n
+      None =>
+        if text_mode == "wasm" {
+          log_str("text: hn-text=wasm requires hn-font; falling back to host")
         }
-        log_str("text: wasm fonts loaded: " + joined)
-      }
     }
-    None => ()
   }
   let interactive = app_interactive() != 0
   let mut in_window = false

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Pure-wasm text switch/parity gate.
+
+Checks:
+  1. default (hn-font only) -> wasm path, fonts loaded, ink present;
+  2. hn-text=host with hn-font -> host path (no wasm fonts loaded), ink present;
+  3. hn-text=wasm with hn-font -> wasm path;
+  4. wasm vs host render differ (rasterization/metrics), both have text ink.
+Exit 0 only if all pass.
+"""
+import hashlib, os, re, subprocess, sys
+from PIL import Image
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+OUT = "demos/font-wasm/screenshots"
+os.makedirs(OUT, exist_ok=True)
+HOST = os.environ.get("HN_HOST", "host/build/hn-host")
+ENGINE = os.environ.get("HN_ENGINE", "engine/_build/wasm/release/build/cmd/engine/engine.wasm")
+APP_ROOT = "/System/Library/Fonts/Supplemental"
+base = open("demos/font-wasm/fallback.html", encoding="utf-8").read()
+PASS = FAIL = 0
+def check(name, cond):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name)
+def render(page, out, log):
+    r = subprocess.run([HOST, "--page", page, "--app-root", APP_ROOT, "--wasm", ENGINE,
+                        "--out", out, "--width", "620", "--height", "220", "--timeout-ms", "60000"],
+                       capture_output=True, text=True)
+    open(log, "w").write(r.stderr + r.stdout)
+    return r.returncode == 0, open(log).read()
+def ink(path):
+    im = Image.open(path).convert("RGB")
+    n = 0
+    for y in range(0, im.height, 2):
+        for x in range(0, im.width, 2):
+            r, g, b = im.getpixel((x, y))
+            if abs(r - 23) > 40 or abs(g - 28) > 40 or abs(b - 38) > 40:
+                n += 1
+    return n
+os.makedirs("/tmp/fontgate", exist_ok=True)
+pages = {
+    "auto": base,
+    "host": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">',
+                         '<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf"><meta name="hn-text" content="host">'),
+    "wasm": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">',
+                         '<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf"><meta name="hn-text" content="wasm">'),
+}
+for name, html in pages.items():
+    open(f"/tmp/fontgate/{name}.html", "w", encoding="utf-8").write(html)
+    ok, log = render(f"/tmp/fontgate/{name}.html", f"{OUT}/gate_{name}.png", f"/tmp/fontgate/{name}.log")
+    check(f"{name}: render ok", ok and os.path.getsize(f"{OUT}/gate_{name}.png") > 0)
+    if name == "host":
+        check("host: no wasm fonts loaded", "wasm fonts loaded" not in log)
+    else:
+        check(f"{name}: wasm fonts loaded", "text: wasm fonts loaded:" in log)
+    check(f"{name}: text ink present", ink(f"{OUT}/gate_{name}.png") > 200)
+h = hashlib.sha256(open(f"{OUT}/gate_host.png", "rb").read()).hexdigest()
+w = hashlib.sha256(open(f"{OUT}/gate_wasm.png", "rb").read()).hexdigest()
+a = hashlib.sha256(open(f"{OUT}/gate_auto.png", "rb").read()).hexdigest()
+check("wasm vs host render differ (expected raster/metrics)", w != h)
+check("auto == wasm (hn-font implies wasm)", a == w)
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)
