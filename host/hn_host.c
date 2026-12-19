@@ -1797,48 +1797,110 @@ typedef struct {
 static hn_store_entry_t sys_store[HN_STORE_MAX_ENTRIES];
 static int sys_store_count = 0;
 
-/* M3 host-side sys:// policy: 0=deny all (default until set), 1=allow all, 2=allow list.
- * Engine sets it from manifest hn-system (absent -> "*" for C99 compat). */
+/* M3 host-side sys:// policy.
+ * Base policy (host CLI --sys-policy / env HN_SYS_POLICY; default allow all for C99
+ * compat) cannot be widened by the guest. Guest set_policy (engine manifest) can
+ * only narrow it (intersection). Effective policy: 0=deny all, 1=allow all, 2=list. */
+static int sys_base_mode = 1;
+static char sys_base_routes[16][32];
+static int sys_base_n = 0;
 static int sys_policy_mode = 0;
 static char sys_policy_routes[16][32];
 static int sys_policy_n = 0;
+
+static bool sys_route_match(const char *route, const char *a) {
+  size_t al = strlen(a);
+  if (strcmp(a, "*") == 0) return true;
+  return strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/');
+}
 
 static bool sys_policy_allows(const char *route) {
   if (sys_policy_mode == 1) return true;
   if (sys_policy_mode == 0) return false;
   for (int i = 0; i < sys_policy_n; i++) {
-    const char *a = sys_policy_routes[i];
-    size_t al = strlen(a);
-    if (strcmp(a, "*") == 0) return true;
-    if (strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/')) return true;
+    if (sys_route_match(route, sys_policy_routes[i])) return true;
   }
   return false;
 }
 
-static void sys_policy_set(const char *spec) {
-  sys_policy_n = 0;
-  if (!spec || !*spec || strcmp(spec, "deny") == 0 || strcmp(spec, "none") == 0) {
-    sys_policy_mode = 0;
-    return;
-  }
-  if (strcmp(spec, "*") == 0) {
-    sys_policy_mode = 1;
-    return;
-  }
-  sys_policy_mode = 2;
+static void sys_parse_list(const char *spec, char out[16][32], int *out_n) {
+  *out_n = 0;
   char buf[1024];
-  snprintf(buf, sizeof(buf), "%s", spec);
+  snprintf(buf, sizeof(buf), "%s", spec ? spec : "");
   char *save = NULL;
   for (char *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
     while (*tok == ' ' || *tok == '\t') tok++;
     char *e = tok + strlen(tok);
     while (e > tok && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
     if (!*tok) continue;
-    if (sys_policy_n < 16) {
-      snprintf(sys_policy_routes[sys_policy_n], sizeof(sys_policy_routes[sys_policy_n]), "%s", tok);
-      sys_policy_n++;
+    if (*out_n < 16) {
+      snprintf(out[*out_n], 32, "%s", tok);
+      (*out_n)++;
     }
   }
+}
+
+static void sys_base_set(const char *spec) {
+  if (!spec || !*spec || strcmp(spec, "deny") == 0 || strcmp(spec, "none") == 0) {
+    sys_base_mode = 0;
+    sys_base_n = 0;
+    return;
+  }
+  if (strcmp(spec, "*") == 0) {
+    sys_base_mode = 1;
+    sys_base_n = 0;
+    return;
+  }
+  sys_base_mode = 2;
+  sys_parse_list(spec, sys_base_routes, &sys_base_n);
+  if (sys_base_n == 0) sys_base_mode = 0;
+}
+
+static void sys_policy_set(const char *spec) {
+  int req_mode;
+  char req_routes[16][32];
+  int req_n = 0;
+  if (!spec || !*spec || strcmp(spec, "deny") == 0 || strcmp(spec, "none") == 0) {
+    req_mode = 0;
+  } else if (strcmp(spec, "*") == 0) {
+    req_mode = 1;
+  } else {
+    req_mode = 2;
+    sys_parse_list(spec, req_routes, &req_n);
+    if (req_n == 0) req_mode = 0;
+  }
+  sys_policy_n = 0;
+  if (sys_base_mode == 0 || req_mode == 0) {
+    sys_policy_mode = 0;
+    return;
+  }
+  if (sys_base_mode == 1) {
+    sys_policy_mode = req_mode;
+    if (req_mode == 2) {
+      for (int i = 0; i < req_n; i++) {
+        snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", req_routes[i]);
+      }
+    }
+    return;
+  }
+  /* base = list: effective = requested ∩ base (or base when requested "*"). */
+  if (req_mode == 1) {
+    sys_policy_mode = 2;
+    for (int i = 0; i < sys_base_n; i++) {
+      snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", sys_base_routes[i]);
+    }
+    return;
+  }
+  sys_policy_mode = 2;
+  for (int i = 0; i < req_n; i++) {
+    for (int j = 0; j < sys_base_n; j++) {
+      if (sys_route_match(sys_base_routes[j], req_routes[i]) || sys_route_match(req_routes[i], sys_base_routes[j])) {
+        snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", req_routes[i]);
+        break;
+      }
+    }
+  }
+  if (sys_policy_n == 0) sys_policy_mode = 0;
 }
 
 static bool sys_store_path(char *out, size_t cap) {
@@ -2321,7 +2383,18 @@ static wasm_trap_t *cb_system_set_policy(void *env, wasmtime_caller_t *caller,
   if (len > 0) memcpy(spec, base + (size_t)ptr, (size_t)len);
   spec[len] = 0;
   sys_policy_set(spec);
-  fprintf(stderr, "[hn:os] system policy: %s\n", sys_policy_mode == 1 ? "allow all" : (sys_policy_mode == 0 ? "deny all" : spec));
+  if (sys_policy_mode == 1) {
+    fprintf(stderr, "[hn:os] system policy: allow all\n");
+  } else if (sys_policy_mode == 0) {
+    fprintf(stderr, "[hn:os] system policy: deny all\n");
+  } else {
+    char eff[512] = {0};
+    size_t used = 0;
+    for (int i = 0; i < sys_policy_n && used + 34 < sizeof(eff); i++) {
+      used += (size_t)snprintf(eff + used, sizeof(eff) - used, "%s%s", i ? "," : "", sys_policy_routes[i]);
+    }
+    fprintf(stderr, "[hn:os] system policy: %s\n", eff);
+  }
   results[0].of.i32 = 0;
   return NULL;
 }
@@ -2780,6 +2853,8 @@ static void print_usage(FILE *out, const char *argv0) {
           "                      --window/--events mode optional present limit)\n"
           "  --window            open a native macOS window and run the event loop\n"
           "  --daemon            stdin JSON-lines subset (ping/event/shot/close; headless, --page)\n"
+          "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
+          "                      guest set_policy can only narrow; default $HN_SYS_POLICY or allow all\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
           "                      wait/close; # comments); headless or with --window\n"
           "  --allow-host <list> comma-separated hostnames allowed for\n"
@@ -2851,6 +2926,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
     } else if (strcmp(a, "--frames") == 0 && i + 1 < argc) {
       if (!parse_i32(argv[++i], &st->frames)) return 2;
       frames_given = true;
+    } else if (strcmp(a, "--sys-policy") == 0 && i + 1 < argc) {
+      sys_base_set(argv[++i]);
     } else if (strcmp(a, "--daemon") == 0) {
       st->daemon = true;
     } else if (strcmp(a, "--events") == 0 && i + 1 < argc) {
@@ -3332,6 +3409,7 @@ cleanup:
 
 /* Standalone C entry point (also callable from a MoonBit native shim). */
 int hn_host_main(int argc, char **argv) {
+  if (getenv("HN_SYS_POLICY")) sys_base_set(getenv("HN_SYS_POLICY"));
   hn_host_t st;
   memset(&st, 0, sizeof(st));
   const char *argv0 = (argc > 0 && argv[0]) ? argv[0] : "hn-host";

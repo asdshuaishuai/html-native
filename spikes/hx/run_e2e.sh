@@ -84,6 +84,15 @@ run permallow spikes/hx/perm-system-allow.html 360 180 ""
 check "hn-system=host allows host" "grepq permallow 'hx: GET sys://host.*ok=true'"
 check "hn-system=host rejects uptime" "grepq permallow 'sys route not allowed by manifest hn-system: sys://uptime'"
 
+echo "== host --sys-policy base (guest cannot widen) =="
+run hostbase spikes/hx/perm-system-deny.html 360 140 "" . --sys-policy host
+check "guest deny narrows host base to deny all" "grepq hostbase 'system policy: deny all'"
+run hostbase-load examples/hx-test-load.html 360 140 "" examples --sys-policy host
+check "host base denies uptime (guest '*' cannot widen)" "grepq hostbase-load 'system.request: denied by host policy: sys://uptime'"
+check "host base deny: no hx ok" "! grepq hostbase-load 'ok=true'"
+run hostbase-get examples/hx-test-get.html 360 180 $'move 180 34\ndown 180 34\nup 180 34\nwait 250\nclose' examples --sys-policy host
+check "host base allows host route" "grepq hostbase-get 'hx: GET sys://host.*ok=true'"
+
 echo "== hx http:// local server (allowlist / deny) =="
 python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
 SPID=$!
