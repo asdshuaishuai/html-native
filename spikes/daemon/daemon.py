@@ -279,6 +279,8 @@ class Daemon:
                 return {"ok": False, "error": "unsupported for window apps (headless only)"}
             a.send(req)
             return a.recv(10.0)
+        if op == "applets":
+            return {"ok": True, "applets": [], "note": "M3 subset: no light-app slots"}
         if op == "persist":
             app_id = req.get("id")
             a = self.apps.get(app_id)

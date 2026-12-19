@@ -881,6 +881,8 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
     daemon_respond(buf);
+  } else if (strcmp(op, "applets") == 0) {
+    daemon_respond("{\"ok\":true,\"applets\":[],\"note\":\"M3 subset: no light-app slots\"}");
   } else if (strcmp(op, "dump") == 0) {
     if (!st->dump_set) {
       daemon_respond("{\"ok\":false,\"error\":\"dump: no paint yet\"}");

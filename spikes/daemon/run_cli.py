@@ -33,6 +33,7 @@ try:
     rc, r = cli("text", "a", "out"); check("cli text", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
     rc, r = cli("dom", "a"); check("cli dom", rc == 0 and r.get("ok") and "div#out" in r.get("dom", ""))
     rc, r = cli("dump", "a"); check("cli dump cmds > 0", rc == 0 and r.get("ok") and r.get("cmds", 0) > 0)
+    rc, r = cli("applets"); check("cli applets empty", rc == 0 and r.get("ok") and r.get("applets") == [])
     rc, r = cli("text", "a", "--element", "out"); check("cli text --element", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
     rc, r = cli("event", "a", "--kind", "click", "--target", "go"); check("cli event --kind/--target", rc == 0 and r.get("ok"))
     rc, r = cli("update", "a", "examples/hx-test-load.html"); check("cli update path (restart)", rc == 0 and r.get("ok") and r.get("reloaded") is True)

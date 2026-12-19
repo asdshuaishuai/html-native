@@ -353,7 +353,7 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 - **sys:// host 策略**：host 基策略 `--sys-policy <list>` / `HN_SYS_POLICY`（`*` 全允许默认、`deny`/`none` 全拒、逗号路由前缀白名单）；**guest `set_policy` 只能收窄（交集），不能放宽**；host 在未收到策略前默认 deny all；`system.request` 拒绝返回 -1 + 日志 `denied by host policy`；引擎按 manifest `hn-system` 同步（未声明→`*` 兼容 C99）；`spikes/net` guest 显式 `set_policy("*")`。`spikes/hx` 验证 `--sys-policy host` 下 host 允许、uptime 被 host 拒绝；manifest `hn-kv`/`hn-clipboard`/`hn-notify` 独立 deny 开关（37/37）。
 - **daemon 安全**：`spikes/daemon/daemon.py` socket chmod 0600；`--same-uid`/`--peer-uid` peer 凭据校验；`--token` 共享密钥；详见 `spikes/daemon/README.md`。
 - **额外 CSS**：`--extra-css <file>` 在 sidecar `<page>.css` 之后追加（daemon `--css` 对 path app 使用）。
-- **`--daemon` 子集**：stdin JSON-lines（`ping`/`event`（坐标或 `target` id）/`shot`/`text`/`dom`/`stats`/`close`；`stats` 返回 sys_requests/sys_denied/net_requests/net_denied/policy 审计计数；`dump` 返回近似绘制操作计数（cmds）；`eval` 支持表达式子集（算术/字符串/比较/逻辑；无 JS 运行时）；`text` 读 `hn:os/app publish_text` 快照、`dom` 读 `publish_dom` 轮廓；headless 单页 `--page`；响应 stdout，日志 stderr）；`spikes/daemon/run_e2e.py` 11/11。完整 C99 多应用 daemon/Unix socket/CLI 未做。
+- **`--daemon` 子集**：stdin JSON-lines（`ping`/`event`（坐标或 `target` id）/`shot`/`text`/`dom`/`stats`/`close`；`stats` 返回 sys_requests/sys_denied/net_requests/net_denied/policy 审计计数；`dump` 返回近似绘制操作计数（cmds）；`applets` 返回空列表；`eval` 支持表达式子集（算术/字符串/比较/逻辑；无 JS 运行时）；`text` 读 `hn:os/app publish_text` 快照、`dom` 读 `publish_dom` 轮廓；headless 单页 `--page`；响应 stdout，日志 stderr）；`spikes/daemon/run_e2e.py` 11/11。完整 C99 多应用 daemon/Unix socket/CLI 未做。
 - **已知**：同步阻塞；`https`/TLS、keep-alive、gzip、IPv6 未做；store 已落盘（非原子写/无锁）；完整 daemon/CLI 协议与 manifest 全量权限未做（见 `docs/phase1-network-agent.md` §5）；`sys://` 默认允许（对齐 C99 示例）。
 
 

@@ -47,6 +47,8 @@ try:
     check("stats sys_requests >= 1", r and r.get("ok") is True and r.get("sys_requests", 0) >= 1)
     send({"op": "dump"}); r = recv()
     check("dump cmds > 0", r and r.get("ok") is True and r.get("cmds", 0) > 0)
+    send({"op": "applets"}); r = recv()
+    check("applets empty list", r and r.get("ok") is True and r.get("applets") == [])
     send({"op": "eval", "js": "1+1"}); r = recv()
     check("eval arithmetic 1+1 -> 2", r and r.get("ok") is True and r.get("value") == "2")
     send({"op": "eval", "js": "\"a\"+\"b\""}); r = recv()
