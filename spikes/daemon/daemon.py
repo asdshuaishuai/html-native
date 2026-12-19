@@ -15,21 +15,32 @@ HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
 ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/release/build/cmd/engine/engine.wasm"))
 
 class App:
-    def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False):
-        cmd = [HOST, "--daemon", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
-               "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
-        if allow_host:
-            cmd += ["--allow-host", allow_host]
+    def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False, window=False):
         self.id = app_id
         self.path = path
         self.w, self.h = w, h
         self.app_root = app_root
         self.allow = allow_host
         self.inline = inline
-        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        self.pid = self.proc.pid
-        self.ready = False
+        self.window = window
+        if window:
+            cmd = [HOST, "--window", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
+                   "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
+            if allow_host:
+                cmd += ["--allow-host", allow_host]
+            self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL)
+            self.pid = self.proc.pid
+            self.ready = True
+        else:
+            cmd = [HOST, "--daemon", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
+                   "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
+            if allow_host:
+                cmd += ["--allow-host", allow_host]
+            self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            self.pid = self.proc.pid
+            self.ready = False
     def send(self, obj):
         self.proc.stdin.write(json.dumps(obj) + "\n"); self.proc.stdin.flush()
     def recv(self, timeout=5.0):
@@ -49,6 +60,14 @@ class App:
         self.ready = r.get("ok") is True
         return r
     def close(self):
+        if self.window:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=2.0)
+            except Exception:
+                try: self.proc.kill()
+                except Exception: pass
+            return
         try:
             self.send({"op": "close"})
             self.recv(1.0)
@@ -102,7 +121,7 @@ class Daemon:
         if op == "ping":
             return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless"], "apps": len(self.apps)}
         if op == "list":
-            return {"ok": True, "apps": [{"id": a.id, "kind": "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
+            return {"ok": True, "apps": [{"id": a.id, "kind": "window" if a.window else "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
         if op == "open":
             app_id = req.get("id") or ("app%d" % (len(self.apps) + 1))
             if app_id in self.apps:
@@ -126,10 +145,17 @@ class Daemon:
             w = int(req.get("w", 360)); h = int(req.get("h", 180))
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
+            window = bool(req.get("window", 0))
             try:
-                a = App(app_id, path, w, h, app_root, allow, inline)
+                a = App(app_id, path, w, h, app_root, allow, inline, window)
             except Exception as e:
                 return {"ok": False, "error": "spawn failed: %s" % e}
+            if window:
+                time.sleep(0.35)
+                if a.proc.poll() is not None:
+                    return {"ok": False, "error": "window child exited early"}
+                self.apps[app_id] = a
+                return {"ok": True, "id": app_id, "kind": "window", "w": w, "h": h, "pid": a.pid}
             r = a.ping()
             if not r.get("ok"):
                 a.close()
@@ -141,6 +167,8 @@ class Daemon:
             a = self.apps.get(app_id)
             if not a:
                 return {"ok": False, "error": "unknown app id"}
+            if a.window:
+                return {"ok": False, "error": "update: window apps unsupported in M3 subset"}
             if not a.inline:
                 return {"ok": False, "error": "update: only inline-html apps supported (restart-based)"}
             if "html" in req:
@@ -167,6 +195,8 @@ class Daemon:
             a = self.apps.get(app_id)
             if not a:
                 return {"ok": False, "error": "unknown app id"}
+            if a.window:
+                return {"ok": False, "error": "unsupported for window apps (headless only)"}
             a.send(req)
             return a.recv(10.0)
         if op == "close":
@@ -180,6 +210,8 @@ class Daemon:
                 self._save_resident()
             return {"ok": True}
         if op == "resident":
+            if req.get("window"):
+                return {"ok": False, "error": "resident: window apps unsupported in M3 subset"}
             app_id = req.get("id") or ("res%d" % (len(self.resident) + 1))
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}

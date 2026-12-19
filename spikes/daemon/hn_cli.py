@@ -35,7 +35,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     sub.add_parser("list")
-    p = sub.add_parser("open"); p.add_argument("path"); p.add_argument("--id"); p.add_argument("--w", type=int, default=360); p.add_argument("--h", type=int, default=180); p.add_argument("--app-root", default="examples")
+    p = sub.add_parser("open"); p.add_argument("path"); p.add_argument("--id"); p.add_argument("--w", type=int, default=360); p.add_argument("--h", type=int, default=180); p.add_argument("--app-root", default="examples"); p.add_argument("--window", action="store_true")
     p = sub.add_parser("event"); p.add_argument("id"); p.add_argument("kind"); p.add_argument("--x", type=float, default=0); p.add_argument("--y", type=float, default=0); p.add_argument("--dx", type=float, default=0); p.add_argument("--dy", type=float, default=0); p.add_argument("--target", default="")
     p = sub.add_parser("shot"); p.add_argument("id"); p.add_argument("path")
     p = sub.add_parser("text"); p.add_argument("id"); p.add_argument("element", nargs="?", default="")
@@ -47,6 +47,7 @@ def main():
     if a.cmd == "ping": req = {"op": "ping"}
     elif a.cmd == "list": req = {"op": "list"}
     elif a.cmd == "open": req = {"op": "open", "path": a.path, "w": a.w, "h": a.h, "app_root": a.app_root}
+    if a.cmd == "open" and a.window: req["window"] = 1
     elif a.cmd == "event": req = {"op": "event", "id": a.id, "kind": a.kind, "x": a.x, "y": a.y, "dx": a.dx, "dy": a.dy}
     if a.cmd == "event" and a.target: req["target"] = a.target
     elif a.cmd == "shot": req = {"op": "shot", "id": a.id, "path": a.path}
