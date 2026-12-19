@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第二十轮续作更新**：HTTPS + keep-alive 连接复用实测（`http-https-ka.html`；hx 47/47）。
+>
 > **2026-12-19 第十九轮续作更新**：胶囊 `capabilities`（DOM id/hx-*）与 `history`（open/update/event，≤200）字段；run_capsule 16/16。
 >
 > **2026-12-19 第十八轮续作更新**：`spikes/daemon/hn` C99 风格 CLI 包装；默认 socket 对齐 `~/.html-native/hn-daemon.sock`；applets 兼容 C99 槽位 JSON（文件名推断 name；run_cli 25/25）。
