@@ -168,7 +168,25 @@ class Daemon:
             if not a:
                 return {"ok": False, "error": "unknown app id"}
             if a.window:
-                return {"ok": False, "error": "update: window apps unsupported in M3 subset"}
+                if "html" not in req:
+                    return {"ok": False, "error": "update window: only inline html supported (restart-based)"}
+                with open(a.path, "w", encoding="utf-8") as f:
+                    f.write(req["html"])
+                if "css" in req:
+                    with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
+                        f.write(req["css"])
+                a.close()
+                try:
+                    na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, True, True)
+                except Exception as e:
+                    self.apps.pop(app_id, None)
+                    return {"ok": False, "error": "respawn failed: %s" % e}
+                time.sleep(0.35)
+                if na.proc.poll() is not None:
+                    self.apps.pop(app_id, None)
+                    return {"ok": False, "error": "window child exited early"}
+                self.apps[app_id] = na
+                return {"ok": True, "reloaded": True, "window": True, "id": app_id, "pid": na.pid}
             if not a.inline:
                 return {"ok": False, "error": "update: only inline-html apps supported (restart-based)"}
             if "html" in req:

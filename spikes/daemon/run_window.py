@@ -27,6 +27,14 @@ try:
     r = call({"op": "shot", "id": "w", "path": f"{OUT}/w.png"}); check("window shot unsupported", r and r.get("ok") is False and "window" in r.get("error", ""))
     r = call({"op": "text", "id": "w", "element": "out"}); check("window text unsupported", r and r.get("ok") is False)
     r = call({"op": "event", "id": "w", "kind": "click", "target": "go"}); check("window event unsupported", r and r.get("ok") is False)
+    # inline html window + update（重启式）
+    r = call({"op": "open", "id": "wi", "html": "<div id=\"o\">old-win</div>", "w": 320, "h": 140, "window": 1})
+    check("open inline window", r and r.get("ok") and r.get("kind") == "window")
+    pid1 = r.get("pid")
+    r = call({"op": "update", "id": "wi", "html": "<div id=\"o\">new-win</div>"})
+    check("update window (restart)", r and r.get("ok") and r.get("reloaded") is True and r.get("window") is True)
+    check("window pid changed after update", r and r.get("pid") and r.get("pid") != pid1)
+    r = call({"op": "close", "id": "wi"}); check("close inline window", r and r.get("ok"))
     r = call({"op": "close", "id": "w"}); check("close window", r and r.get("ok"))
     r = call({"op": "list"}); check("list empty", r and r.get("ok") and len(r.get("apps", [])) == 0)
 finally:
