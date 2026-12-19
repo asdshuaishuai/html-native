@@ -17,7 +17,7 @@
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless","window"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?,window?,headless?}` →（`css` 对 inline 写 sidecar；对 path 写 `extra.css` 传 `--extra-css`） headless：spawn `hn-host --daemon` 并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；`window:1` 或 `headless:0`（C99 兼容）：spawn `hn-host --window`（真 Cocoa 窗）→ `{ok:true,id,kind:"window",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`
-- `event` / `shot` / `text {element}` / `dom` / `stats` / `eval` / `dump` → 透传子进程 stdin JSON-lines 并回包（`event` 支持 `target` id 或 x/y 坐标）；**window app 对这些 op 返回 `unsupported for window apps (headless only)`**（同 C99 口径）（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
+- `event` / `shot` / `text {element}` / `dom` / `stats` / `eval` / `dump` → 透传子进程 stdin JSON-lines 并回包（`event` 支持 `target` id 或 x/y 坐标；`dom` 返回 `{"dom":["tag#id",...]}` 数组，对齐 C99）；**window app 对这些 op 返回 `unsupported for window apps (headless only)`**（同 C99 口径）（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
 - `close {id}` → headless 发送 close；window terminate/回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
 - `update {id, html?|path?, css?}` → inline/headless/window 均**重启子进程**（无状态保留）：`html` 写 inline 文件或 `out/apps/update_<id>.html`；`path` 切换源文件；`css` 写同 stem `.css`；→ `{ok:true,reloaded:true,id,pid}`（window 另带 `window:true`）

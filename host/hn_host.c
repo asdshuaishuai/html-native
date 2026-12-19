@@ -930,10 +930,26 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       daemon_respond("{\"ok\":false,\"error\":\"dom: no DOM outline published yet\"}");
       return;
     }
-    static char esc[262144];
-    json_escape_into(st->dom_outline, esc, sizeof(esc));
-    static char resp[270000];
-    snprintf(resp, sizeof(resp), "{\"ok\":true,\"dom\":\"%s\"}", esc);
+    // C99 口径：{"dom":[...]} 数组（每行 tag#id）
+    static char resp[300000];
+    size_t used = (size_t)snprintf(resp, sizeof(resp), "{\"ok\":true,\"dom\":[");
+    const char *p = st->dom_outline;
+    int first = 1;
+    while (*p && used + 600 < sizeof(resp)) {
+      const char *nl = strchr(p, '\n');
+      size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+      char line[256];
+      if (ll >= sizeof(line)) ll = sizeof(line) - 1;
+      memcpy(line, p, ll);
+      line[ll] = 0;
+      char esc[512];
+      json_escape_into(line, esc, sizeof(esc));
+      used += (size_t)snprintf(resp + used, sizeof(resp) - used, "%s\"%s\"", first ? "" : ",", esc);
+      first = 0;
+      if (!nl) break;
+      p = nl + 1;
+    }
+    snprintf(resp + used, sizeof(resp) - used, "]}");
     daemon_respond(resp);
   } else if (strcmp(op, "text") == 0) {
     char elem[128] = {0};
