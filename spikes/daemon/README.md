@@ -24,3 +24,9 @@
 - `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
 限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）。
+
+## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
+
+`python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `spikes/daemon/out/hn-m3.sock`，或 `HN_SOCKET`）：`ping` / `list` / `open <path> --id --w --h --app-root` / `event <id> <kind> --x --y --dx --dy` / `shot <id> <path>` / `text <id> [element]` / `dom <id>` / `close <id>` / `resident <id> <file> --w --h`；输出一行 JSON，`ok:true` 退出 0，否则 1。
+
+不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/open/shot/event click→帧变化/text/dom/list/close（**11/11**）。

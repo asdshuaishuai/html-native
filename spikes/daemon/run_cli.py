@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""hn_cli.py subset e2e against daemon.py."""
+import hashlib, json, os, subprocess, sys, time
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+OUT = "spikes/daemon/out"; os.makedirs(OUT, exist_ok=True)
+sock = os.path.join(OUT, "cli.sock")
+try: os.unlink(sock)
+except FileNotFoundError: pass
+daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
+for _ in range(60):
+    if os.path.exists(sock): break
+    time.sleep(0.1)
+PASS = FAIL = 0
+def check(name, cond):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name)
+def cli(*args):
+    p = subprocess.run([sys.executable, "spikes/daemon/hn_cli.py", "--socket", sock, *args], cwd=ROOT, capture_output=True, text=True)
+    try: return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception: return p.returncode, {"_raw": p.stdout, "_err": p.stderr}
+try:
+    rc, r = cli("ping"); check("cli ping", rc == 0 and r.get("ok") and r.get("apps") == 0)
+    rc, r = cli("open", "examples/hx-test-get.html", "--id", "a", "--w", "360", "--h", "180"); check("cli open", rc == 0 and r.get("ok"))
+    rc, r = cli("shot", "a", f"{OUT}/cli_before.png"); check("cli shot before", rc == 0 and r.get("ok"))
+    rc, r = cli("event", "a", "click", "--x", "180", "--y", "34"); check("cli event click", rc == 0 and r.get("ok"))
+    time.sleep(0.5)
+    rc, r = cli("shot", "a", f"{OUT}/cli_after.png"); check("cli shot after", rc == 0 and r.get("ok"))
+    b1 = hashlib.sha256(open(f"{OUT}/cli_before.png", "rb").read()).hexdigest()
+    b2 = hashlib.sha256(open(f"{OUT}/cli_after.png", "rb").read()).hexdigest()
+    check("cli click changed frame", b1 != b2)
+    rc, r = cli("text", "a", "out"); check("cli text", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
+    rc, r = cli("dom", "a"); check("cli dom", rc == 0 and r.get("ok") and "div#out" in r.get("dom", ""))
+    rc, r = cli("list"); check("cli list", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 1)
+    rc, r = cli("close", "a"); check("cli close", rc == 0 and r.get("ok"))
+    rc, r = cli("list"); check("cli list empty", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 0)
+finally:
+    daemon.terminate()
+    try: daemon.wait(timeout=3)
+    except Exception: daemon.kill()
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)
