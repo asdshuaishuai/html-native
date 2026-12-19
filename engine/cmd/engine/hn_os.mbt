@@ -138,3 +138,7 @@ pub fn app_publish_text(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/
 #unsafe_skip_stub_check
 #borrow(data)
 pub fn app_publish_dom(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_dom"
+
+#unsafe_skip_stub_check
+#borrow(data)
+pub fn app_publish_dump(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_dump"

@@ -943,6 +943,7 @@ fn paint_list_marker(
 
 let transform_guard : Ref[Int] = { val: -1 }
 let skip_body_bg : Ref[Bool] = { val: false }
+let paint_ops : Ref[Int] = { val: 0 }
 
 fn tf_len(l : @css.Length, vw : Int, vh : Int) -> Float {
   Float::from_double(len_px(l, lctx(vw, vh), 0).to_double())
@@ -1140,6 +1141,7 @@ fn paint_node(
               r.baseline - r.height >= canvas.clip_y1 || r.baseline <= canvas.clip_y0 {
             continue
           }
+          paint_ops.val += 1
           draw_text_run(canvas, r.text, r.x, r.baseline, pcs)
         }
         return
@@ -1307,6 +1309,7 @@ fn paint_node(
     )
     return
   }
+  paint_ops.val += 1
   // 自身背景：box-shadow → 背景色/渐变/URL
   paint_box_shadows(canvas, cs, b, vw, vh)
   let mut do_body_bg = true
@@ -1421,6 +1424,7 @@ fn paint_document(
     }
   }
   skip_body_bg.val = false
+  paint_ops.val = 0
   if body_bg.a > 0 && !covered {
     canvas.clear(body_bg)
     // 若 body 背景就是刚清屏的纯色（无渐变/图片/圆角/透明度），paint_node 里可跳过重复整屏填充。
@@ -1481,4 +1485,8 @@ fn paint_document(
     runs_by_node,
     inline_boxes_by_node,
   )
+  // 发布近似绘制操作计数（daemon dump / CLI 健康自检；非 display list 精确指令数）。
+  let s = paint_ops.val.to_string()
+  let b = to_byte_array(s)
+  let _ = app_publish_dump(b, b.length())
 }

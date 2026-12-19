@@ -233,6 +233,8 @@ typedef struct {
   int sys_denied;
   int net_requests;
   int net_denied;
+  int dump_cmds;
+  bool dump_set;
 
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
@@ -580,6 +582,29 @@ static wasm_trap_t *cb_app_publish_dom(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static wasm_trap_t *cb_app_publish_dump(void *env, wasmtime_caller_t *caller,
+                                        const wasmtime_val_t *args, size_t nargs,
+                                        wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASM_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/app.publish_dump: guest memory export not found");
+  if (len < 0 || len > 32 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) return NULL;
+  char buf[33];
+  if (len > 0) memcpy(buf, base + (size_t)ptr, (size_t)len);
+  buf[len] = 0;
+  st->dump_cmds = atoi(buf);
+  st->dump_set = true;
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
 static void json_escape_into(const char *in, char *out, size_t cap) {
   size_t o = 0;
   for (const unsigned char *p = (const unsigned char *)in; *p && o + 7 < cap; p++) {
@@ -854,6 +879,14 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     char buf[1200];
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
+    daemon_respond(buf);
+  } else if (strcmp(op, "dump") == 0) {
+    if (!st->dump_set) {
+      daemon_respond("{\"ok\":false,\"error\":\"dump: no paint yet\"}");
+      return;
+    }
+    char buf[128];
+    snprintf(buf, sizeof(buf), "{\"ok\":true,\"cmds\":%d}", st->dump_cmds);
     daemon_respond(buf);
   } else if (strcmp(op, "eval") == 0) {
     char js[1024] = {0};
@@ -3574,6 +3607,8 @@ static int run_guest(hn_host_t *st) {
        true, cb_app_publish_text},
       {"hn:os/app", "publish_dom", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_dom},
+      {"hn:os/app", "publish_dump", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
+       cb_app_publish_dump},
       {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,
        cb_text_available},
       {"hn:os/text", "shape",

@@ -235,7 +235,7 @@ class Daemon:
             if was_window:
                 out["window"] = True
             return out
-        if op in ("event", "shot", "text", "dom", "stats", "eval"):
+        if op in ("event", "shot", "text", "dom", "stats", "eval", "dump"):
             app_id = req.get("id")
             a = self.apps.get(app_id)
             if not a:

@@ -61,6 +61,7 @@ try:
     r = call({"op": "close", "id": "c"}); check("close c", r and r.get("ok"))
     r = call({"op": "dom", "id": "a"}); check("dom a outline", r and r.get("ok") is True and "div#out" in r.get("dom", ""))
     r = call({"op": "stats", "id": "a"}); check("stats a sys_requests >= 1", r and r.get("ok") is True and r.get("sys_requests", 0) >= 1)
+    r = call({"op": "dump", "id": "a"}); check("dump a cmds > 0", r and r.get("ok") is True and r.get("cmds", 0) > 0)
     r = call({"op": "eval", "id": "a", "js": "2*(3+4)"}); check("eval arithmetic 14", r and r.get("ok") is True and r.get("value") == "14")
     r = call({"op": "eval", "id": "a", "js": "document.title"}); check("eval unsupported JS errors", r and r.get("ok") is False)
     r = call({"op": "event", "id": "nope", "kind": "click"}); check("unknown app error", r and r.get("ok") is False)
