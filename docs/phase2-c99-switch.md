@@ -1,0 +1,23 @@
+# C99 → wasm 引擎切换门禁（当前未通过）
+
+> 状态：**门禁未通过（NOT PASSED）**。本文件定义切换标准与当前差距；脚本 `spikes/parity/switch_gate.sh` 可重复检查。
+
+## 门禁条件（全部满足才可切默认）
+1. **全量验证**：`spikes/verify_all.sh --no-build` 0 failed（当前 **通过**）。
+2. **严格 C99 对等**：`spikes/parity/run_parity.sh --compare-only` 0 FAIL / 0 UNSUPPORTED（当前 **0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED**；文本口径：C99 FreeType 单 face/整数 advance 无 shaping vs CoreText 系统字体/排版）。
+3. **性能**：稳态 60fps（当前 **通过**：13.25–13.75ms/帧）且冷启动首帧 ≤16.7ms（当前 **未通过**：300ms，layout 218ms 为主）。
+4. **默认文本引擎**：默认走纯 wasm 文本（当前 **未通过**：未带 `hn-font` 页面仍宿主 CoreText；需捆绑/默认字体策略、fallback/GPOS/CFF/图集）。
+5. **默认 CLI/二进制兼容**：C99 `hn` 二进制逐字节/完整协议兼容（当前 **未通过**：仅 `spikes/daemon/hn_cli.py` 子集 + `host/build/hn-host`；`.hnapp` 为最小子集；缺 `applets`/完整 `.hnapp`/签名/加密 socket）。
+6. **平台**：Linux/Windows 真宿主与 GPU/HiDPI（当前仅 macOS 宿主 + stub headless）。
+7. **安全/沙箱**：guest 不能自设 policy（能力句柄/授权）、加密 socket（当前仅共享 token + peer uid + 0600）。
+
+## 当前已具备
+- M2/M3/M4 功能切片与测试：native 110、window 146+114、hx 37、net 252、daemon 9 套（e2e 17/multi 28/resident 6/cli 23/auth 8/policy 3/peer 3/window 14/capsule 8）、font e2e + gate 11。
+- 纯 wasm 文本 opt-in：TTF/TTC 度量/glyf 光栅/kern format 0/fallback 链/CJK/`hn-text=wasm|host`/gate。
+- 性能稳态 60fps；冷启动 300ms（style 67 / layout 218 / paint 15）。
+
+## 切换步骤（满足条件后）
+1. 合并默认文本策略（默认 wasm + 字体捆绑/回退）并更新 `gate.py`。
+2. 跑 `spikes/parity/switch_gate.sh` 至 PASS；刷新 `REPORT*.md`。
+3. 将默认 CLI/壳指向 wasm 引擎（`hn_cli.py` → 完整协议；`.hnapp`/签名/权限补齐）。
+4. 保留 C99 oracle 于 `dist/hncore-*` 仅作对等回归；文档标注默认引擎。
