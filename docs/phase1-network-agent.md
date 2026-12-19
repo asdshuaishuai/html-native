@@ -55,7 +55,7 @@
 | `python3 spikes/daemon/run_tls.py` | **6/6**（TLS 加密 socket：明文无 JSON、`--tls-insecure`/`--tls-ca` ping、open/text/close） |
 | `python3 spikes/daemon/run_capsule.py` | **23/23**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions/kv/capabilities/history/applet、KV/applet 槽位还原、headless/window 胶囊 restore 后 text/shot/list） |
 | `python3 spikes/daemon/run_sign.py` | **8/8**（`--capsule-key` HMAC-SHA256 签名：sig 校验、验签 restore、篡改/缺签名拒绝） |
-| `python3 spikes/daemon/run_applet.py` | **13/13**（hn-applet meta → 槽位文件（含 C99 appId/lastSeen）；applets 列出；close 后保留；reopen 恢复槽位几何；applet-remove 删除/未知报错） |
+| `python3 spikes/daemon/run_applet.py` | **16/16**（hn-applet meta → 槽位文件（含 C99 appId/lastSeen）；applets 列出；close 后保留；reopen 恢复槽位几何；window applet 槽位；applet-remove 删除/未知报错） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
 | `spikes/parity/run_parity.sh --compare-only` | 与 M2 最终一致（0 PASS/3 PARTIAL/6 FAIL/1 UNSUPPORTED；body margin 改动仅影响 hx 页） |

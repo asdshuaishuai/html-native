@@ -43,6 +43,14 @@ try:
     r = call({"op": "open", "id": "clk2", "html": html})
     check("reopen applet restores slot geometry", r and r.get("ok") and r.get("w") == 320 and r.get("h") == 140 and r.get("applet") == "clock")
     r = call({"op": "close", "id": "clk2"}); check("close reopened applet", r and r.get("ok"))
+    r = call({"op": "open", "id": "clkw", "html": html, "w": 300, "h": 120, "window": 1})
+    check("open window applet", r and r.get("ok") and r.get("kind") == "window" and r.get("applet") == "clock")
+    try:
+        sd = json.load(open(slot, encoding="utf-8"))
+        check("window applet slot kind window", sd.get("kind") == "window" and sd.get("appId") == "clkw")
+    except Exception:
+        check("window applet slot kind window", False)
+    r = call({"op": "close", "id": "clkw"}); check("close window applet", r and r.get("ok"))
     r = call({"op": "applet-remove", "name": "clock"}); check("applet-remove ok", r and r.get("ok") and r.get("removed") == "clock")
     check("slot file removed", not os.path.exists(slot))
     r = call({"op": "applets"}); check("applets empty after remove", r and r.get("ok") and r.get("applets") == [])

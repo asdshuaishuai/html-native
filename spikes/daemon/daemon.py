@@ -288,7 +288,21 @@ class Daemon:
                     return {"ok": False, "error": "window child exited early"}
                 self.apps[app_id] = a
                 self._record_history(app_id, "open", kind="window", w=w, h=h)
-                return {"ok": True, "id": app_id, "kind": "window", "w": w, "h": h, "pid": a.pid}
+                out = {"ok": True, "id": app_id, "kind": "window", "w": w, "h": h, "pid": a.pid}
+                try:
+                    if applet_name:
+                        adir = self._applets_dir(); os.makedirs(adir, exist_ok=True)
+                        slot_data = {"name": applet_name, "id": app_id, "appId": app_id, "lastSeen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                     "w": w, "h": h, "kind": "window", "path": path}
+                        x = req.get("x", slot0.get("x")); y = req.get("y", slot0.get("y"))
+                        if x is not None: slot_data["x"] = x
+                        if y is not None: slot_data["y"] = y
+                        with open(os.path.join(adir, applet_name + ".json"), "w", encoding="utf-8") as f:
+                            json.dump(slot_data, f, ensure_ascii=False)
+                        out["applet"] = applet_name
+                except Exception:
+                    pass
+                return out
             r = a.ping()
             if not r.get("ok"):
                 a.close()
