@@ -42,6 +42,10 @@ try:
     rc, out = hn("dump", "c"); check("C99 hn dump cmds>0", rc == 0 and out.startswith("cmds=") and int(out.split("=")[1] or 0) > 0)
     rc, out = hn("close", "c"); check("C99 hn close", rc == 0 and '"ok":true' in out)
     rc, out = hn("list"); check("C99 hn list empty", rc == 0 and "无运行中的应用" in out)
+    # C99 --window: daemon 打开真窗
+    rc, out = hn("open", "w", "examples/hx-test-get.html", "--window"); check("C99 hn open --window", rc == 0 and "已打开: w" in out)
+    rc, out = hn("list"); check("C99 hn list window", rc == 0 and '"kind":"window"' in out)
+    rc, out = hn("close", "w"); check("C99 hn close window", rc == 0 and '"ok":true' in out)
 finally:
     daemon.terminate()
     try: daemon.wait(timeout=3)
