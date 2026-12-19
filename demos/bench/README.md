@@ -8,3 +8,8 @@
   --out demos/bench/screenshots/cards2000.png --width 1280 --height 900 --timeout-ms 60000
 ```
 实测（Apple Silicon，release，优化后）：parse ≈10–12 ms；首帧 paint ≈382–386 ms；bench 4 帧稳态 **13.75 ms/帧（≈73 fps，稳态 60fps 达标）**（初版 81.25ms）；无阴影变体 11 ms；host total ≈0.5–0.9 s；RSS ≈102 MB。**冷启动首帧仍不达标**；见 `docs/phase2-performance.md`。
+
+
+## 自动阈值（`run_bench.sh`）
+
+`bash demos/bench/run_bench.sh`：跑 `cards2000.html`（1280×900，`hn-bench=5`），解析 `avg_ms_x100` 与 `paint_ms`；**稳态门 ≤16.67ms/帧**（当前 ~13–13.75ms PASS）；冷启动仅报告（当前 ~300–382ms，目标 ≤16.7ms 未达标）；`--strict` 同时要求冷启动 ≤16.7ms（当前 FAIL，用于跟踪）。已纳入 `spikes/verify_all.sh`（非 strict）。

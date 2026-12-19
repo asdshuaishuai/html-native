@@ -351,6 +351,13 @@ class Daemon:
                 return {"ok": False, "error": "restore: read failed: %s" % e}
             if not isinstance(cap, dict) or "html" not in cap:
                 return {"ok": False, "error": "restore: not an hnapp capsule"}
+            if self.capsule_key:
+                sig = cap.get("sig")
+                if not sig:
+                    return {"ok": False, "error": "restore: missing signature"}
+                want = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(cap), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(str(sig), want):
+                    return {"ok": False, "error": "restore: bad signature"}
             if isinstance(cap.get("kv"), dict) and cap.get("kv"):
                 try:
                     sp = self._store_path()
@@ -359,13 +366,6 @@ class Daemon:
                         json.dump(cap["kv"], f, ensure_ascii=False)
                 except Exception as e:
                     return {"ok": False, "error": "restore: write kv failed: %s" % e}
-            if self.capsule_key:
-                sig = cap.get("sig")
-                if not sig:
-                    return {"ok": False, "error": "restore: missing signature"}
-                want = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(cap), hashlib.sha256).hexdigest()
-                if not hmac.compare_digest(str(sig), want):
-                    return {"ok": False, "error": "restore: bad signature"}
             app_id = req.get("id") or cap.get("id") or ("res%d" % (len(self.apps) + 1))
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}

@@ -31,7 +31,7 @@
 - **冷启动首帧**：parse 10–12ms + style/layout/text shape ≈300ms（style 67 / layout 218 / paint 15），仍远高于 16.7ms；需缓存/并行/增量布局或预热；交互首帧同口径。
 - 2000 卡稳态仍每帧遍历/判定 2000 卡 + 过滤 6000 run；无脏区/组件层缓存；文本逐 glyph 合成；flex-wrap 未实现导致布局宽度异常（不影响元素数）。
 - 优化候选：① 文本 run/段落缓存（按 node+text+style+baseline 缓存已光栅字形/位图）；② 组件/卡片层缓存 + 脏区重绘（hover 只重绘受影响卡片）；③ 圆角/阴影/边框 SDF 批处理或快速路径；④ flex-wrap；⑤ transform 图层缓存/变换矩阵动画；⑥ 减少每帧样式/布局重算/run map 构建（可按 layout 版本缓存 runs_by_node）；⑦ 跳过离屏但 overflow 可见的子树需处理子元素/阴影溢出。
-- 60fps 门尚未设置自动断言；当前**稳态 60fps 达标（13.25–13.75ms/帧）**，**冷启动首帧 300ms 未达标**；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
+- 自动阈值：`demos/bench/run_bench.sh`（稳态 ≤16.67ms 断言；冷启动报告；`--strict` 跟踪冷启动 ≤16.7ms，当前 FAIL）；当前**稳态 60fps 达标（13.25–13.75ms/帧）**，**冷启动首帧 ~300–382ms 未达标**；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
 
 ## 说明
 - 数字为单机单次采样，未做统计分布；RSS 含 host+wasm 常驻；bench 口径 `use_cache=false`（与 headless 静态一致），交互路径有组件缓存（hover 45ms 仍受全量绘制影响）。

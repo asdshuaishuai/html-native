@@ -31,6 +31,8 @@ done
 echo "== wasm font =="
 run font_e2e bash demos/font-wasm/run_e2e.sh
 run font_gate python3 demos/font-wasm/gate.py
+echo "== performance =="
+run bench bash demos/bench/run_bench.sh
 echo "== parity (strict; informational) =="
 bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
