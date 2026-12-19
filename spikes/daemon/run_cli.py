@@ -49,6 +49,21 @@ try:
     rc, r = cli("text", sid, "o"); check("stdin app text", rc == 0 and r.get("ok") and r.get("text") == "stdin-hi")
     rc, r = cli("close", sid); check("close stdin app", rc == 0 and r.get("ok"))
     rc, r = cli("close", "a"); check("cli close", rc == 0 and r.get("ok"))
+    # C99 风格 --css（非 sidecar）：路径页面 + 额外 CSS
+    cssf = f"{OUT}/red.css"
+    with open(cssf, "w", encoding="utf-8") as fh: fh.write("body { background: #ff0000; }")
+    rc, r = cli("open", "cs", "examples/hx-test-get.html", "--w", "360", "--h", "180", "--css", cssf)
+    check("cli open --css (path app)", rc == 0 and r.get("ok"))
+    time.sleep(0.5)
+    rc, r = cli("shot", "cs", f"{OUT}/cli_css.png"); check("cli shot css app", rc == 0 and r.get("ok"))
+    try:
+        from PIL import Image
+        px = Image.open(f"{OUT}/cli_css.png").convert("RGB").getpixel((5, 5))
+        red = px[0] > 200 and px[1] < 60 and px[2] < 60
+    except Exception:
+        red = False
+    check("extra css applied (red background)", red)
+    rc, r = cli("close", "cs"); check("cli close css app", rc == 0 and r.get("ok"))
     rc, r = cli("list"); check("cli list empty", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 0)
 finally:
     daemon.terminate()

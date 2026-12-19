@@ -150,6 +150,7 @@ typedef struct {
   /* options */
   const char *wasm_path;
   const char *page_path;
+  const char *extra_css_path;
   const char *html;
   const char *app_root;
   const char *out_path;
@@ -2087,6 +2088,30 @@ static wasm_trap_t *cb_app_sidecar_css(void *env, wasmtime_caller_t *caller,
         st->sidecar_len = len;
       }
     }
+    if (st->extra_css_path) {
+      uint8_t *edata = NULL;
+      size_t elen = 0;
+      char err3[256];
+      if (read_entire_file(st->extra_css_path, &edata, &elen, err3, sizeof(err3))) {
+        if (st->sidecar) {
+          uint8_t *comb = (uint8_t *)malloc(st->sidecar_len + 1 + elen);
+          if (comb) {
+            memcpy(comb, st->sidecar, st->sidecar_len);
+            comb[st->sidecar_len] = '\n';
+            memcpy(comb + st->sidecar_len + 1, edata, elen);
+            free(st->sidecar);
+            free(edata);
+            st->sidecar = comb;
+            st->sidecar_len = st->sidecar_len + 1 + elen;
+          } else {
+            free(edata);
+          }
+        } else {
+          st->sidecar = edata;
+          st->sidecar_len = elen;
+        }
+      }
+    }
   }
   if (!st->sidecar) {
     results[0].of.i32 = HN_ERR_NOT_FOUND;
@@ -3244,7 +3269,8 @@ static void print_usage(FILE *out, const char *argv0) {
           "                      (default %d; only the last frame is written; in\n"
           "                      --window/--events mode optional present limit)\n"
           "  --window            open a native macOS window and run the event loop\n"
-          "  --daemon            stdin JSON-lines subset (ping/event/shot/close; headless, --page)\n"
+          "  --extra-css <file>  append CSS after sidecar <page>.css\n"
+          "  --daemon            stdin JSON-lines subset (ping/event/shot/text/dom/dump/stats/eval/close; headless, --page)\n"
           "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
           "                      guest set_policy can only narrow; default $HN_SYS_POLICY or allow all\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
@@ -3303,6 +3329,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       return 1;
     } else if (strcmp(a, "--page") == 0 && i + 1 < argc) {
       st->page_path = argv[++i];
+    } else if (strcmp(a, "--extra-css") == 0 && i + 1 < argc) {
+      st->extra_css_path = argv[++i];
     } else if (strcmp(a, "--html") == 0 && i + 1 < argc) {
       st->html = argv[++i];
     } else if (strcmp(a, "--wasm") == 0 && i + 1 < argc) {

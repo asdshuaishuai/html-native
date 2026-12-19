@@ -15,7 +15,7 @@ HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
 ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/release/build/cmd/engine/engine.wasm"))
 
 class App:
-    def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False, window=False):
+    def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False, window=False, extra_css=None):
         self.id = app_id
         self.path = path
         self.w, self.h = w, h
@@ -23,6 +23,7 @@ class App:
         self.allow = allow_host
         self.inline = inline
         self.window = window
+        self.extra_css = extra_css
         try:
             self.mtime = os.path.getmtime(path)
         except Exception:
@@ -32,6 +33,8 @@ class App:
                    "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
             if allow_host:
                 cmd += ["--allow-host", allow_host]
+            if extra_css:
+                cmd += ["--extra-css", extra_css]
             self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL)
             self.pid = self.proc.pid
@@ -41,6 +44,8 @@ class App:
                    "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
             if allow_host:
                 cmd += ["--allow-host", allow_host]
+            if extra_css:
+                cmd += ["--extra-css", extra_css]
             self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, text=True, bufsize=1)
             self.pid = self.proc.pid
@@ -172,8 +177,14 @@ class Daemon:
             allow = req.get("allow_host") or self.default_allow
             # C99 兼容：window:1 或 headless:0 都开真窗
             window = bool(req.get("window", 0)) or (req.get("headless", 1) == 0)
+            extra_css = None
+            if req.get("css") and not inline:
+                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
+                extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
+                with open(extra_css, "w", encoding="utf-8") as f:
+                    f.write(req["css"])
             try:
-                a = App(app_id, path, w, h, app_root, allow, inline, window)
+                a = App(app_id, path, w, h, app_root, allow, inline, window, extra_css)
             except Exception as e:
                 return {"ok": False, "error": "spawn failed: %s" % e}
             if window:
@@ -210,13 +221,20 @@ class Daemon:
                 a.inline = False
             else:
                 return {"ok": False, "error": "update: html or path required"}
+            extra_css = a.extra_css
             if "css" in req:
-                with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
-                    f.write(req["css"])
+                if a.inline:
+                    with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
+                        f.write(req["css"])
+                else:
+                    os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
+                    extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
+                    with open(extra_css, "w", encoding="utf-8") as f:
+                        f.write(req["css"])
             was_window = a.window
             a.close()
             try:
-                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, was_window)
+                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, was_window, extra_css)
             except Exception as e:
                 self.apps.pop(app_id, None)
                 return {"ok": False, "error": "respawn failed: %s" % e}
@@ -320,7 +338,7 @@ class Daemon:
                     a.mtime = mt
                     a.close()
                     try:
-                        na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, True)
+                        na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, True, a.extra_css)
                         time.sleep(0.25)
                         if na.proc.poll() is not None:
                             self.apps.pop(app_id, None)
