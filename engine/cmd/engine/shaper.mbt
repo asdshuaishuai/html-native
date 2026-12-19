@@ -78,11 +78,22 @@ fn draw_wasm_run(
 ) -> Unit {
   let size_d = Float::from_int(fs).to_double()
   let mut pen = x
+  let mut prev_fi = -1
+  let mut prev_gid = 0
   for ch in text {
     let cp = ch.to_int()
     // fallback：链中第一个有 advance 的字体；有轮廓则绘制，无轮廓（空格）只推进。
     match font_advance_for(fonts, cp) {
       Some((fi, f, a)) => {
+        let gid = f.glyph_id(cp)
+        if prev_fi == fi && prev_gid > 0 && gid > 0 {
+          let k = f.kern(prev_gid, gid)
+          if k != 0 {
+            pen += (Float::from_int(k) * Float::from_int(fs) / Float::from_int(f.units_per_em())).to_int()
+          }
+        }
+        prev_fi = fi
+        prev_gid = gid
         let key = cp.to_string() + "|" + fs.to_string() + "|" + fi.to_string()
         let mut gopt : @font.RasterGlyph? = wasm_glyph_cache.get(key)
         if gopt is None {
@@ -331,10 +342,20 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let f0 = fonts[0]
     let size_d = Float::from_int(fs).to_double()
     let mut w = 0.0
+    let mut prev_fi = -1
+    let mut prev_gid = 0
     for ch in text {
       let cp = ch.to_int()
       match font_advance_for(fonts, cp) {
-        Some((_, f, a)) => w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+        Some((fi, f, a)) => {
+          let gid = f.glyph_id(cp)
+          if prev_fi == fi && prev_gid > 0 && gid > 0 {
+            w += Float::from_int(f.kern(prev_gid, gid)).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+          }
+          prev_fi = fi
+          prev_gid = gid
+          w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+        }
         None => w += size_d * 0.55
       }
     }

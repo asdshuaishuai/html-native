@@ -112,3 +112,19 @@ test "glyph points + raster Arial A" {
   }
   assert_true(ink_e > 30)
 }
+
+///|
+test "kern table pair AV negative + measure shorter" {
+  let b = font_test_read_file("/System/Library/Fonts/Supplemental/Arial.ttf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  let k = f.kern_cp('A'.to_int(), 'V'.to_int())
+  assert_true(k < 0)
+  let a = f.advance('A'.to_int()).unwrap()
+  let v = f.advance('V'.to_int()).unwrap()
+  let no_kern = (a + v).to_double() * 16.0 / f.units_per_em().to_double()
+  let with_kern = f.measure("AV", 16.0)
+  assert_true(with_kern < no_kern - 0.01)
+}

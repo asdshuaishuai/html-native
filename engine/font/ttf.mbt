@@ -17,6 +17,7 @@ pub(all) struct Font {
   glyf_off : Int
   loca_off : Int
   loca_long : Bool
+  kern_pairs : Map[Int, Int]
 }
 
 fn u8(b : Bytes, o : Int) -> Int {
@@ -58,6 +59,40 @@ fn find_table(b : Bytes, base : Int, tag : Int) -> Int {
 
 fn tag(a : Int, b : Int, c : Int, d : Int) -> Int {
   (a << 24) | (b << 16) | (c << 8) | d
+}
+
+fn parse_kern(b : Bytes, off : Int) -> Map[Int, Int] {
+  let pairs : Map[Int, Int] = Map([])
+  if off < 0 || off + 4 > b.length() {
+    return pairs
+  }
+  let ntables = u16(b, off + 2)
+  let mut p = off + 4
+  let mut t = 0
+  while t < ntables && p + 6 <= b.length() {
+    let length = u16(b, p + 2)
+    let coverage = u16(b, p + 4)
+    let fmt = (coverage >> 8) & 0xFF
+    if fmt == 0 && p + 14 <= b.length() {
+      let npairs = u16(b, p + 6)
+      let mut q = p + 14
+      let mut i = 0
+      while i < npairs && q + 6 <= b.length() {
+        let l = u16(b, q)
+        let r = u16(b, q + 2)
+        let v = i16(b, q + 4)
+        pairs.set((l << 16) | r, v)
+        q += 6
+        i += 1
+      }
+    }
+    if length < 6 {
+      break
+    }
+    p += length
+    t += 1
+  }
+  pairs
 }
 
 fn pick_cmap(b : Bytes, off : Int) -> (Int, Int) {
@@ -119,6 +154,7 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let cmap = find_table(bytes, base, tag('c', 'm', 'a', 'p'))
   let glyf = find_table(bytes, base, tag('g', 'l', 'y', 'f'))
   let loca = find_table(bytes, base, tag('l', 'o', 'c', 'a'))
+  let kern = find_table(bytes, base, tag('k', 'e', 'r', 'n'))
   if head < 0 || hhea < 0 || maxp < 0 || hmtx < 0 || cmap < 0 {
     return None
   }
@@ -156,6 +192,7 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     glyf_off: glyf,
     loca_off: loca,
     loca_long,
+    kern_pairs: parse_kern(bytes, kern),
   })
 }
 
@@ -266,6 +303,18 @@ pub fn Font::advance(self : Font, cp : Int) -> Int? {
   Some(u16(b, o))
 }
 
+/// 字形对 kerning（kern format 0，字体单位）；无对返回 0。
+pub fn Font::kern(self : Font, g1 : Int, g2 : Int) -> Int {
+  match self.kern_pairs.get((g1 << 16) | g2) {
+    Some(v) => v
+    None => 0
+  }
+}
+
+pub fn Font::kern_cp(self : Font, cp1 : Int, cp2 : Int) -> Int {
+  self.kern(self.glyph_id(cp1), self.glyph_id(cp2))
+}
+
 pub fn Font::ascent_px(self : Font, size_px : Double) -> Double {
   self.ascender.to_double() * size_px / self.units_per_em.to_double()
 }
@@ -278,12 +327,18 @@ pub fn Font::descent_px(self : Font, size_px : Double) -> Double {
 pub fn Font::measure(self : Font, text : String, size_px : Double) -> Double {
   let mut total = 0.0
   let upm = self.units_per_em.to_double()
+  let mut prev_gid = 0
   for ch in text {
     let cp = ch.to_int()
+    let gid = self.glyph_id(cp)
+    if prev_gid > 0 && gid > 0 {
+      total += self.kern(prev_gid, gid).to_double() * size_px / upm
+    }
     match self.advance(cp) {
       Some(a) => total += a.to_double() * size_px / upm
       None => total += size_px * 0.55
     }
+    prev_gid = gid
   }
   total
 }
