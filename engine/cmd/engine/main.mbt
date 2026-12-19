@@ -81,16 +81,18 @@ fn main {
   match manifest.get("hn-kv") { Some(v) => set_cap_gate("kv", v); None => () }
   match manifest.get("hn-clipboard") { Some(v) => set_cap_gate("clipboard", v); None => () }
   match manifest.get("hn-notify") { Some(v) => set_cap_gate("notify", v); None => () }
-  // M4 纯 wasm 文本路径（opt-in/显式开关）：
-  //   hn-text=wasm + hn-font → wasm；hn-text=host → 忽略 hn-font；未声明 → 有 hn-font 则 wasm，否则 host。
+  // M4 纯 wasm 文本路径：
+  //   hn-text=host → 宿主；hn-text=wasm → 必须 wasm（hn-font 或内置默认 @default-400/700；缺则回退 host）；
+  //   未声明：有 hn-font 用指定字体，否则宿主（默认切换待字形光栅/冷启动优化）。
   let text_mode = match manifest.get("hn-text") { Some(v) => v.trim().to_owned().to_lower(); None => "" }
   let font_spec = manifest.get("hn-font")
   let want_wasm = text_mode == "wasm" || (text_mode == "" && font_spec is Some(_))
   if want_wasm {
+    let fonts : Array[@font.Font] = []
+    let weights : Array[Int] = []
+    let names : Array[String] = []
     match font_spec {
       Some(spec) => {
-        let fonts : Array[@font.Font] = []
-        let names : Array[String] = []
         for part in spec.split(",") {
           let name = part.trim().to_owned()
           if name == "" { continue }
@@ -99,6 +101,7 @@ fn main {
               match @font.Font::parse(fbytes) {
                 Some(f) => {
                   fonts.push(f)
+                  weights.push(400)
                   names.push(name + "(" + fbytes.length().to_string() + "B)")
                 }
                 None => log_str("text: wasm font parse failed: " + name)
@@ -107,22 +110,47 @@ fn main {
             None => log_str("text: wasm font asset missing: " + name)
           }
         }
-        if fonts.length() > 0 {
-          set_wasm_fonts(fonts)
-          let mut joined = ""
-          for n in names {
-            if joined != "" { joined = joined + "," }
-            joined = joined + n
+      }
+      None => {
+        // 内置默认字体（子集 Noto Sans SC Regular/Bold；host 解析 @default-*）
+        match load_asset("@default-400") {
+          Some(fbytes) => {
+            match @font.Font::parse(fbytes) {
+              Some(f) => {
+                fonts.push(f)
+                weights.push(400)
+                names.push("default-400(" + fbytes.length().to_string() + "B)")
+              }
+              None => log_str("text: default font parse failed")
+            }
           }
-          log_str("text: wasm fonts loaded: " + joined)
-        } else if text_mode == "wasm" {
-          log_str("text: hn-text=wasm but no font loaded; falling back to host")
+          None => ()
+        }
+        match load_asset("@default-700") {
+          Some(fbytes) => {
+            match @font.Font::parse(fbytes) {
+              Some(f) => {
+                fonts.push(f)
+                weights.push(700)
+                names.push("default-700(" + fbytes.length().to_string() + "B)")
+              }
+              None => ()
+            }
+          }
+          None => ()
         }
       }
-      None =>
-        if text_mode == "wasm" {
-          log_str("text: hn-text=wasm requires hn-font; falling back to host")
-        }
+    }
+    if fonts.length() > 0 {
+      set_wasm_fonts(fonts, weights)
+      let mut joined = ""
+      for n in names {
+        if joined != "" { joined = joined + "," }
+        joined = joined + n
+      }
+      log_str("text: wasm fonts loaded: " + joined)
+    } else if text_mode == "wasm" {
+      log_str("text: hn-text=wasm but no font loaded; falling back to host")
     }
   }
   let interactive = app_interactive() != 0

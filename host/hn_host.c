@@ -1597,7 +1597,16 @@ static wasm_trap_t *cb_app_asset(void *env, wasmtime_caller_t *caller,
     return NULL;
   }
   char resolved[PATH_MAX];
-  int rc = resolve_asset(st, name, resolved, sizeof(resolved));
+  int rc;
+  if (strcmp(name, "@default-400") == 0 || strcmp(name, "@default-700") == 0) {
+    const char *root = getenv("HN_ASSET_ROOT");
+    if (!root || !*root) root = "assets";
+    snprintf(resolved, sizeof(resolved), "%s/fonts/%s", root,
+             strcmp(name, "@default-400") == 0 ? "NotoSansSC-Regular.ttf" : "NotoSansSC-Bold.ttf");
+    rc = access(resolved, R_OK) == 0 ? HN_OK : HN_ERR_NOT_FOUND;
+  } else {
+    rc = resolve_asset(st, name, resolved, sizeof(resolved));
+  }
   if (rc != HN_OK) {
     fprintf(stderr, "[hn:os] app.asset(\"%s\") -> %s (%d)\n", name,
             rc == HN_ERR_NOT_FOUND   ? "not found"

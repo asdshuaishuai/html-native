@@ -9,27 +9,63 @@ let glyph_cache : Map[String, @text.GlyphBitmap] = Map([])
 // M4 纯 wasm 文本路径（opt-in：<meta name="hn-font" content="Arial.ttf">）：
 // 字体字节经 hn:os/app.asset 加载，engine/font 度量/光栅；不依赖宿主 hn:os/text。
 let wasm_fonts : Ref[Array[@font.Font]] = { val: [] }
+let wasm_font_weights : Ref[Array[Int]] = { val: [] }
 let wasm_glyph_cache : Map[String, @font.RasterGlyph] = Map([])
+// cp|weightbucket -> (font_index, advance_units, glyph_id)；避免每个 token 逐字符重复 cmap/advance。
+let wasm_char_cache : Map[String, (Int, Int, Int)] = Map([])
 
-pub fn set_wasm_fonts(fs : Array[@font.Font]) -> Unit {
+pub fn set_wasm_fonts(fs : Array[@font.Font], ws : Array[Int]) -> Unit {
   wasm_fonts.val = fs
+  wasm_font_weights.val = ws
 }
 
 fn wasm_font_ready() -> Bool {
   wasm_fonts.val.length() > 0
 }
 
-/// 在 fallback 链中找第一个能覆盖 cp 的字体（advance 存在）；返回 (font, advance)。
-fn font_advance_for(fonts : Array[@font.Font], cp : Int) -> (Int, @font.Font, Int)? {
-  let mut i = 0
-  while i < fonts.length() {
-    match fonts[i].advance(cp) {
-      Some(a) => return Some((i, fonts[i], a))
-      None => ()
+/// 在 fallback 链中找第一个能覆盖 cp 的字体（advance 存在）；优先匹配字重桶（>=600 粗体）。
+fn font_advance_for(fonts : Array[@font.Font], weights : Array[Int], cp : Int, weight : Int) -> (Int, @font.Font, Int)? {
+  let want_bold = weight >= 600
+  let mut pass = 0
+  while pass < 2 {
+    let mut i = 0
+    while i < fonts.length() {
+      let is_bold = weights.length() > i && weights[i] >= 600
+      if pass == 1 || is_bold == want_bold {
+        match fonts[i].advance(cp) {
+          Some(a) => return Some((i, fonts[i], a))
+          None => ()
+        }
+      }
+      i += 1
     }
-    i += 1
+    pass += 1
   }
   None
+}
+
+fn wasm_char_info(fonts : Array[@font.Font], weights : Array[Int], cp : Int, weight : Int) -> (Int, @font.Font, Int, Int)? {
+  let bucket = if weight >= 600 { "b" } else { "r" }
+  let key = cp.to_string() + "|" + bucket
+  match wasm_char_cache.get(key) {
+    Some((fi, adv, gid)) => {
+      if fi >= 0 && fi < fonts.length() {
+        return Some((fi, fonts[fi], adv, gid))
+      }
+    }
+    None => ()
+  }
+  match font_advance_for(fonts, weights, cp, weight) {
+    Some((fi, f, a)) => {
+      let gid = f.glyph_id(cp)
+      wasm_char_cache.set(key, (fi, a, gid))
+      Some((fi, f, a, gid))
+    }
+    None => {
+      wasm_char_cache.set(key, (-1, 0, 0))
+      None
+    }
+  }
 }
 
 fn draw_alpha_bitmap(
@@ -70,6 +106,8 @@ fn draw_alpha_bitmap(
 fn draw_wasm_run(
   canvas : @render.Canvas,
   fonts : Array[@font.Font],
+  weights : Array[Int],
+  weight : Int,
   text : String,
   x : Int,
   baseline : Int,
@@ -83,9 +121,8 @@ fn draw_wasm_run(
   for ch in text {
     let cp = ch.to_int()
     // fallback：链中第一个有 advance 的字体；有轮廓则绘制，无轮廓（空格）只推进。
-    match font_advance_for(fonts, cp) {
-      Some((fi, f, a)) => {
-        let gid = f.glyph_id(cp)
+    match wasm_char_info(fonts, weights, cp, weight) {
+      Some((fi, f, a, gid)) => {
         if prev_fi == fi && prev_gid > 0 && gid > 0 {
           let k = f.kern(prev_gid, gid)
           if k != 0 {
@@ -300,7 +337,7 @@ pub fn draw_text_run(
     return
   }
   if wasm_fonts.val.length() > 0 {
-    draw_wasm_run(canvas, wasm_fonts.val, text, x, baseline, color, fs)
+    draw_wasm_run(canvas, wasm_fonts.val, wasm_font_weights.val, cs.font_weight, text, x, baseline, color, fs)
     return
   }
   let mut drew = false
@@ -346,9 +383,8 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let mut prev_gid = 0
     for ch in text {
       let cp = ch.to_int()
-      match font_advance_for(fonts, cp) {
-        Some((fi, f, a)) => {
-          let gid = f.glyph_id(cp)
+      match wasm_char_info(fonts, wasm_font_weights.val, cp, st.font_weight) {
+        Some((fi, f, a, gid)) => {
           if prev_fi == fi && prev_gid > 0 && gid > 0 {
             w += Float::from_int(f.kern(prev_gid, gid)).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
           }

@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第三十一轮续作更新**：内置默认字体（`assets/fonts/NotoSansSC-{Regular,Bold}.ttf`，OFL 子集 2.35MB×2；host `@default-400/700`；`hn-text=wasm` 无 hn-font 可用；字重选择；char 缓存使 bench 默认 wasm 首帧 262ms/稳态 11.75ms，但小页面字形光栅 ~200ms，故自动默认仍宿主）；`demos/font-wasm/default.html`；gate 15/15。
+>
 > **2026-12-19 第三十轮续作更新**：window applet 槽位写入（kind=window；run_applet 16/16）。
 >
 > **2026-12-19 第二十九轮续作更新**：applet reopen 几何恢复（未显式 w/h/x/y 时用槽位；run_applet 13/13；hn_cli open 未给 w/h 时不下发）。

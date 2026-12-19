@@ -19,4 +19,10 @@ OUT3=demos/font-wasm/screenshots/fallback.png
   --out "$OUT3" --width 620 --height 220 > /tmp/font_wasm_fallback.log 2>&1
 grep -q 'text: wasm fonts loaded: Arial.ttf' /tmp/font_wasm_fallback.log
 test -s "$OUT3"
-echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain) rendered"
+OUT4=demos/font-wasm/screenshots/default.png
+./host/build/hn-host --page demos/font-wasm/default.html --app-root demos/font-wasm \
+  --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
+  --out "$OUT4" --width 620 --height 200 > /tmp/font_wasm_default.log 2>&1
+grep -q 'text: wasm fonts loaded: default-400' /tmp/font_wasm_default.log
+test -s "$OUT4"
+echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain + builtin default) rendered"

@@ -45,6 +45,8 @@ pages = {
                          '<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf"><meta name="hn-text" content="host">'),
     "wasm": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">',
                          '<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf"><meta name="hn-text" content="wasm">'),
+    "default": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">',
+                            '<meta name="hn-text" content="wasm">'),
 }
 for name, html in pages.items():
     open(f"/tmp/fontgate/{name}.html", "w", encoding="utf-8").write(html)
@@ -52,6 +54,8 @@ for name, html in pages.items():
     check(f"{name}: render ok", ok and os.path.getsize(f"{OUT}/gate_{name}.png") > 0)
     if name == "host":
         check("host: no wasm fonts loaded", "wasm fonts loaded" not in log)
+    elif name == "default":
+        check("default: builtin wasm fonts loaded", "text: wasm fonts loaded: default-400" in log)
     else:
         check(f"{name}: wasm fonts loaded", "text: wasm fonts loaded:" in log)
     check(f"{name}: text ink present", ink(f"{OUT}/gate_{name}.png") > 200)
@@ -60,5 +64,7 @@ w = hashlib.sha256(open(f"{OUT}/gate_wasm.png", "rb").read()).hexdigest()
 a = hashlib.sha256(open(f"{OUT}/gate_auto.png", "rb").read()).hexdigest()
 check("wasm vs host render differ (expected raster/metrics)", w != h)
 check("auto == wasm (hn-font implies wasm)", a == w)
+d = hashlib.sha256(open(f"{OUT}/gate_default.png", "rb").read()).hexdigest()
+check("default (builtin font) differs from host", d != h)
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)
