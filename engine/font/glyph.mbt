@@ -376,8 +376,8 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
   // 水平方向按覆盖长度精确积分（替代 4×4 逐点 winding，CJK 复杂字形快数倍）。
   let cov : Array[Float] = Array::make(w * h, 0.0)
   for yy = 0; yy < h; yy = yy + 1 {
-    for sy = 0; sy < 4; sy = sy + 1 {
-      let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (4.0 : Float)) / scale
+    for sy = 0; sy < 2; sy = sy + 1 {
+      let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (2.0 : Float)) / scale
       let xs : Array[(Float, Int)] = []
       for e in edges {
         let (ax, ay, bx, by) = e
@@ -421,7 +421,7 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
             let l = x0.max(Float::from_int(px))
             let r = x1.min(Float::from_int(px + 1))
             if r > l {
-              cov[yy * w + px] += (r - l) / (4.0 : Float)
+              cov[yy * w + px] += (r - l) / (2.0 : Float)
             }
             px += 1
           }
