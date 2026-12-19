@@ -15,8 +15,8 @@
 
 `python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples [--token T] [--same-uid | --peer-uid UID]`：Unix socket JSON-lines 监督进程（socket chmod 0600；多客户端线程 + 锁串行处理；`--same-uid`/`--peer-uid` 做 peer 凭据校验，不匹配直接关闭连接）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
 
-- `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
-- `open {id,path|html,css?,w,h,app_root?,allow_host?,window?}` → headless：spawn `hn-host --daemon` 并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；`window:1`：spawn `hn-host --window`（真 Cocoa 窗）→ `{ok:true,id,kind:"window",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`
+- `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless","window"],apps:N}`
+- `open {id,path|html,css?,w,h,app_root?,allow_host?,window?,headless?}` → headless：spawn `hn-host --daemon` 并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；`window:1` 或 `headless:0`（C99 兼容）：spawn `hn-host --window`（真 Cocoa 窗）→ `{ok:true,id,kind:"window",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`
 - `event` / `shot` / `text {element}` / `dom` / `stats` / `eval` → 透传子进程 stdin JSON-lines 并回包（`event` 支持 `target` id 或 x/y 坐标）；**window app 对这些 op 返回 `unsupported for window apps (headless only)`**（同 C99 口径）（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
 - `close {id}` → headless 发送 close；window terminate/回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`

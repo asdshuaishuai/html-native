@@ -789,7 +789,7 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
   if (strcmp(op, "ping") == 0) {
     char buf[256];
     snprintf(buf, sizeof(buf),
-             "{\"ok\":true,\"engine\":\"moonbit\",\"impl\":\"moonbit-wasm\",\"w\":%d,\"h\":%d,\"daemon\":\"m3-subset\"}",
+             "{\"ok\":true,\"engine\":\"moonbit\",\"impl\":\"moonbit-wasm\",\"w\":%d,\"h\":%d,\"surfaces\":[\"headless\"],\"daemon\":\"m3-subset\"}",
              st->width, st->height);
     daemon_respond(buf);
   } else if (strcmp(op, "event") == 0) {

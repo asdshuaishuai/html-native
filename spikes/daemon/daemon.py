@@ -144,7 +144,7 @@ class Daemon:
         if self.token and op != "ping" and req.get("token") != self.token:
             return {"ok": False, "error": "unauthorized"}
         if op == "ping":
-            return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless"], "apps": len(self.apps)}
+            return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless", "window"], "apps": len(self.apps)}
         if op == "list":
             return {"ok": True, "apps": [{"id": a.id, "kind": "window" if a.window else "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
         if op == "open":
@@ -170,7 +170,8 @@ class Daemon:
             w = int(req.get("w", 360)); h = int(req.get("h", 180))
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
-            window = bool(req.get("window", 0))
+            # C99 兼容：window:1 或 headless:0 都开真窗
+            window = bool(req.get("window", 0)) or (req.get("headless", 1) == 0)
             try:
                 a = App(app_id, path, w, h, app_root, allow, inline, window)
             except Exception as e:
