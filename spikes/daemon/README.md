@@ -1,6 +1,6 @@
 # M3 daemon JSON-lines 最小子集（headless 单页）
 
-`python3 spikes/daemon/run_e2e.py` → **10/10**：启动 `hn-host --daemon --page examples/hx-test-get.html ...`，stdin/stdout 一行 JSON：
+`python3 spikes/daemon/run_e2e.py` → **11/11**：启动 `hn-host --daemon --page examples/hx-test-get.html ...`，stdin/stdout 一行 JSON：
 
 - `{"op":"ping"}` → `{"ok":true,"engine":"moonbit","impl":"moonbit-wasm","w":360,"h":180,"daemon":"m3-subset"}`
 - `{"op":"event","kind":"click|move|down|up|scroll","x":..,"y":..}` → `{"ok":true}`（坐标命中；不支持 `target` 按 id）
@@ -17,10 +17,10 @@
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?}` → spawn 子进程并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`；`window` 不支持
-- `event` / `shot` / `text {element}` → 透传子进程 stdin JSON-lines 并回包（`text` 由引擎 `hn:os/app publish_text` 发布的 DOM 文本快照提供；`body` 或元素 id）
+- `event` / `shot` / `text {element}` / `dom` → 透传子进程 stdin JSON-lines 并回包（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
 - `close {id}` → 发送 close、回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
 - `update {id,html?,css?}` → **仅 inline html app**：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`；非 inline 返回 error
-- `eval/dom/resident` → `{ok:false,error:"op ... unsupported in M3 daemon subset"}`
+- `eval/resident` → `{ok:false,error:"op ... unsupported in M3 daemon subset"}`
 
-限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom unsupported/unknown/close/list empty（**23/23**）。
+限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）。

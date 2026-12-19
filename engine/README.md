@@ -129,6 +129,7 @@
 | import | 签名（wasm） | 说明 |
 |---|---|---|
 | `hn:os/app` `publish_text` | `(ptr, len) -> i32` | 引擎发布 DOM 文本快照（首行 `body\t...`，随后每个带 id 元素 `id\ttext`；供 daemon `text` op；≤256KiB） |
+| `hn:os/app` `publish_dom` | `(ptr, len) -> i32` | 引擎发布 DOM 轮廓（每行 `tag#id`，无 id 仅 tag；≤1000 元素；供 daemon `dom` op） |
 | `hn:os/system` `set_policy` | `(routes_ptr, routes_len) -> i32` | 设置 host 侧 sys:// 策略：`*` 全允许、`deny`/`none` 全拒、逗号路由前缀白名单；host 默认 deny all；返回 0/-2/-4 |
 | `hn:os/system` `request` | `(url_ptr, url_len, body_ptr, body_len, out_ptr, out_cap) -> i32` | 处理 `sys://<route>`，返回 HTML 片段字节数（同 page 语义：完整长度 + 拷贝 min(cap,len)）；`-1` 未知路由/不支持、`-2` 参数非法、`-4` 缓冲非法 |
 | `hn:os/net` `connect` | `(host_ptr, host_len, port) -> i32` | 成功返回 fd>0；`-1` 失败/超时、`-2` 参数非法、`-3` 被 allowlist 拒绝 |

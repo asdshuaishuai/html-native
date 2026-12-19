@@ -220,9 +220,11 @@ typedef struct {
   char daemon_buf[65536];
   size_t daemon_len;
 
-  /* M3 daemon text: latest DOM text snapshot published by engine */
+  /* M3 daemon text/dom: latest DOM snapshots published by engine */
   char *dom_text;
   size_t dom_text_len;
+  char *dom_outline;
+  size_t dom_outline_len;
 
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
@@ -539,6 +541,35 @@ static wasm_trap_t *cb_app_publish_text(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static wasm_trap_t *cb_app_publish_dom(void *env, wasmtime_caller_t *caller,
+                                       const wasmtime_val_t *args, size_t nargs,
+                                       wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASM_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/app.publish_dom: guest memory export not found");
+  if (len < 0 || len > 262144 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) {
+    fprintf(stderr, "[hn:os] app.publish_dom: bad ptr=%d len=%d\n", ptr, len);
+    return NULL;
+  }
+  char *nd = (char *)malloc((size_t)len + 1);
+  if (!nd) return NULL;
+  if (len > 0) memcpy(nd, base + (size_t)ptr, (size_t)len);
+  nd[len] = 0;
+  free(st->dom_outline);
+  st->dom_outline = nd;
+  st->dom_outline_len = (size_t)len;
+  if (st->verbose) fprintf(stderr, "[hn:os] publish_dom len=%d first=\"%.40s\"\n", len, nd);
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
 static void json_escape_into(const char *in, char *out, size_t cap) {
   size_t o = 0;
   for (const unsigned char *p = (const unsigned char *)in; *p && o + 7 < cap; p++) {
@@ -619,6 +650,16 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
     daemon_respond(buf);
+  } else if (strcmp(op, "dom") == 0) {
+    if (!st->dom_outline) {
+      daemon_respond("{\"ok\":false,\"error\":\"dom: no DOM outline published yet\"}");
+      return;
+    }
+    static char esc[262144];
+    json_escape_into(st->dom_outline, esc, sizeof(esc));
+    static char resp[270000];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"dom\":\"%s\"}", esc);
+    daemon_respond(resp);
   } else if (strcmp(op, "text") == 0) {
     char elem[128] = {0};
     json_field_str(line, "element", elem, sizeof(elem));
@@ -3299,6 +3340,8 @@ static int run_guest(hn_host_t *st) {
        true, cb_app_sidecar_css},
       {"hn:os/app", "publish_text", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32,
        true, cb_app_publish_text},
+      {"hn:os/app", "publish_dom", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
+       cb_app_publish_dom},
       {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,
        cb_text_available},
       {"hn:os/text", "shape",

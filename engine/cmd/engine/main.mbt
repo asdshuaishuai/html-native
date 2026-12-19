@@ -119,6 +119,7 @@ fn main {
     log_str("hx: load applied")
   }
   publish_dom_text(doc)
+  publish_dom_outline(doc)
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
@@ -191,6 +192,7 @@ fn main {
       active = -1
       focused = -1
       publish_dom_text(doc)
+  publish_dom_outline(doc)
     }
     next_hx_due = hx_next
     if dirty || animated {
@@ -270,6 +272,7 @@ fn main {
                 active = -1
                 focused = -1
                 publish_dom_text(doc)
+  publish_dom_outline(doc)
               }
             }
           }

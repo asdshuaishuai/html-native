@@ -423,3 +423,29 @@ fn sanitize_text(s : String) -> String {
   }
   sb.to_string()
 }
+
+
+/// 发布 DOM 轮廓（daemon dom op）：每行 `tag#id`（无 id 只 tag；最多 1000 个元素）。
+pub fn publish_dom_outline(doc : @dom.Document) -> Unit {
+  let sb = StringBuilder()
+  let mut count = 0
+  for id in doc.elements() {
+    if count >= 1000 {
+      break
+    }
+    sb.write_string(doc.tag(id))
+    match doc.get_attr(id, "id") {
+      Some(v) =>
+        if v != "" {
+          sb.write_string("#")
+          sb.write_string(v)
+        }
+      None => ()
+    }
+    sb.write_string("\n")
+    count += 1
+  }
+  let s = sb.to_string()
+  let b = to_byte_array(s)
+  let _ = app_publish_dom(b, b.length())
+}
