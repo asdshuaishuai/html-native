@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Minimal .hnapp capsule persist/restore e2e (M3 subset)."""
+import json, os, socket, subprocess, sys, time
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+OUT = "spikes/daemon/out"; os.makedirs(OUT, exist_ok=True)
+sock = os.path.join(OUT, "capsule.sock")
+cap = os.path.join(OUT, "test.hnapp")
+for p in (sock, cap):
+    try: os.unlink(p)
+    except FileNotFoundError: pass
+daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
+for _ in range(60):
+    if os.path.exists(sock): break
+    time.sleep(0.1)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
+f = s.makefile("rwb", buffering=0)
+def call(o):
+    f.write((json.dumps(o) + "\n").encode()); line = f.readline(); return json.loads(line) if line else None
+PASS = FAIL = 0
+def check(name, cond):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name)
+try:
+    r = call({"op": "open", "id": "cap", "html": "<div id=\"o\">capsule-hi</div>", "css": "#o { color: #fff; }", "w": 320, "h": 140})
+    check("open inline app", r and r.get("ok"))
+    r = call({"op": "persist", "id": "cap", "path": cap, "instructions": "capsule test"})
+    check("persist ok", r and r.get("ok") and os.path.getsize(cap) > 0)
+    try:
+        data = json.load(open(cap, encoding="utf-8"))
+        check("capsule has html/css/instructions", data.get("html") and "capsule-hi" in data["html"] and data.get("css") and data.get("instructions") == "capsule test")
+    except Exception:
+        check("capsule has html/css/instructions", False)
+    r = call({"op": "close", "id": "cap"}); check("close original", r and r.get("ok"))
+    r = call({"op": "restore", "path": cap}); check("restore ok", r and r.get("ok") and r.get("restored") is True)
+    rid = r.get("id")
+    r = call({"op": "text", "id": rid, "element": "o"}); check("restored text", r and r.get("ok") and r.get("text") == "capsule-hi")
+    r = call({"op": "shot", "id": rid, "path": f"{OUT}/capsule_restored.png"}); check("restored shot", r and r.get("ok"))
+    r = call({"op": "close", "id": rid}); check("close restored", r and r.get("ok"))
+finally:
+    try: f.close(); s.close()
+    except Exception: pass
+    daemon.terminate()
+    try: daemon.wait(timeout=3)
+    except Exception: daemon.kill()
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)

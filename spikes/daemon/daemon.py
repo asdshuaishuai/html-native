@@ -144,6 +144,23 @@ class Daemon:
         except Exception:
             return False
 
+    def _read_app_css(self, a):
+        parts = []
+        if a.inline:
+            side = os.path.splitext(a.path)[0] + ".css"
+            try:
+                with open(side, encoding="utf-8") as f:
+                    parts.append(f.read())
+            except Exception:
+                pass
+        if a.extra_css:
+            try:
+                with open(a.extra_css, encoding="utf-8") as f:
+                    parts.append(f.read())
+            except Exception:
+                pass
+        return "\n".join(parts)
+
     def handle(self, req):
         op = req.get("op")
         if self.token and op != "ping" and req.get("token") != self.token:
@@ -262,6 +279,73 @@ class Daemon:
                 return {"ok": False, "error": "unsupported for window apps (headless only)"}
             a.send(req)
             return a.recv(10.0)
+        if op == "persist":
+            app_id = req.get("id")
+            a = self.apps.get(app_id)
+            if not a:
+                return {"ok": False, "error": "unknown app id"}
+            path = req.get("path")
+            if not path:
+                return {"ok": False, "error": "persist: path required"}
+            path = os.path.expanduser(path)
+            try:
+                with open(a.path, encoding="utf-8") as f:
+                    html = f.read()
+            except Exception as e:
+                return {"ok": False, "error": "persist: read html failed: %s" % e}
+            instructions = req.get("instructions") or ("M3 capsule %s: open via restore; drive with event/text/shot; headless=%s" % (app_id, "no" if a.window else "yes"))
+            capsule = {
+                "format": "hnapp-m3-subset",
+                "version": 1,
+                "id": app_id,
+                "kind": "window" if a.window else "headless",
+                "w": a.w, "h": a.h,
+                "app_root": a.app_root,
+                "allow_host": a.allow or "",
+                "html": html,
+                "css": self._read_app_css(a),
+                "instructions": instructions,
+            }
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(capsule, f, ensure_ascii=False, indent=1)
+            except Exception as e:
+                return {"ok": False, "error": "persist: write failed: %s" % e}
+            return {"ok": True, "id": app_id, "path": path, "bytes": os.path.getsize(path)}
+        if op == "restore":
+            path = req.get("path")
+            if not path:
+                return {"ok": False, "error": "restore: path required"}
+            try:
+                with open(os.path.expanduser(path), encoding="utf-8") as f:
+                    cap = json.load(f)
+            except Exception as e:
+                return {"ok": False, "error": "restore: read failed: %s" % e}
+            if not isinstance(cap, dict) or "html" not in cap:
+                return {"ok": False, "error": "restore: not an hnapp capsule"}
+            app_id = req.get("id") or cap.get("id") or ("res%d" % (len(self.apps) + 1))
+            if app_id in self.apps:
+                return {"ok": False, "error": "duplicate id"}
+            w = int(cap.get("w", 360)); h = int(cap.get("h", 180))
+            app_root = cap.get("app_root") or self.default_app_root
+            allow = cap.get("allow_host") or self.default_allow
+            try:
+                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
+                page_path = os.path.join(ROOT, "spikes/daemon/out/apps", "restore_" + app_id + ".html")
+                with open(page_path, "w", encoding="utf-8") as f:
+                    f.write(cap["html"])
+                if cap.get("css"):
+                    with open(os.path.splitext(page_path)[0] + ".css", "w", encoding="utf-8") as f:
+                        f.write(cap["css"])
+                a = App(app_id, page_path, w, h, app_root, allow, True, False)
+            except Exception as e:
+                return {"ok": False, "error": "restore: spawn failed: %s" % e}
+            r = a.ping()
+            if not r.get("ok"):
+                a.close(); return {"ok": False, "error": "restore: child ping failed: %s" % r.get("error")}
+            self.apps[app_id] = a
+            return {"ok": True, "id": app_id, "restored": True, "kind": "headless", "w": w, "h": h, "pid": a.pid}
         if op == "close":
             app_id = req.get("id")
             a = self.apps.pop(app_id, None)
