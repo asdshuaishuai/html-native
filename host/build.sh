@@ -52,6 +52,7 @@ CFLAGS="-O2 -Wall -Wextra -I$WASMTIME_PREFIX/include -I$PNG_PREFIX/include/libpn
 LIBS="$WASMTIME_PREFIX/lib/libwasmtime.a -L$PNG_PREFIX/lib -lpng16 -lz -lpthread -ldl -lm $TLS_LIBS"
 
 mkdir -p build
+OUT_EXE="${HN_HOST_OUT:-build/hn-host}"
 
 # M1 native window backend: Cocoa/QuartzCore/CoreGraphics on macOS; stub elsewhere.
 WINDOW_SRC="hn_window_stub.c"
@@ -71,7 +72,7 @@ case "$(uname -s)" in
 esac
 
 echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC text=$TEXT_SRC)"
-$CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o build/hn-host
+$CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o "$OUT_EXE"
 
 if [ "$FORCE_STUB" = "1" ]; then
   echo "[build] HN_FORCE_STUB=1: stub window/text backends; skipping MoonBit native host (hardcodes macOS frameworks)"
@@ -102,4 +103,4 @@ if [ "$DO_MB" = 1 ]; then
 fi
 
 echo "[build] artifacts:"
-ls -l build/hn-host build/hn-host-mb 2>/dev/null || ls -l build/hn-host
+ls -l "$OUT_EXE" build/hn-host-mb 2>/dev/null || ls -l "$OUT_EXE"

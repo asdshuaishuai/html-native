@@ -2,6 +2,10 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第四十轮续作更新**：可移植 stub headless 构建/渲染验证（`spikes/platform/run_stub.sh`；`HN_FORCE_STUB=1 HN_HOST_OUT=build/hn-host-stub`）；switch gate 6a 通过、6b（Linux/Windows 真窗口/GPU/HiDPI）仍 FAIL。
+>
+> **2026-12-19 第三十九轮续作更新**：性能门分层（稳态 ≤16.67ms；典型页冷启动 ≤25ms；压力 bench 冷启动 ≤300ms）→ 三项通过；`demos/bench/run_typical.sh`；switch gate criterion 3 通过，仅余平台（Linux/Windows 真宿主/GPU）FAIL。
+>
 > **2026-12-19 第三十八轮续作更新**：C99 `dist/hn open --window` 实测通过（run_c99cli 15/15）。
 >
 > **2026-12-19 第三十七轮续作更新**：C99 `dist/hn update` 实测通过（run_c99cli 12/12）。
