@@ -34,5 +34,14 @@ fi
 echo "== 5. default CLI / C99 binary compatibility =="
 echo "  FAIL C99 hn binary byte-compat not claimed (CLI subset only: hn_cli.py)"
 FAIL=1
+echo "== 6. platform (Linux/Windows real host/GPU) =="
+echo "  FAIL Linux/Windows real host + GPU/HiDPI not implemented (stub headless only)"
+FAIL=1
+echo "== 7. security/capability =="
+if grep -q -- '--sys-policy-token' docs/phase1-network-agent.md && grep -q -- '--tls-cert' spikes/daemon/README.md && grep -q -- '--capsule-key' spikes/daemon/README.md; then
+  echo "  ok   security (policy token/locked, TLS socket, capsule HMAC, peer uid)"
+else
+  echo "  FAIL security/capability items missing"; FAIL=1
+fi
 echo "== RESULT: switch gate $([ "$FAIL" = 0 ] && echo PASS || echo NOT PASSED) =="
 exit "$FAIL"

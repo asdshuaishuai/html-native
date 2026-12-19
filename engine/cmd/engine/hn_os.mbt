@@ -136,6 +136,10 @@ pub fn net_close(fd : Int32) -> Unit = "hn:os/net" "close"
 pub fn system_set_policy(spec : FixedArray[Byte], spec_len : Int32) -> Int32 = "hn:os/system" "set_policy"
 
 #unsafe_skip_stub_check
+#borrow(spec, token)
+pub fn system_set_policy_token(spec : FixedArray[Byte], spec_len : Int32, token : FixedArray[Byte], token_len : Int32) -> Int32 = "hn:os/system" "set_policy_token"
+
+#unsafe_skip_stub_check
 #borrow(data)
 pub fn app_publish_text(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_text"
 

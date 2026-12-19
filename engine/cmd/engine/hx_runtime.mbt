@@ -37,6 +37,21 @@ pub fn set_system_allow(spec : String) -> Unit {
   let _ = system_set_policy(sb, sb.length())
 }
 
+pub fn set_system_allow_token(spec : String, token : String) -> Unit {
+  let arr : Array[String] = []
+  for part in spec.split(",") {
+    let p = part.trim().to_owned().to_lower()
+    if p != "" {
+      arr.push(p)
+    }
+  }
+  hx_system_allow.val = arr
+  let hs = if spec.trim() == "" { "*" } else { spec.trim().to_owned() }
+  let sb = to_byte_array(hs)
+  let tb = to_byte_array(token)
+  let _ = system_set_policy_token(sb, sb.length(), tb, tb.length())
+}
+
 fn system_route_allowed(url : String) -> Bool {
   if hx_system_allow.val.length() == 0 {
     return true

@@ -87,6 +87,10 @@ check "hn-system=host rejects uptime" "grepq permallow 'sys route not allowed by
 echo "== host --sys-policy base (guest cannot widen) =="
 run hostbase spikes/hx/perm-system-deny.html 360 140 "" . --sys-policy host
 check "guest deny narrows host base to deny all" "grepq hostbase 'system policy: deny all'"
+run tokenok spikes/hx/perm-system-token.html 360 140 "" . --sys-policy host --sys-policy-token s3cret
+check "capability token accepted: guest host,uptime narrowed by base host -> uptime denied by host policy" "grepq tokenok 'denied by host policy: sys://uptime'"
+run tokenbad spikes/hx/perm-system-notoken.html 360 140 "" . --sys-policy host,uptime --sys-policy-token s3cret
+check "missing token rejected: base host,uptime applies -> uptime allowed" "grepq tokenbad 'hx: GET sys://uptime.*ok=true'"
 run hostlocked-get examples/hx-test-get.html 360 180 $'move 180 34\ndown 180 34\nup 180 34\nwait 250\nclose' examples --sys-policy host --sys-policy-locked
 check "locked host policy: host route allowed" "grepq hostlocked-get 'hx: GET sys://host.*ok=true'"
 run hostlocked-load examples/hx-test-load.html 360 140 "" examples --sys-policy host --sys-policy-locked

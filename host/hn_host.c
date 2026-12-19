@@ -485,6 +485,7 @@ static bool write_ppm(const char *path, int32_t w, int32_t h,
 
 static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
 static bool sys_policy_locked; /* host CLI --sys-policy-locked: ignore guest set_policy */
+static char sys_policy_token[128]; /* host CLI --sys-policy-token: required guest capability token */
 
 static void daemon_respond(const char *json) {
   fputs(json, stdout);
@@ -2307,17 +2308,28 @@ static void sys_base_set(const char *spec) {
   if (sys_base_n == 0) sys_base_mode = 0;
 }
 
-static void sys_policy_set(const char *spec) {
+static void sys_policy_use_base(void) {
+  sys_policy_mode = sys_base_mode;
+  sys_policy_n = 0;
+  if (sys_base_mode == 2) {
+    for (int i = 0; i < sys_base_n; i++) {
+      snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", sys_base_routes[i]);
+    }
+  }
+}
+
+static void sys_policy_set_tok(const char *spec, const char *token) {
   if (sys_policy_locked) {
     fprintf(stderr, "[hn:os] system policy: guest set_policy ignored (host locked)\n");
-    sys_policy_mode = sys_base_mode;
-    sys_policy_n = 0;
-    if (sys_base_mode == 2) {
-      for (int i = 0; i < sys_base_n; i++) {
-        snprintf(sys_policy_routes[sys_policy_n++], 32, "%s", sys_base_routes[i]);
-      }
-    }
+    sys_policy_use_base();
     return;
+  }
+  if (sys_policy_token[0]) {
+    if (!token || strcmp(token, sys_policy_token) != 0) {
+      fprintf(stderr, "[hn:os] system policy: guest set_policy rejected (bad capability token)\n");
+      sys_policy_use_base();
+      return;
+    }
   }
   int req_mode;
   char req_routes[16][32];
@@ -2824,6 +2836,8 @@ static char *sys_fragment(const char *route, const char *form_body) {
   return out;
 }
 
+static void sys_policy_set(const char *spec) { sys_policy_set_tok(spec, NULL); }
+
 static wasm_trap_t *cb_system_set_policy(void *env, wasmtime_caller_t *caller,
                                          const wasmtime_val_t *args, size_t nargs,
                                          wasmtime_val_t *results, size_t nresults) {
@@ -2857,6 +2871,27 @@ static wasm_trap_t *cb_system_set_policy(void *env, wasmtime_caller_t *caller,
     }
     fprintf(stderr, "[hn:os] system policy: %s\n", eff);
   }
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
+static wasm_trap_t *cb_system_set_policy_token(void *env, wasmtime_caller_t *caller,
+                                               const wasmtime_val_t *args, size_t nargs,
+                                               wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t spec_ptr = args[0].of.i32, spec_len = args[1].of.i32;
+  int32_t tok_ptr = args[2].of.i32, tok_len = args[3].of.i32;
+  uint8_t *base = NULL; size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32; results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size)) return NULL;
+  if (spec_len < 0 || spec_len > 1024 || tok_len < 0 || tok_len > 127 ||
+      !range_ok(mem_size, spec_ptr, spec_len) || !range_ok(mem_size, tok_ptr, tok_len)) return NULL;
+  char spec[1025], tok[128];
+  memcpy(spec, base + (size_t)spec_ptr, (size_t)spec_len); spec[spec_len] = 0;
+  memcpy(tok, base + (size_t)tok_ptr, (size_t)tok_len); tok[tok_len] = 0;
+  sys_policy_set_tok(spec, tok);
+  (void)st;
   results[0].of.i32 = 0;
   return NULL;
 }
@@ -3445,6 +3480,7 @@ static void print_usage(FILE *out, const char *argv0) {
           "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
           "                      guest set_policy can only narrow; default $HN_SYS_POLICY or allow all\n"
           "  --sys-policy-locked ignore guest set_policy entirely (host capability policy only)\n"
+          "  --sys-policy-token T guest set_policy must present matching capability token\n"
           "  --events <file>     synthetic event script (move/down/up/scroll/key/\n"
           "                      wait/close; # comments); headless or with --window\n"
           "  --allow-host <list> comma-separated hostnames allowed for\n"
@@ -3520,6 +3556,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       frames_given = true;
     } else if (strcmp(a, "--sys-policy") == 0 && i + 1 < argc) {
       sys_base_set(argv[++i]);
+    } else if (strcmp(a, "--sys-policy-token") == 0 && i + 1 < argc) {
+      snprintf(sys_policy_token, sizeof(sys_policy_token), "%s", argv[++i]);
     } else if (strcmp(a, "--sys-policy-locked") == 0) {
       sys_policy_locked = true;
     } else if (strcmp(a, "--tls-insecure") == 0) {
@@ -3829,6 +3867,8 @@ static int run_guest(hn_host_t *st) {
       {"hn:os/system", "set_policy",
        {WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 2, WASM_I32, true,
        cb_system_set_policy},
+      {"hn:os/system", "set_policy_token", {WASM_I32, WASM_I32, WASM_I32, WASM_I32}, 4,
+       WASM_I32, true, cb_system_set_policy_token},
       {"hn:os/net", "connect",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_connect},

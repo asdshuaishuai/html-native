@@ -74,9 +74,10 @@ fn main {
     Some(v) => set_net_allow(v)
     None => ()
   }
-  match manifest.get("hn-system") {
-    Some(v) => set_system_allow(v)
-    None => set_system_allow("*")
+  let sys_spec = match manifest.get("hn-system") { Some(v) => v; None => "*" }
+  match manifest.get("hn-system-token") {
+    Some(tok) => set_system_allow_token(sys_spec, tok)
+    None => set_system_allow(sys_spec)
   }
   match manifest.get("hn-kv") { Some(v) => set_cap_gate("kv", v); None => () }
   match manifest.get("hn-clipboard") { Some(v) => set_cap_gate("clipboard", v); None => () }
