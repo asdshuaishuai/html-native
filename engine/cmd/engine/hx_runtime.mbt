@@ -486,23 +486,218 @@ pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
   false
 }
 
-/// 交互循环里处理 hx-trigger="every"：返回下一次到期时刻（ms）；0=无轮询。
+
+struct HxEveryJob {
+  carrier : Int
+  url : String
+  method : String
+  body : String
+  headers : Array[(String, String)]
+  target : Int
+  mode : Int
+  fd : Int
+  buf : Array[Byte]
+  hops : Int
+}
+
+let hx_every_job : Ref[HxEveryJob?] = { val: None }
+
+fn hx_every_parts(doc : @dom.Document, carrier : Int) -> (String, String, String, Array[(String, String)], Int, Int)? {
+  let url0 = carrier_url(doc, carrier)
+  if url0 == "" { return None }
+  let is_post = match doc.get_attr(carrier, "hx-post") { Some(v) => v != ""; None => false }
+  let method = if is_post { "POST" } else { "GET" }
+  let mut form = @hx.form_encode(doc)
+  match doc.get_attr(carrier, "hx-vals") {
+    Some(v) => match @hx.parse_json_object(v) {
+      Some(kvs) => for (k, vv) in kvs {
+        if form != "" { form = form + "&" }
+        form = form + @hx.url_encode(k) + "=" + @hx.url_encode(vv)
+      }
+      None => ()
+    }
+    None => ()
+  }
+  let headers : Array[(String, String)] = []
+  match doc.get_attr(carrier, "hx-headers") {
+    Some(v) => match @hx.parse_json_object(v) {
+      Some(kvs) => for (k, vv) in kvs { headers.push((k, vv)) }
+      None => ()
+    }
+    None => ()
+  }
+  let req_url = if is_post { url0 } else { @hx.join_query(url0, form) }
+  let body = if is_post { form } else { "" }
+  let target_attr = match doc.get_attr(carrier, "hx-target") { Some(v) => v; None => "" }
+  let swap_attr = match doc.get_attr(carrier, "hx-swap") { Some(v) => v; None => "" }
+  let target = @hx.resolve_target(doc, carrier, target_attr)
+  if target < 0 { return None }
+  let mode = @hx.swap_mode(swap_attr)
+  Some((req_url, method, body, headers, target, mode))
+}
+
+fn hx_every_open(job : HxEveryJob) -> HxEveryJob? {
+  match @net.parse_url(job.url) {
+    Some(u) => {
+      if !net_host_allowed(u.host) {
+        log_str("hx: host not allowed by manifest hn-net: " + u.host)
+        return None
+      }
+      let req = @net.build_request_conn(job.method, u, job.body, job.headers, true)
+      let rb = to_byte_array(req)
+      let hb = to_byte_array(u.host)
+      let secure = job.url.length() >= 8 && job.url[0:8].to_string() == "https://"
+      let fd = if secure { net_tls_connect(hb, hb.length(), u.port) } else { net_connect(hb, hb.length(), u.port) }
+      if fd <= 0 {
+        log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host)
+        return None
+      }
+      let mut off = 0
+      while off < rb.length() {
+        let rem = rb.length() - off
+        let chunk : FixedArray[Byte] = FixedArray::make(rem, 0)
+        for k = 0; k < rem; k = k + 1 { chunk[k] = rb[off + k] }
+        let n = net_write(fd, chunk, rem)
+        if n <= 0 { net_close(fd); log_str("hx: net.write failed url=" + job.url); return None }
+        off += n
+      }
+      Some({ ..job, fd, buf: [] })
+    }
+    None => { log_str("hx: unsupported url " + job.url); None }
+  }
+}
+
+fn hx_every_start(doc : @dom.Document, carrier : Int) -> Bool {
+  match hx_every_parts(doc, carrier) {
+    Some((url, method, body, headers, target, mode)) => {
+      let job : HxEveryJob = { carrier, url, method, body, headers, target, mode, fd: 0, buf: [], hops: 0 }
+      match hx_every_open(job) {
+        Some(opened) => { hx_every_job.val = Some(opened); true }
+        None => false
+      }
+    }
+    None => false
+  }
+}
+
+/// 轮询异步 every 请求（非阻塞读）；完成时应用 swap 并返回 true。
+fn hx_every_poll(doc : @dom.Document) -> Bool {
+  match hx_every_job.val {
+    Some(job) => {
+      let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
+      let n = net_read_nb(job.fd, rbuf, 8192)
+      if n == 0 {
+        return false
+      }
+      if n < 0 && n != -5 {
+        net_close(job.fd)
+        hx_every_job.val = None
+        log_str("hx: net.read failed url=" + job.url)
+        return false
+      }
+      let buf = job.buf
+      if n > 0 {
+        if buf.length() + n > 10 * 1024 * 1024 {
+          net_close(job.fd); hx_every_job.val = None; return false
+        }
+        for i = 0; i < n; i = i + 1 { buf.push(rbuf[i]) }
+      }
+      let raw = bytes_of(buf)
+      let mut parsed : @net.HttpResponse? = None
+      if @net.response_has_length(raw) {
+        parsed = @net.parse_response(raw)
+      } else if n == -5 {
+        parsed = @net.parse_response(raw)
+      }
+      match parsed {
+        None => {
+          if n == -5 {
+            net_close(job.fd); hx_every_job.val = None
+            log_str("hx: bad http response url=" + job.url)
+            return false
+          }
+          hx_every_job.val = Some({ ..job, buf })
+          false
+        }
+        Some(r) => {
+          net_close(job.fd)
+          if r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308 {
+            match @net.header(r, "location") {
+              Some(loc) => match resolve_location(@net.parse_url(job.url).unwrap(), loc) {
+                Some(next) => {
+                  if job.hops >= 3 { log_str("hx: too many redirects url=" + job.url); hx_every_job.val = None; return false }
+                  let mut m = job.method
+                  let mut b = job.body
+                  if r.status == 303 { m = "GET"; b = "" }
+                  let nj : HxEveryJob = { ..job, url: next, method: m, body: b, hops: job.hops + 1, buf: [], fd: 0 }
+                  match hx_every_open(nj) {
+                    Some(opened) => { hx_every_job.val = Some(opened); log_str("hx: redirect " + r.status.to_string() + " " + job.url + " -> " + next) }
+                    None => hx_every_job.val = None
+                  }
+                  return false
+                }
+                None => { log_str("hx: bad redirect location: " + loc); hx_every_job.val = None; return false }
+              }
+              None => { log_str("hx: redirect without location url=" + job.url); hx_every_job.val = None; return false }
+            }
+          }
+          if r.status >= 400 {
+            log_str("hx: http " + r.status.to_string() + " url=" + job.url)
+            hx_every_job.val = None
+            return false
+          }
+          log_str("hx: http " + r.status.to_string() + " " + job.method + " " + job.url + " bytes=" + r.body.length().to_string())
+          let mut body_bytes = r.body
+          match @net.header(r, "content-encoding") {
+            Some(ce) => if ce.to_lower().contains("gzip") {
+              match gunzip_body(r.body) {
+                Some(dec) => body_bytes = dec
+                None => { log_str("hx: gzip decode failed url=" + job.url); hx_every_job.val = None; return false }
+              }
+            }
+            None => ()
+          }
+          let frag = @utf8.decode_lossy(body_bytes)
+          let ok = @hx.apply_swap(doc, job.target, job.mode, frag)
+          let txt = if job.mode == @hx.SWAP_OUTER { "" } else { doc.text_content(job.target) }
+          log_str("hx: " + job.method + " " + job.url + " target=" + job.target.to_string() + " swap=" + job.mode.to_string() + " ok=" + ok.to_string() + " text=\"" + txt + "\"")
+          hx_every_job.val = None
+          true
+        }
+      }
+    }
+    None => false
+  }
+}
+
+/// 交互循环里处理 hx-trigger="every"：HTTP/HTTPS 走非阻塞 job（read_nb 轮询）；sys:// 保持同步。
 pub fn hx_run_every(doc : @dom.Document, now_ms : Int64, due : Map[Int, Int64]) -> (Bool, Int64) {
+  let mut changed = hx_every_poll(doc)
   let carriers = @hx.scan(doc)
-  let mut changed = false
   let mut next_due : Int64 = 0
+  let pending = hx_every_job.val is Some(_)
+  if pending {
+    next_due = now_ms + 5
+  }
   for c in carriers {
     if c.every_ms > 0 {
       let period = Int64::from_int(c.every_ms)
       match due.get(c.node) {
         Some(t) => {
           if now_ms >= t {
-            if hx_perform_node(doc, c.node) {
-              changed = true
+            if !pending {
+              let url = carrier_url(doc, c.node)
+              let is_http = (url.length() >= 7 && url[0:7].to_string() == "http://") || (url.length() >= 8 && url[0:8].to_string() == "https://")
+              if is_http {
+                let _ = hx_every_start(doc, c.node)
+                if next_due == 0 || now_ms + 5 < next_due { next_due = now_ms + 5 }
+              } else if hx_perform_node(doc, c.node) {
+                changed = true
+              }
+              let nt = now_ms + period
+              due.set(c.node, nt)
+              if next_due == 0 || nt < next_due { next_due = nt }
             }
-            let nt = now_ms + period
-            due.set(c.node, nt)
-            if next_due == 0 || nt < next_due { next_due = nt }
           } else if next_due == 0 || t < next_due {
             next_due = t
           }

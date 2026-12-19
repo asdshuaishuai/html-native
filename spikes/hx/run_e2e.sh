@@ -130,6 +130,8 @@ run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
 check "allow: POST http ok (form body)" "grepq httpallow 'hx: POST http://127.0.0.1:18080/post.*ok=true.*POST:value=net-ok'"
 check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_server.log') -eq 2 ]"
+run httpevery spikes/hx/http-every.html 420 140 $'wait 1400\nclose' . --allow-host 127.0.0.1,localhost
+check "HTTP every async (nonblocking read_nb) ok" "grepq httpevery 'hx: GET http://127.0.0.1:18080/get\?every=1.*ok=true'"
 run httpka spikes/hx/http-keepalive.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "keep-alive: second request reuses fd" "grepq httpka 'reuse keep-alive fd='"
 check "keep-alive: two requests on one server conn" "[ \$(grep -c 'ka=' '$OUT/http_server.log') -eq 2 ] && [ \$(grep -o 'conn=[0-9]*' '$OUT/http_server.log' | tail -2 | sort -u | wc -l | tr -d ' ') -eq 1 ]"

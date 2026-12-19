@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第四十二轮续作更新**：`hx-trigger=every` 的 HTTP/HTTPS 改非阻塞 job（host `read_nb` + `hx_every_job` 轮询/重定向/gzip/swap；hx 52/52）；load/click 仍同步。
+>
 > **2026-12-19 第四十一轮续作更新**：全量 `verify_all.sh --no-build` **0 failed**（native 112、window 146+114、hx 51、net 252、daemon 13 套：e2e 18/multi 28/resident 9/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 16/c99cli 15、font e2e + gate 20、platform stub PASS、bench steady PASS）；switch gate 仅 6b（Linux/Windows 真窗口/GPU/HiDPI）FAIL。
 >
 > **2026-12-19 第四十轮续作更新**：可移植 stub headless 构建/渲染验证（`spikes/platform/run_stub.sh`；`HN_FORCE_STUB=1 HN_HOST_OUT=build/hn-host-stub`）；switch gate 6a 通过、6b（Linux/Windows 真窗口/GPU/HiDPI）仍 FAIL。

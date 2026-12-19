@@ -125,6 +125,10 @@ pub fn net_tls_connect(host : FixedArray[Byte], host_len : Int32, port : Int32) 
 pub fn net_read(fd : Int32, out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/net" "read"
 
 #unsafe_skip_stub_check
+#borrow(out)
+pub fn net_read_nb(fd : Int32, out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/net" "read_nb"
+
+#unsafe_skip_stub_check
 #borrow(data)
 pub fn net_write(fd : Int32, data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/net" "write"
 

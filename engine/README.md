@@ -136,6 +136,7 @@
 | `hn:os/net` `connect` | `(host_ptr, host_len, port) -> i32` | 成功返回 fd>0；`-1` 失败/超时、`-2` 参数非法、`-3` 被 allowlist 拒绝 |
 | `hn:os/net` `tls_connect` | `(host_ptr, host_len, port) -> fd` | TCP + TLS（OpenSSL；默认校验证书/hostname；host `--tls-insecure` 测试用） |
 | `hn:os/net` `gunzip` | `(in_ptr, in_len, out_ptr, out_cap) -> i32` | zlib 解压 gzip 响应（`Content-Encoding: gzip`；≤4MiB；负值失败） |
+| `hn:os/net` `read_nb` | `(fd, out_ptr, out_cap) -> i32` | 非阻塞读（poll 0ms；0=暂无数据，-5=EOF，>0 字节，-1 错误；TLS 走 SSL_read） |
 | `hn:os/net` `read` | `(fd, out_ptr, out_cap) -> i32` | 读若干字节；`0` = EOF；`-1` 错误（含超时/已关闭） |
 | `hn:os/net` `write` | `(fd, ptr, len) -> i32` | 写若干字节（可部分）；`-1` 错误 |
 | `hn:os/net` `close` | `(fd) -> ()` | 关闭 fd（幂等） |

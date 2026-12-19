@@ -3323,6 +3323,42 @@ static wasm_trap_t *cb_net_read(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static wasm_trap_t *cb_net_read_nb(void *env, wasmtime_caller_t *caller,
+                                   const wasmtime_val_t *args, size_t nargs,
+                                   wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t fd = args[0].of.i32;
+  int32_t out_ptr = args[1].of.i32, out_cap = args[2].of.i32;
+  uint8_t *base = NULL; size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32; results[0].of.i32 = -1;
+  if (!caller_memory(caller, &base, &mem_size)) return NULL;
+  if (fd < 1 || fd > HN_NET_MAX_FDS || st->net_fds[fd] < 0) return NULL;
+  if (out_cap < 0 || out_ptr < 0 || (out_cap > 0 && !range_ok(mem_size, out_ptr, out_cap))) return NULL;
+  if (out_cap == 0) { results[0].of.i32 = 0; return NULL; }
+  struct pollfd pfd;
+  pfd.fd = st->net_fds[fd];
+  pfd.events = POLLIN;
+  pfd.revents = 0;
+  int pr = poll(&pfd, 1, 0);
+  if (pr <= 0) { results[0].of.i32 = 0; return NULL; } // 0 = no data yet
+#ifdef HN_HAVE_TLS
+  if (st->net_ssl[fd]) {
+    int r = SSL_read(st->net_ssl[fd], base + (size_t)out_ptr, (int)out_cap);
+    if (r > 0) results[0].of.i32 = r;
+    else if (SSL_get_error(st->net_ssl[fd], r) == SSL_ERROR_ZERO_RETURN) results[0].of.i32 = -5;
+    else results[0].of.i32 = -1;
+    return NULL;
+  }
+#endif
+  ssize_t n = read(st->net_fds[fd], base + (size_t)out_ptr, (size_t)out_cap);
+  if (n > 0) results[0].of.i32 = (int32_t)n;
+  else if (n == 0) results[0].of.i32 = -5;
+  else if (errno == EAGAIN || errno == EWOULDBLOCK) results[0].of.i32 = 0;
+  else results[0].of.i32 = -1;
+  return NULL;
+}
+
 static wasm_trap_t *cb_net_write(void *env, wasmtime_caller_t *caller,
                                  const wasmtime_val_t *args, size_t nargs,
                                  wasmtime_val_t *results, size_t nresults) {
@@ -3890,6 +3926,8 @@ static int run_guest(hn_host_t *st) {
       {"hn:os/net", "read",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_read},
+      {"hn:os/net", "read_nb", {WASM_I32, WASM_I32, WASM_I32, 0}, 3, WASM_I32,
+       true, cb_net_read_nb},
       {"hn:os/net", "write",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_write},
