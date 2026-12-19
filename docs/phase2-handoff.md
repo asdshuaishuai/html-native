@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第八轮续作更新**：HTTP keep-alive 连接池（`http_pool`；HTTP/1.1 有长度帧响应复用；server HTTP/1.1 两请求同连接实测；hx 42/42）；native 111（net 新增 keep-alive 测试）。
+>
 > **2026-12-19 第七轮续作更新**：HTTP gzip 响应解压（host zlib）；HTTPS/TLS（host OpenSSL `tls_connect`，默认校验 + `--tls-insecure` 测试；hx 40/40 含自签成功与默认拒绝）；`hn:os/net` 新增 `gunzip`/`tls_connect`。
 >
 > **2026-12-19 第六轮续作更新**：`applets` 空槽位 stub（host+daemon.py+CLI）；window 胶囊 persist/restore（kind 保留，run_capsule 14/14）；`verify_all.sh` 0 failed（native 110、window 146+114、hx 37、net 252、daemon e2e 18/multi 28/resident 6/cli 24/auth 8/policy 3/peer 3/window 14/capsule 14、font e2e + gate 11）；切换门禁仍 NOT PASSED。

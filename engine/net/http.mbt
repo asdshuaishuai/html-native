@@ -12,6 +12,7 @@ pub(all) struct HttpResponse {
   status : Int
   headers : Array[(String, String)]
   body : Bytes
+  keep_alive : Bool
 }
 
 fn is_digit(c : Int) -> Bool {
@@ -130,6 +131,16 @@ pub fn build_request_with_headers(
   body : String,
   headers : Array[(String, String)],
 ) -> String {
+  build_request_conn(method, url, body, headers, false)
+}
+
+pub fn build_request_conn(
+  method : String,
+  url : Url,
+  body : String,
+  headers : Array[(String, String)],
+  keep_alive : Bool,
+) -> String {
   let m = if method == "" { "GET" } else { method.to_upper() }
   let sb = StringBuilder()
   sb.write_string(m)
@@ -141,7 +152,11 @@ pub fn build_request_with_headers(
     sb.write_string(":")
     sb.write_string(url.port.to_string())
   }
-  sb.write_string("\r\nConnection: close\r\nUser-Agent: hn-engine/0.1\r\n")
+  if keep_alive {
+    sb.write_string("\r\nConnection: keep-alive\r\nUser-Agent: hn-engine/0.1\r\n")
+  } else {
+    sb.write_string("\r\nConnection: close\r\nUser-Agent: hn-engine/0.1\r\n")
+  }
   for (hk, hv) in headers {
     // 防止 header 注入：跳过含 CR/LF 的键值
     if hk != "" && !hk.contains("\r") && !hk.contains("\n") && !hv.contains("\r") && !hv.contains("\n") {
@@ -177,6 +192,21 @@ pub fn header(resp : HttpResponse, name : String) -> String? {
 
 pub fn body_text(resp : HttpResponse) -> String {
   @utf8.decode_lossy(resp.body)
+}
+
+/// 响应是否有明确长度帧（Content-Length 或 chunked）；否则需读到 EOF（Connection: close）。
+pub fn response_has_length(raw : Bytes) -> Bool {
+  let sep = @utf8.encode("\r\n\r\n")
+  let hdr_end = bytes_index(raw, 0, sep)
+  if hdr_end < 0 {
+    return false
+  }
+  let hb : FixedArray[Byte] = FixedArray::make(hdr_end, 0)
+  for i = 0; i < hdr_end; i = i + 1 {
+    hb[i] = raw[i]
+  }
+  let head = lower_ascii(@utf8.decode_lossy(Bytes::from_array(hb)))
+  head.contains("content-length:") || head.contains("transfer-encoding:") && head.contains("chunked")
 }
 
 fn bytes_index(b : Bytes, from : Int, needle : Bytes) -> Int {
@@ -304,6 +334,17 @@ pub fn parse_response(raw : Bytes) -> HttpResponse? {
       }
     }
   }
+  let mut conn_close = false
+  let mut conn_keep = false
+  for (k, v) in headers {
+    if lower_ascii(k) == "connection" {
+      let lv = lower_ascii(v)
+      if lv.contains("close") { conn_close = true }
+      if lv.contains("keep-alive") { conn_keep = true }
+    }
+  }
+  let http11 = parts[0] == "HTTP/1.1"
+  let keep_alive = if http11 { !conn_close } else { conn_keep && !conn_close }
   let body : Bytes = if chunked {
     // 简单 chunked 解码（chunk-size[;ext]\r\n data \r\n ... 0\r\n\r\n）
     let out : Array[Byte] = []
@@ -386,5 +427,5 @@ pub fn parse_response(raw : Bytes) -> HttpResponse? {
     }
     Bytes::from_array(arr)
   }
-  Some({ status, headers, body })
+  Some({ status, headers, body, keep_alive })
 }

@@ -4,8 +4,9 @@ import gzip, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def log_message(self, fmt, *args):
-        sys.stdout.write("[server] %s\n" % (fmt % args)); sys.stdout.flush()
+        sys.stdout.write("[server] %s conn=%d\n" % (fmt % args, id(self.connection) % 100000)); sys.stdout.flush()
     def do_GET(self):
         if self.path.startswith("/redirect"):
             self.send_response(302)

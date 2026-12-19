@@ -168,6 +168,17 @@ fn resolve_location(base : @net.Url, loc : String) -> String? {
   Some("http://" + hostport + dir + l)
 }
 
+// HTTP keep-alive 连接池（key = scheme://host:port；仅复用 keep_alive 响应）。
+let http_pool : Map[String, Int32] = Map([])
+
+fn bytes_of(arr : Array[Byte]) -> Bytes {
+  let b : FixedArray[Byte] = FixedArray::make(arr.length(), 0)
+  for i = 0; i < arr.length(); i = i + 1 {
+    b[i] = arr[i]
+  }
+  Bytes::from_array(b)
+}
+
 fn gunzip_body(b : Bytes) -> Bytes? {
   let src : FixedArray[Byte] = FixedArray::make(b.length(), 0)
   for i = 0; i < b.length(); i = i + 1 {
@@ -193,14 +204,23 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
           log_str("hx: host not allowed by manifest hn-net: " + u.host)
           return None
         }
-        let req = @net.build_request_with_headers(cur_method, u, cur_body, headers)
+        let req = @net.build_request_conn(cur_method, u, cur_body, headers, true)
         let rb = to_byte_array(req)
         let hb = to_byte_array(u.host)
         let secure = cur_url.length() >= 8 && cur_url[0:8].to_string() == "https://"
-        let fd = if secure { net_tls_connect(hb, hb.length(), u.port) } else { net_connect(hb, hb.length(), u.port) }
-        if fd <= 0 {
-          log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
-          return None
+        let pkey = (if secure { "https" } else { "http" }) + "://" + u.host + ":" + u.port.to_string()
+        let mut fd = match http_pool.get(pkey) {
+          Some(f) => f
+          None => 0
+        }
+        if fd > 0 {
+          log_str("hx: reuse keep-alive fd=" + fd.to_string() + " " + pkey)
+        } else {
+          fd = if secure { net_tls_connect(hb, hb.length(), u.port) } else { net_connect(hb, hb.length(), u.port) }
+          if fd <= 0 {
+            log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
+            return None
+          }
         }
         let mut off = 0
         let mut write_ok = true
@@ -219,6 +239,7 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
         }
         if !write_ok {
           net_close(fd)
+          http_pool.remove(pkey)
           log_str("hx: net.write failed url=" + cur_url)
           return None
         }
@@ -226,6 +247,7 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
         let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
         let mut total = 0
         let mut stopped = false
+        let mut early : @net.HttpResponse? = None
         while !stopped {
           let n = net_read(fd, rbuf, 8192)
           if n > 0 {
@@ -237,12 +259,20 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
               resp.push(rbuf[i])
             }
             total += n
+            // 有长度帧（Content-Length/chunked）时，读够即可停止，保留连接供复用。
+            if @net.response_has_length(bytes_of(resp)) {
+              match @net.parse_response(bytes_of(resp)) {
+                Some(rr) => { early = Some(rr); stopped = true }
+                None => ()
+              }
+            }
           } else {
             stopped = true
           }
         }
-        net_close(fd)
         if resp.length() == 0 {
+          net_close(fd)
+          http_pool.remove(pkey)
           log_str("hx: empty http response url=" + cur_url)
           return None
         }
@@ -250,8 +280,15 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
         for i = 0; i < resp.length(); i = i + 1 {
           raw[i] = resp[i]
         }
-        match @net.parse_response(Bytes::from_array(raw)) {
+        let parsed = match early { Some(e) => Some(e); None => @net.parse_response(Bytes::from_array(raw)) }
+        match parsed {
           Some(r) => {
+            if r.keep_alive {
+              http_pool.set(pkey, fd)
+            } else {
+              net_close(fd)
+              http_pool.remove(pkey)
+            }
             if r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308 {
               match @net.header(r, "location") {
                 Some(loc) => {

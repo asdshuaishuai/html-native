@@ -115,3 +115,19 @@ test "build_request_with_headers + CRLF injection skipped" {
   assert_false(r.contains("Injected"))
   assert_true(r.contains("Connection: close\r\n"))
 }
+
+///|
+test "keep-alive flags + response_has_length + build_request_conn" {
+  let r = parse_response(bs("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi")).unwrap()
+  assert_true(r.keep_alive)
+  let c = parse_response(bs("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")).unwrap()
+  assert_false(c.keep_alive)
+  let h10 = parse_response(bs("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")).unwrap()
+  assert_false(h10.keep_alive)
+  assert_true(response_has_length(bs("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n")))
+  assert_true(response_has_length(bs("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")))
+  assert_false(response_has_length(bs("HTTP/1.0 200 OK\r\n\r\n")))
+  let u = Url::{ host: "h", port: 80, path: "/p" }
+  assert_true(build_request_conn("GET", u, "", [], true).contains("Connection: keep-alive\r\n"))
+  assert_true(build_request("GET", u, "").contains("Connection: close\r\n"))
+}
