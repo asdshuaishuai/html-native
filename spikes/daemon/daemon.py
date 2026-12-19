@@ -131,7 +131,7 @@ class Daemon:
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = na
             return {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
-        if op in ("event", "shot"):
+        if op in ("event", "shot", "text"):
             app_id = req.get("id")
             a = self.apps.get(app_id)
             if not a:
@@ -145,7 +145,7 @@ class Daemon:
                 return {"ok": False, "error": "unknown app id"}
             a.close()
             return {"ok": True}
-        if op in ("text", "eval", "dom", "resident"):
+        if op in ("eval", "dom", "resident"):
             return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
         return {"ok": False, "error": "unknown op"}
 

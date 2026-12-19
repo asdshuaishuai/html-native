@@ -118,6 +118,7 @@ fn main {
   if hx_load_changed {
     log_str("hx: load applied")
   }
+  publish_dom_text(doc)
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
@@ -189,6 +190,7 @@ fn main {
       hovered = -1
       active = -1
       focused = -1
+      publish_dom_text(doc)
     }
     next_hx_due = hx_next
     if dirty || animated {
@@ -267,6 +269,7 @@ fn main {
                 hovered = -1
                 active = -1
                 focused = -1
+                publish_dom_text(doc)
               }
             }
           }

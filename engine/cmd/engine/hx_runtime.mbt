@@ -383,3 +383,43 @@ pub fn hx_run_every(doc : @dom.Document, now_ms : Int64, due : Map[Int, Int64]) 
   }
   (changed, next_due)
 }
+
+
+/// 把 DOM 文本快照发布给 host（daemon text op）：首行 body，随后每个带 id 元素一行 `id\ttext`。
+pub fn publish_dom_text(doc : @dom.Document) -> Unit {
+  let sb = StringBuilder()
+  sb.write_string("body\t")
+  sb.write_string(sanitize_text(doc.text_content(doc.body)))
+  sb.write_string("\n")
+  for id in doc.elements() {
+    match doc.get_attr(id, "id") {
+      Some(v) =>
+        if v != "" {
+          sb.write_string(v)
+          sb.write_string("\t")
+          sb.write_string(sanitize_text(doc.text_content(id)))
+          sb.write_string("\n")
+        }
+      None => ()
+    }
+  }
+  let s = sb.to_string()
+  if s.length() > 200000 {
+    return
+  }
+  let b = to_byte_array(s)
+  let _ = app_publish_text(b, b.length())
+}
+
+fn sanitize_text(s : String) -> String {
+  let sb = StringBuilder()
+  for ch in s {
+    let c = ch.to_int()
+    if c == 10 || c == 13 || c == 9 {
+      sb.write_char(' ')
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.to_string()
+}

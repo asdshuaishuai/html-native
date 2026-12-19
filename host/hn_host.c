@@ -220,6 +220,10 @@ typedef struct {
   char daemon_buf[65536];
   size_t daemon_len;
 
+  /* M3 daemon text: latest DOM text snapshot published by engine */
+  char *dom_text;
+  size_t dom_text_len;
+
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
 
@@ -507,6 +511,47 @@ static bool json_field_num(const char *line, const char *key, double *out) {
   return true;
 }
 
+static wasm_trap_t *cb_app_publish_text(void *env, wasmtime_caller_t *caller,
+                                        const wasmtime_val_t *args, size_t nargs,
+                                        wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASM_I32;
+  results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/app.publish_text: guest memory export not found");
+  if (len < 0 || len > 262144 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) {
+    fprintf(stderr, "[hn:os] app.publish_text: bad ptr=%d len=%d\n", ptr, len);
+    return NULL;
+  }
+  char *nt = (char *)malloc((size_t)len + 1);
+  if (!nt) return NULL;
+  if (len > 0) memcpy(nt, base + (size_t)ptr, (size_t)len);
+  nt[len] = 0;
+  free(st->dom_text);
+  st->dom_text = nt;
+  st->dom_text_len = (size_t)len;
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
+static void json_escape_into(const char *in, char *out, size_t cap) {
+  size_t o = 0;
+  for (const unsigned char *p = (const unsigned char *)in; *p && o + 7 < cap; p++) {
+    if (*p == '"' || *p == '\\') { out[o++] = '\\'; out[o++] = (char)*p; }
+    else if (*p == '\n') { out[o++] = '\\'; out[o++] = 'n'; }
+    else if (*p == '\r') { out[o++] = '\\'; out[o++] = 'r'; }
+    else if (*p == '\t') { out[o++] = '\\'; out[o++] = 't'; }
+    else if (*p < 0x20) { o += (size_t)snprintf(out + o, cap - o, "\\u%04x", (unsigned)*p); }
+    else out[o++] = (char)*p;
+  }
+  if (cap) out[o < cap ? o : cap - 1] = 0;
+}
+
 static void daemon_handle_line(hn_host_t *st, const char *line) {
   char op[32] = {0};
   if (!json_field_str(line, "op", op, sizeof(op)) || !op[0]) {
@@ -574,6 +619,47 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
     daemon_respond(buf);
+  } else if (strcmp(op, "text") == 0) {
+    char elem[128] = {0};
+    json_field_str(line, "element", elem, sizeof(elem));
+    if (!st->dom_text) {
+      daemon_respond("{\"ok\":false,\"error\":\"text: no DOM text published yet\"}");
+      return;
+    }
+    const char *found = NULL;
+    if (!elem[0]) {
+      found = st->dom_text; // 无 element：返回整份快照（id\ttext 行）
+    } else {
+      size_t el = strlen(elem);
+      const char *p = st->dom_text;
+      while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+        if (ll > el && strncmp(p, elem, el) == 0 && p[el] == '\t') {
+          found = p + el + 1;
+          if (nl) {
+            static char tmp[65536];
+            size_t tl = ll - el - 1;
+            if (tl >= sizeof(tmp)) tl = sizeof(tmp) - 1;
+            memcpy(tmp, found, tl);
+            tmp[tl] = 0;
+            found = tmp;
+          }
+          break;
+        }
+        if (!nl) break;
+        p = nl + 1;
+      }
+    }
+    if (!found) {
+      daemon_respond("{\"ok\":false,\"error\":\"text: element not found\"}");
+      return;
+    }
+    static char esc[131072];
+    json_escape_into(found, esc, sizeof(esc));
+    static char resp[140000];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"text\":\"%s\"}", esc);
+    daemon_respond(resp);
   } else if (strcmp(op, "close") == 0) {
     st->exit_requested = true;
     daemon_respond("{\"ok\":true}");
@@ -3211,6 +3297,8 @@ static int run_guest(hn_host_t *st) {
        true, cb_event_next},
       {"hn:os/app", "sidecar_css", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32,
        true, cb_app_sidecar_css},
+      {"hn:os/app", "publish_text", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32,
+       true, cb_app_publish_text},
       {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,
        cb_text_available},
       {"hn:os/text", "shape",
