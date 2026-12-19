@@ -8,7 +8,7 @@ Protocol ops: ping / open / event / shot / close / list.
   are unsupported (see docs/phase1-network-agent.md §5).
 - No auth; intended for local agent/test use (not production).
 """
-import argparse, ctypes, json, os, select, signal, socket, ssl, struct, subprocess, sys, threading, time
+import argparse, ctypes, hashlib, hmac, json, os, select, signal, socket, ssl, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -107,7 +107,7 @@ def peer_uid_of(conn):
     return None
 
 class Daemon:
-    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None, peer_uid=None, same_uid=False, tls_cert=None, tls_key=None):
+    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None, peer_uid=None, same_uid=False, tls_cert=None, tls_key=None, capsule_key=None):
         self.apps = {}
         self.default_app_root = default_app_root
         self.default_allow = default_allow
@@ -115,6 +115,7 @@ class Daemon:
         self.token = token or os.environ.get("HN_DAEMON_TOKEN") or None
         self.peer_uid = peer_uid
         self.same_uid = same_uid
+        self.capsule_key = capsule_key or os.environ.get("HN_CAPSULE_KEY") or None
         self.tls_ctx = None
         if tls_cert and tls_key:
             self.tls_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -147,6 +148,11 @@ class Daemon:
             return True
         except Exception:
             return False
+
+    @staticmethod
+    def _canonical_capsule(cap):
+        payload = {k: v for k, v in cap.items() if k != "sig"}
+        return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     def _read_app_css(self, a):
         parts = []
@@ -312,6 +318,8 @@ class Daemon:
                 "css": self._read_app_css(a),
                 "instructions": instructions,
             }
+            if self.capsule_key:
+                capsule["sig"] = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(capsule), hashlib.sha256).hexdigest()
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as f:
@@ -330,6 +338,13 @@ class Daemon:
                 return {"ok": False, "error": "restore: read failed: %s" % e}
             if not isinstance(cap, dict) or "html" not in cap:
                 return {"ok": False, "error": "restore: not an hnapp capsule"}
+            if self.capsule_key:
+                sig = cap.get("sig")
+                if not sig:
+                    return {"ok": False, "error": "restore: missing signature"}
+                want = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(cap), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(str(sig), want):
+                    return {"ok": False, "error": "restore: bad signature"}
             app_id = req.get("id") or cap.get("id") or ("res%d" % (len(self.apps) + 1))
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
@@ -493,9 +508,10 @@ def main():
     ap.add_argument("--peer-uid", type=int, default=None, help="only accept peers with this uid (peer credential check)")
     ap.add_argument("--tls-cert", default=None, help="TLS server certificate (PEM) for encrypted Unix socket")
     ap.add_argument("--tls-key", default=None, help="TLS server private key (PEM)")
+    ap.add_argument("--capsule-key", default=None, help="HMAC key for .hnapp capsule signing/verification (default $HN_CAPSULE_KEY)")
     args = ap.parse_args()
     os.makedirs(os.path.dirname(args.socket), exist_ok=True)
-    Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid, args.tls_cert, args.tls_key).serve()
+    Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid, args.tls_cert, args.tls_key, args.capsule_key).serve()
 
 if __name__ == "__main__":
     main()
