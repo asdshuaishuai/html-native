@@ -81,18 +81,33 @@ fn main {
   // M4 纯 wasm 文本路径（opt-in）：<meta name="hn-font" content="Arial.ttf">；
   // 字体字节走 hn:os/app.asset，engine/font 解析/度量/光栅，不调用 hn:os/text。
   match manifest.get("hn-font") {
-    Some(name) => {
-      match load_asset(name) {
-        Some(fbytes) => {
-          match @font.Font::parse(fbytes) {
-            Some(f) => {
-              set_wasm_font(f)
-              log_str("text: wasm font loaded: " + name + " (" + fbytes.length().to_string() + " bytes)")
+    Some(spec) => {
+      let fonts : Array[@font.Font] = []
+      let names : Array[String] = []
+      for part in spec.split(",") {
+        let name = part.trim().to_owned()
+        if name == "" { continue }
+        match load_asset(name) {
+          Some(fbytes) => {
+            match @font.Font::parse(fbytes) {
+              Some(f) => {
+                fonts.push(f)
+                names.push(name + "(" + fbytes.length().to_string() + "B)")
+              }
+              None => log_str("text: wasm font parse failed: " + name)
             }
-            None => log_str("text: wasm font parse failed: " + name)
           }
+          None => log_str("text: wasm font asset missing: " + name)
         }
-        None => log_str("text: wasm font asset missing: " + name)
+      }
+      if fonts.length() > 0 {
+        set_wasm_fonts(fonts)
+        let mut joined = ""
+        for n in names {
+          if joined != "" { joined = joined + "," }
+          joined = joined + n
+        }
+        log_str("text: wasm fonts loaded: " + joined)
       }
     }
     None => ()

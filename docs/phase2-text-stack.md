@@ -12,6 +12,7 @@
   - 限制：CFF/OTF 无 glyf；复合点对齐不支持；无 hinting/抗锯齿精度仅 4×4；无字形图集/缓存。
 - **已接入引擎（opt-in）**：`<meta name="hn-font" content="Arial.ttf">` → `main` 经 `load_asset` 读字体字节并 `@font.Font::parse` → `shaper.mbt` 的 `wasm_font` 路径：`measure_text_styled` 用字体度量；`draw_text_run` 用 `raster_glyph`（字形缓存 `cp|size`）+ alpha 合成，**不调用宿主 `hn:os/text`**；无 `hn-font` 时默认仍走 CoreText。demo：`demos/font-wasm/demo.html`（app-root `/System/Library/Fonts/Supplemental`，Arial），截图文本正立可读（Hello, Arial — Éé 123 + 两行）；`demos/font-wasm/run_e2e.sh` 校验日志 `text: wasm font loaded: Arial.ttf` + PNG 非空。
   - **CJK**：`demos/font-wasm/cjk.html` 用 `Arial Unicode.ttf`（22MB，app-root `/System/Library/Fonts/Supplemental`）渲染「你好，Arial Unicode — 中文 123」+ 中文说明；`demos/font-wasm/run_e2e.sh` 同时校验 Latin（Arial）与 CJK（Arial Unicode）两例（截图 `screenshots/cjk.png`）；RSS ~127MB（字体 22MB 在 wasm 内存中）。
+  - **fallback 链**：`hn-font="Arial.ttf, Arial Unicode.ttf"`（`demos/font-wasm/fallback.html`）逐字符选第一个有 advance 的字体：Latin 用 Arial、CJK 用 Arial Unicode；度量/绘制/字形缓存 key 含字体索引；截图 `screenshots/fallback.png`（Hello 世界 — Éé 123）；`run_e2e.sh` 校验三例。
   - 限制：单字体无 fallback（Arial 无 CJK 时缺字形按 0.55×size 前进留空；CJK 需换 Arial Unicode 字体）；无 kerning/整形/hinting；仅 TTF glyf（CFF/OTF 未支持）；每帧按 run 逐字形查缓存/光栅（首帧慢）；字体字节从 app.asset 读取（demo 依赖 macOS 系统 Arial 路径，字体不入库）。
 
 ## 后续（未完成）

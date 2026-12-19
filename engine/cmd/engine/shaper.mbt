@@ -8,18 +8,28 @@ let glyph_cache : Map[String, @text.GlyphBitmap] = Map([])
 
 // M4 纯 wasm 文本路径（opt-in：<meta name="hn-font" content="Arial.ttf">）：
 // 字体字节经 hn:os/app.asset 加载，engine/font 度量/光栅；不依赖宿主 hn:os/text。
-let wasm_font : Ref[@font.Font?] = { val: None }
+let wasm_fonts : Ref[Array[@font.Font]] = { val: [] }
 let wasm_glyph_cache : Map[String, @font.RasterGlyph] = Map([])
 
-pub fn set_wasm_font(f : @font.Font) -> Unit {
-  wasm_font.val = Some(f)
+pub fn set_wasm_fonts(fs : Array[@font.Font]) -> Unit {
+  wasm_fonts.val = fs
 }
 
 fn wasm_font_ready() -> Bool {
-  match wasm_font.val {
-    Some(_) => true
-    None => false
+  wasm_fonts.val.length() > 0
+}
+
+/// 在 fallback 链中找第一个能覆盖 cp 的字体（advance 存在）；返回 (font, advance)。
+fn font_advance_for(fonts : Array[@font.Font], cp : Int) -> (Int, @font.Font, Int)? {
+  let mut i = 0
+  while i < fonts.length() {
+    match fonts[i].advance(cp) {
+      Some(a) => return Some((i, fonts[i], a))
+      None => ()
+    }
+    i += 1
   }
+  None
 }
 
 fn draw_alpha_bitmap(
@@ -59,7 +69,7 @@ fn draw_alpha_bitmap(
 
 fn draw_wasm_run(
   canvas : @render.Canvas,
-  f : @font.Font,
+  fonts : Array[@font.Font],
   text : String,
   x : Int,
   baseline : Int,
@@ -70,29 +80,30 @@ fn draw_wasm_run(
   let mut pen = x
   for ch in text {
     let cp = ch.to_int()
-    let key = cp.to_string() + "|" + fs.to_string()
-    match wasm_glyph_cache.get(key) {
-      Some(g) => {
-        draw_alpha_bitmap(canvas, g.alpha, g.width, g.height, pen + g.bearing_x, baseline - g.bearing_y, color)
-        pen += g.advance
-      }
-      None => {
-        match f.raster_glyph(cp, size_d) {
+    // fallback：链中第一个有 advance 的字体；有轮廓则绘制，无轮廓（空格）只推进。
+    match font_advance_for(fonts, cp) {
+      Some((fi, f, a)) => {
+        let key = cp.to_string() + "|" + fs.to_string() + "|" + fi.to_string()
+        let mut gopt : @font.RasterGlyph? = wasm_glyph_cache.get(key)
+        if gopt is None {
+          gopt = f.raster_glyph(cp, size_d)
+          match gopt {
+            Some(g) => wasm_glyph_cache.set(key, g)
+            None => ()
+          }
+        }
+        match gopt {
           Some(g) => {
-            wasm_glyph_cache.set(key, g)
             draw_alpha_bitmap(canvas, g.alpha, g.width, g.height, pen + g.bearing_x, baseline - g.bearing_y, color)
             pen += g.advance
           }
           None => {
-            // 空格/无轮廓：按 advance（缺失 0.55*fs）推进
-            let adv = match f.advance(cp) {
-              Some(a) => (Float::from_int(a) * Float::from_int(fs) / Float::from_int(f.units_per_em()) + (0.5 : Float)).to_int()
-              None => (Float::from_int(fs) * (0.55 : Float)).to_int()
-            }
+            let adv = (Float::from_int(a) * Float::from_int(fs) / Float::from_int(f.units_per_em()) + (0.5 : Float)).to_int()
             pen += adv.max(0)
           }
         }
       }
+      None => pen += (Float::from_int(fs) * (0.55 : Float)).to_int().max(0)
     }
   }
 }
@@ -277,12 +288,9 @@ pub fn draw_text_run(
   if color.a <= 0 {
     return
   }
-  match wasm_font.val {
-    Some(f) => {
-      draw_wasm_run(canvas, f, text, x, baseline, color, fs)
-      return
-    }
-    None => ()
+  if wasm_fonts.val.length() > 0 {
+    draw_wasm_run(canvas, wasm_fonts.val, text, x, baseline, color, fs)
+    return
   }
   let mut drew = false
   if host_text_available() {
@@ -318,15 +326,21 @@ pub fn draw_text_run(
 /// 布局文本度量：优先宿主 shape（ascent/descent/advance）；不可用/失败回退位图。
 pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.TextMetrics {
   let fs = if st.font_size < 1 { 1 } else { st.font_size }
-  match wasm_font.val {
-    Some(f) => {
-      let size_d = Float::from_int(fs).to_double()
-      let w = f.measure(text, size_d).to_int()
-      let asc = f.ascent_px(size_d).to_int().max(1)
-      let desc = f.descent_px(size_d).to_int().max(0)
-      return { width: w.max(0), height: (asc + desc).max(1), ascent: asc, descent: desc }
+  if wasm_fonts.val.length() > 0 {
+    let fonts = wasm_fonts.val
+    let f0 = fonts[0]
+    let size_d = Float::from_int(fs).to_double()
+    let mut w = 0.0
+    for ch in text {
+      let cp = ch.to_int()
+      match font_advance_for(fonts, cp) {
+        Some((_, f, a)) => w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+        None => w += size_d * 0.55
+      }
     }
-    None => ()
+    let asc = f0.ascent_px(size_d).to_int().max(1)
+    let desc = f0.descent_px(size_d).to_int().max(0)
+    return { width: w.to_int().max(0), height: (asc + desc).max(1), ascent: asc, descent: desc }
   }
   if host_text_available() {
     match shape_host_text(text, st.font_family, fs, st.font_weight, st.font_italic) {
