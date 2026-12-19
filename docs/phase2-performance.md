@@ -5,7 +5,7 @@
 ## 实测
 | 场景 | 元素 | parse | 首帧 paint | 稳态 | 备注 |
 |---|---:|---:|---:|---:|---|
-| `demos/bench/cards2000.html`（1280×900，`hn-bench=5`，cache off） | 8009 | 10–12 ms | **348 ms**（布局测量缓存 + 短 ASCII 宿主 fast path；此前 382–386） | **13.25 ms/帧（≈75 fps，稳态 60fps 达标）**（初版 81.25ms） | flex-wrap 未实现（单行 flex）；2000 卡 × 3 行文本（约 6000 text runs）；卡 `overflow:hidden` 使离屏子树可裁剪；无阴影变体 11 ms/帧；host total ≈0.5–0.9 s，RSS ≈102 MB |
+| `demos/bench/cards2000.html`（1280×900，`hn-bench=5`，cache off） | 8009 | 9–12 ms | **328 ms**（StyleView+IFC 缓存 + 测量缓存 + 短 ASCII fast path；此前 382–386） | **13.25 ms/帧（≈75 fps，稳态 60fps 达标）**（初版 81.25ms） | flex-wrap 未实现（单行 flex）；2000 卡 × 3 行文本（约 6000 text runs）；卡 `overflow:hidden` 使离屏子树可裁剪；无阴影变体 11 ms/帧；host total ≈0.5–0.9 s，RSS ≈102 MB |
 | `demos/pseudo3d/showcase.html`（1280×880） | 59 | ~0 | ~106 ms（warm；首轮冷启动可 300ms+） | hover 稳态 ~45 ms/帧；bench 动画 30.5 ms/帧（M2） | 文本 shaping 缓存命中；卡片组件缓存 |
 | `demos/css3d/demo.html`（760×460） | 19 | 3 ms | 33 ms | hover ~21 ms（events 稳态） | 3 张 transform 图层每帧离屏 + 透视合成（父级 perspective） |
 | `examples/inline-flow.html` | 19 | 0 | 19–20 ms | — | 文本/行内 |
@@ -19,10 +19,11 @@
 - 效果：2000 卡稳态 **81.25 → 19.25 → 13.75 ms/帧（≈73 fps，稳态 60fps 达标）**；无阴影变体 11ms；5 卡 8ms；首帧 453→382–386 ms（冷启动/首帧仍不达标）。对普通页面无回归（`spikes/parity` 10 例数值不变；`spikes/window` 146/114 全绿；native 103/103）。
 
 ## 冷启动首帧分解（`hn-bench` 时引擎日志 `perf: style_ms=… layout_ms=… paint_ms=…`）
-- 2000 卡（8009 元素）：**style 66ms / layout 272ms / paint 13ms**（首帧合计 ~351ms）。
-- 同页重复文本变体：style 66 / layout 171 / paint 14（唯一字符串 shape 贡献 ~100ms）。
+- 2000 卡（8009 元素）：**style 66ms / layout 248ms / paint 14ms**（首帧合计 ~328ms；缓存前 layout 272）。
+- 同页重复文本变体：style 67 / layout 129 / paint 13（IFC 缓存前 171；唯一字符串 shape 贡献 ~100ms）。
 - 无文本变体（2011 元素）：style 44 / layout 4 / paint 12 → 文本节点布局（6000 个 text node 的 IFC/token/measure）是首帧主因（~268ms），其中重复文本布局 ~171ms、唯一字符串宿主 shape ~100ms。
-- 优化候选：单行短文本整串 fast path（需处理 token run 语义/测试）、按 text+style+cw 缓存 IFC 结果、布局阶段延迟/批量 shape；`perf_log` 仅在 `hn-bench>1` 时打印。
+- 已做：布局期 StyleView 缓存（`compute_and_paint`，避免重复长度换算）→ layout 272→259ms；单文本节点 IFC 结果缓存（`inline.mbt` `ifc_cache`，key=text+样式+cw；重复文本 layout 171→129ms）→ 2000 卡 layout 248ms、首帧 328ms。测试仍 26/26。
+- 优化候选：单行短文本整串 fast path（需处理 token run 语义/测试；试做仅省 6ms 已回退）、布局阶段延迟/批量 shape、更细粒度 IFC 缓存；`perf_log` 仅在 `hn-bench>1` 时打印。
 
 ## 与 60fps 的差距 / 归因（待做）
 - **稳态**：2000 卡 13.75ms/帧（73fps）达标；5 卡 8ms 说明固定成本主要是整屏 clear + 可见卡绘制。

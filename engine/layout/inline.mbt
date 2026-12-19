@@ -474,6 +474,23 @@ fn is_inline_level(doc : @dom.Document, node : Int, get_style : (Int) -> StyleVi
   st.display != "none" && st.inline
 }
 
+struct CachedRun {
+  rx : Int
+  ry : Int
+  rbase : Int
+  w : Int
+  h : Int
+  text : String
+}
+
+struct CachedIfc {
+  runs : Array[CachedRun]
+  height : Int
+}
+
+// 单文本节点 IFC 结果缓存（key=text+相关样式+cw）：重复段落/标签只布局一次。
+let ifc_cache : Ref[Map[String, CachedIfc]] = { val: Map([]) }
+
 /// 布局一段连续行内子项；返回 IFC 总高度。
 fn layout_inline_group(
   doc : @dom.Document,
@@ -487,6 +504,29 @@ fn layout_inline_group(
   measure_text : (String, StyleView) -> TextMetrics,
   ctx : Ctx,
 ) -> Int {
+  let single_text = group.length() == 1 && doc.is_text(group[0])
+  let mut ckey = ""
+  if single_text {
+    ckey = doc.text_content(group[0]) + "|" + block_st.font_size.to_string() + "|" + block_st.font_family + "|" + block_st.font_weight.to_string() + "|" + block_st.font_italic.to_string() + "|" + block_st.line_height.to_string() + "|" + block_st.text_align + "|" + block_st.white_space + "|" + cw.to_string()
+    match ifc_cache.val.get(ckey) {
+      Some(c) => {
+        for r in c.runs {
+          ctx.runs.push({
+            node: group[0],
+            x: x + r.rx,
+            y: y + r.ry,
+            baseline: y + r.rbase,
+            width: r.w,
+            height: r.h,
+            text: r.text,
+          })
+        }
+        return c.height
+      }
+      None => ()
+    }
+  }
+  let run_start = ctx.runs.length()
   let pieces : Array[InlinePiece] = []
   for node in group {
     flatten_inline_node(doc, node, block_st, get_style, measure_text, pieces)
@@ -550,5 +590,16 @@ fn layout_inline_group(
     let h = place_inline_line(doc, block_node, line, x, cur_y, cw, align, get_style, measure_text, ctx)
     cur_y += h
   }
-  cur_y - y
+  let total_h = cur_y - y
+  if single_text && ctx.runs.length() > run_start && ifc_cache.val.length() < 5000 {
+    let crs : Array[CachedRun] = []
+    let mut i = run_start
+    while i < ctx.runs.length() {
+      let r = ctx.runs[i]
+      crs.push({ rx: r.x - x, ry: r.y - y, rbase: r.baseline - y, w: r.width, h: r.height, text: r.text })
+      i += 1
+    }
+    ifc_cache.val.set(ckey, { runs: crs, height: total_h })
+  }
+  total_h
 }

@@ -252,10 +252,19 @@ fn compute_and_paint(
     @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
   )
   let t1 = now_ms()
+  // 布局期 get_style 会被反复调用（盒/子项/度量）；缓存 StyleView 避免重复长度换算。
+  let layout_style_cache : Map[Int, @layout.StyleView] = Map([])
   let get_layout_style = fn(id : Int) -> @layout.StyleView {
-    match styles.get(id) {
-      Some(cs) => to_layout_style(cs, w, h)
-      None => @layout.StyleView::default()
+    match layout_style_cache.get(id) {
+      Some(v) => v
+      None => {
+        let v = match styles.get(id) {
+          Some(cs) => to_layout_style(cs, w, h)
+          None => @layout.StyleView::default()
+        }
+        layout_style_cache.set(id, v)
+        v
+      }
     }
   }
   let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text_styled)
