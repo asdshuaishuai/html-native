@@ -42,6 +42,7 @@
  * This file can also be included by a C shim with -DHN_HOST_NO_MAIN.
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -592,76 +593,190 @@ static void json_escape_into(const char *in, char *out, size_t cap) {
   if (cap) out[o < cap ? o : cap - 1] = 0;
 }
 
-/* Tiny arithmetic evaluator for daemon eval subset (numbers, + - * / %, parentheses, unary). */
-typedef struct { const char *p; int err; } eval_parser_t;
+/* Tiny JS-like expression evaluator for daemon eval subset:
+ * numbers, 'strings', true/false/null, + - * / % !, == != < <= > >=, && ||, parentheses.
+ * Returns a JS-like value string (numbers formatted; booleans true/false; + on strings concatenates). */
+typedef enum { EV_NUM, EV_STR, EV_BOOL, EV_NULL } ev_type_t;
+typedef struct { ev_type_t t; double n; int b; char s[512]; } ev_val_t;
+typedef struct { const char *p; int err; } ev_parser_t;
 
-static void eval_skip(eval_parser_t *e) {
+static void ev_skip(ev_parser_t *e) {
   while (*e->p == ' ' || *e->p == '\t' || *e->p == '\n' || *e->p == '\r') e->p++;
 }
 
-static double eval_expr(eval_parser_t *e);
+static ev_val_t ev_num(double v) { ev_val_t r; memset(&r, 0, sizeof(r)); r.t = EV_NUM; r.n = v; return r; }
+static ev_val_t ev_bool(int b) { ev_val_t r; memset(&r, 0, sizeof(r)); r.t = EV_BOOL; r.b = b ? 1 : 0; return r; }
+static ev_val_t ev_null(void) { ev_val_t r; memset(&r, 0, sizeof(r)); r.t = EV_NULL; return r; }
+static ev_val_t ev_str(const char *s) { ev_val_t r; memset(&r, 0, sizeof(r)); r.t = EV_STR; snprintf(r.s, sizeof(r.s), "%s", s); return r; }
 
-static double eval_factor(eval_parser_t *e) {
-  eval_skip(e);
+static bool ev_truthy(const ev_val_t *v) {
+  if (v->t == EV_NULL) return false;
+  if (v->t == EV_BOOL) return v->b != 0;
+  if (v->t == EV_NUM) return v->n != 0.0;
+  return v->s[0] != 0;
+}
+
+static void ev_to_str(const ev_val_t *v, char *out, size_t cap) {
+  if (v->t == EV_STR) snprintf(out, cap, "%s", v->s);
+  else if (v->t == EV_BOOL) snprintf(out, cap, "%s", v->b ? "true" : "false");
+  else if (v->t == EV_NULL) snprintf(out, cap, "null");
+  else if (fabs(v->n - round(v->n)) < 1e-9 && fabs(v->n) < 1e15) snprintf(out, cap, "%.0f", v->n);
+  else snprintf(out, cap, "%.12g", v->n);
+}
+
+static ev_val_t ev_expr(ev_parser_t *e);
+
+static ev_val_t ev_factor(ev_parser_t *e) {
+  ev_skip(e);
   if (*e->p == '(') {
     e->p++;
-    double v = eval_expr(e);
-    eval_skip(e);
-    if (*e->p != ')') { e->err = 1; return 0; }
+    ev_val_t v = ev_expr(e);
+    ev_skip(e);
+    if (*e->p != ')') { e->err = 1; return ev_num(0); }
     e->p++;
     return v;
   }
+  if (*e->p == '!' ) {
+    e->p++;
+    ev_val_t v = ev_factor(e);
+    return ev_bool(!ev_truthy(&v));
+  }
   if (*e->p == '-' || *e->p == '+') {
     char op = *e->p++;
-    double v = eval_factor(e);
-    return op == '-' ? -v : v;
+    ev_val_t v = ev_factor(e);
+    if (v.t != EV_NUM) { e->err = 1; return ev_num(0); }
+    return ev_num(op == '-' ? -v.n : v.n);
   }
+  if (*e->p == '"' || *e->p == '\'') {
+    char q = *e->p++;
+    char buf[512];
+    size_t o = 0;
+    while (*e->p && *e->p != q && o + 2 < sizeof(buf)) {
+      char c = *e->p++;
+      if (c == '\\' && *e->p) {
+        c = *e->p++;
+        if (c == 'n') c = '\n';
+        else if (c == 't') c = '\t';
+      }
+      buf[o++] = c;
+    }
+    if (*e->p != q) { e->err = 1; return ev_num(0); }
+    e->p++;
+    buf[o] = 0;
+    return ev_str(buf);
+  }
+  if (!strncmp(e->p, "true", 4) && !isalnum((unsigned char)e->p[4])) { e->p += 4; return ev_bool(1); }
+  if (!strncmp(e->p, "false", 5) && !isalnum((unsigned char)e->p[5])) { e->p += 5; return ev_bool(0); }
+  if (!strncmp(e->p, "null", 4) && !isalnum((unsigned char)e->p[4])) { e->p += 4; return ev_null(); }
   char *end = NULL;
   errno = 0;
   double v = strtod(e->p, &end);
-  if (end == e->p || errno) { e->err = 1; return 0; }
+  if (end == e->p || errno) { e->err = 1; return ev_num(0); }
   e->p = end;
-  return v;
+  return ev_num(v);
 }
 
-static double eval_term(eval_parser_t *e) {
-  double v = eval_factor(e);
+static ev_val_t ev_term(ev_parser_t *e) {
+  ev_val_t v = ev_factor(e);
   for (;;) {
-    eval_skip(e);
+    ev_skip(e);
     char op = *e->p;
     if (op != '*' && op != '/' && op != '%') break;
     e->p++;
-    double r = eval_factor(e);
-    if (op == '*') v *= r;
-    else if (op == '/') { if (r == 0) { e->err = 1; return 0; } v /= r; }
-    else { if (r == 0) { e->err = 1; return 0; } v = fmod(v, r); }
+    ev_val_t r = ev_factor(e);
+    if (v.t != EV_NUM || r.t != EV_NUM) { e->err = 1; return ev_num(0); }
+    if (op == '*') v.n *= r.n;
+    else if (op == '/') { if (r.n == 0) { e->err = 1; return ev_num(0); } v.n /= r.n; }
+    else { if (r.n == 0) { e->err = 1; return ev_num(0); } v.n = fmod(v.n, r.n); }
   }
   return v;
 }
 
-static double eval_expr(eval_parser_t *e) {
-  double v = eval_term(e);
+static ev_val_t ev_add(ev_parser_t *e) {
+  ev_val_t v = ev_term(e);
   for (;;) {
-    eval_skip(e);
+    ev_skip(e);
     char op = *e->p;
     if (op != '+' && op != '-') break;
     e->p++;
-    double r = eval_term(e);
-    if (op == '+') v += r; else v -= r;
+    ev_val_t r = ev_term(e);
+    if (op == '+') {
+      if (v.t == EV_STR || r.t == EV_STR) {
+        char a[512], b[512], c[512];
+        ev_to_str(&v, a, sizeof(a));
+        ev_to_str(&r, b, sizeof(b));
+        snprintf(c, sizeof(c), "%s%s", a, b);
+        v = ev_str(c);
+      } else if (v.t == EV_NUM && r.t == EV_NUM) {
+        v.n += r.n;
+      } else { e->err = 1; return ev_num(0); }
+    } else {
+      if (v.t != EV_NUM || r.t != EV_NUM) { e->err = 1; return ev_num(0); }
+      v.n -= r.n;
+    }
   }
   return v;
 }
 
-static bool eval_arithmetic(const char *src, char *out, size_t cap) {
-  eval_parser_t e = {src, 0};
-  double v = eval_expr(&e);
-  eval_skip(&e);
-  if (e.err || *e.p != 0) return false;
-  if (fabs(v - round(v)) < 1e-9 && fabs(v) < 1e15) {
-    snprintf(out, cap, "%.0f", v);
-  } else {
-    snprintf(out, cap, "%.12g", v);
+static ev_val_t ev_rel(ev_parser_t *e) {
+  ev_val_t v = ev_add(e);
+  for (;;) {
+    ev_skip(e);
+    int op = 0;
+    if (!strncmp(e->p, "==", 2)) { op = 1; e->p += 2; }
+    else if (!strncmp(e->p, "!=", 2)) { op = 2; e->p += 2; }
+    else if (!strncmp(e->p, "<=", 2)) { op = 3; e->p += 2; }
+    else if (!strncmp(e->p, ">=", 2)) { op = 4; e->p += 2; }
+    else if (*e->p == '<') { op = 5; e->p++; }
+    else if (*e->p == '>') { op = 6; e->p++; }
+    else break;
+    ev_val_t r = ev_add(e);
+    int cmp = 0;
+    if (v.t == EV_STR && r.t == EV_STR) cmp = strcmp(v.s, r.s);
+    else if (v.t == EV_NUM && r.t == EV_NUM) cmp = v.n < r.n ? -1 : (v.n > r.n ? 1 : 0);
+    else { e->err = 1; return ev_num(0); }
+    if (op == 1) v = ev_bool(cmp == 0);
+    else if (op == 2) v = ev_bool(cmp != 0);
+    else if (op == 3) v = ev_bool(cmp <= 0);
+    else if (op == 4) v = ev_bool(cmp >= 0);
+    else if (op == 5) v = ev_bool(cmp < 0);
+    else v = ev_bool(cmp > 0);
   }
+  return v;
+}
+
+static ev_val_t ev_and(ev_parser_t *e) {
+  ev_val_t v = ev_rel(e);
+  for (;;) {
+    ev_skip(e);
+    if (strncmp(e->p, "&&", 2) != 0) break;
+    e->p += 2;
+    ev_val_t r = ev_rel(e);
+    if (!ev_truthy(&v)) { /* keep v */ } else { v = r; }
+  }
+  return v;
+}
+
+static ev_val_t ev_or(ev_parser_t *e) {
+  ev_val_t v = ev_and(e);
+  for (;;) {
+    ev_skip(e);
+    if (strncmp(e->p, "||", 2) != 0) break;
+    e->p += 2;
+    ev_val_t r = ev_and(e);
+    if (ev_truthy(&v)) { /* keep v */ } else { v = r; }
+  }
+  return v;
+}
+
+static ev_val_t ev_expr(ev_parser_t *e) { return ev_or(e); }
+
+static bool eval_expression(const char *src, char *out, size_t cap) {
+  ev_parser_t e = {src, 0};
+  ev_val_t v = ev_expr(&e);
+  ev_skip(&e);
+  if (e.err || *e.p != 0) return false;
+  ev_to_str(&v, out, cap);
   return true;
 }
 
@@ -747,8 +862,8 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       return;
     }
     char val[128] = {0};
-    if (!eval_arithmetic(js, val, sizeof(val))) {
-      daemon_respond("{\"ok\":false,\"error\":\"eval: unsupported expression (M3 subset: arithmetic only)\"}");
+    if (!eval_expression(js, val, sizeof(val))) {
+      daemon_respond("{\"ok\":false,\"error\":\"eval: unsupported expression (M3 subset: arithmetic/strings/comparisons)\"}");
       return;
     }
     char esc[256];
