@@ -40,6 +40,8 @@ try:
     check("text op returns swapped DOM text", r and r.get("ok") is True and r.get("text") and "placeholder" not in r.get("text", ""))
     send({"op": "dom", "id": "a"}); r = recv()
     check("dom op returns outline", r and r.get("ok") is True and "div#out" in r.get("dom", ""))
+    send({"op": "stats"}); r = recv()
+    check("stats sys_requests >= 1", r and r.get("ok") is True and r.get("sys_requests", 0) >= 1)
     send({"op": "eval", "id": "a", "js": "1"}); r = recv()
     check("unsupported op eval reports error", r and r.get("ok") is False and "error" in r)
     send({"op": "close"}); r = recv()

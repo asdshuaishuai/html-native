@@ -162,7 +162,7 @@ class Daemon:
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = na
             return {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
-        if op in ("event", "shot", "text", "dom"):
+        if op in ("event", "shot", "text", "dom", "stats"):
             app_id = req.get("id")
             a = self.apps.get(app_id)
             if not a:

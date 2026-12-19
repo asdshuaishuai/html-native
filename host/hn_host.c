@@ -226,6 +226,12 @@ typedef struct {
   char *dom_outline;
   size_t dom_outline_len;
 
+  /* M3 audit counters */
+  int sys_requests;
+  int sys_denied;
+  int net_requests;
+  int net_denied;
+
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
 
@@ -462,6 +468,8 @@ static bool write_png(const char *path, int32_t w, int32_t h,
 static bool write_ppm(const char *path, int32_t w, int32_t h,
                       const uint8_t *rgba, char *err, size_t err_sz);
 
+static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
+
 static void daemon_respond(const char *json) {
   fputs(json, stdout);
   fputc('\n', stdout);
@@ -649,6 +657,13 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     char buf[1200];
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
+    daemon_respond(buf);
+  } else if (strcmp(op, "stats") == 0) {
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+             "{\"ok\":true,\"sys_requests\":%d,\"sys_denied\":%d,\"net_requests\":%d,\"net_denied\":%d,\"policy\":\"%s\"}",
+             st->sys_requests, st->sys_denied, st->net_requests, st->net_denied,
+             sys_policy_mode == 1 ? "allow_all" : (sys_policy_mode == 0 ? "deny_all" : "list"));
     daemon_respond(buf);
   } else if (strcmp(op, "dom") == 0) {
     if (!st->dom_outline) {
@@ -2584,7 +2599,9 @@ static wasm_trap_t *cb_system_request(void *env, wasmtime_caller_t *caller,
     results[0].of.i32 = HN_ERR_NOT_FOUND;
     return NULL;
   }
+  st->sys_requests++;
   if (!sys_policy_allows(url + 6)) {
+    st->sys_denied++;
     fprintf(stderr, "[hn:os] system.request: denied by host policy: %s\n", url);
     results[0].of.i32 = HN_ERR_DENIED;
     return NULL;
@@ -2643,6 +2660,7 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
   hn_host_t *st = (hn_host_t *)env;
   int32_t host_ptr = args[0].of.i32, host_len = args[1].of.i32;
   int32_t port = args[2].of.i32;
+  st->net_requests++;
   uint8_t *base = NULL;
   size_t mem_size = 0;
   results[0].kind = WASMTIME_I32;
@@ -2668,6 +2686,7 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
   }
   const char *allow = net_allowlist(st);
   if (!net_host_allowed(allow, host)) {
+    st->net_denied++;
     fprintf(stderr,
             "[hn:os] net.connect host=\"%s\" port=%d -> -3 (denied by allowlist "
             "\"%s\")\n",

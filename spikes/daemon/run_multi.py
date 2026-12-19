@@ -58,6 +58,7 @@ try:
     r = call({"op": "text", "id": "c", "element": "o"}); check("text c updated inline", r and r.get("ok") is True and r.get("text") == "new-inline")
     r = call({"op": "close", "id": "c"}); check("close c", r and r.get("ok"))
     r = call({"op": "dom", "id": "a"}); check("dom a outline", r and r.get("ok") is True and "div#out" in r.get("dom", ""))
+    r = call({"op": "stats", "id": "a"}); check("stats a sys_requests >= 1", r and r.get("ok") is True and r.get("sys_requests", 0) >= 1)
     r = call({"op": "eval", "id": "a", "js": "1"}); check("eval unsupported error", r and r.get("ok") is False)
     r = call({"op": "event", "id": "nope", "kind": "click"}); check("unknown app error", r and r.get("ok") is False)
     r = call({"op": "close", "id": "a"}); check("close a", r and r.get("ok"))
