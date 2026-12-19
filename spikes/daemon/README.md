@@ -28,6 +28,6 @@
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
 `python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `spikes/daemon/out/hn-m3.sock`，或 `HN_SOCKET`）：
-`ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
+`ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`；`open -` 从 stdin 读 HTML）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
 
-不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/C99 风格 open/shot/event/text/dom/--element/--kind --target/update 路径重启/close（**15/15**）。
+不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/C99 风格 open/shot/event/text/dom/--element/--kind --target/update 路径重启/open - stdin HTML/close（**18/18**）。

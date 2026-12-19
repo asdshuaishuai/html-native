@@ -56,8 +56,13 @@ def main():
             app_id, path = a.a, a.b
         else:
             app_id, path = a.id, a.a
-        req = {"op": "open", "path": path, "w": a.w, "h": a.h, "app_root": a.app_root}
-        if app_id: req["id"] = app_id
+        if path == "-":
+            # C99 管道用法: cat foo.html | hn open -
+            html = sys.stdin.read()
+            req = {"op": "open", "html": html, "w": a.w, "h": a.h, "app_root": a.app_root}
+        else:
+            req = {"op": "open", "path": path, "w": a.w, "h": a.h, "app_root": a.app_root}
+        if app_id and app_id != "-": req["id"] = app_id
         if a.css:
             try:
                 with open(a.css, encoding="utf-8") as f:

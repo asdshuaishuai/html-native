@@ -38,6 +38,15 @@ try:
     time.sleep(0.4)
     rc, r = cli("text", "a", "box"); check("cli update loaded new page text", rc == 0 and r.get("ok") and "s" in r.get("text", ""))
     rc, r = cli("list"); check("cli list", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 1)
+    # C99 管道: echo html | hn open -
+    p = subprocess.run([sys.executable, "spikes/daemon/hn_cli.py", "--socket", sock, "open", "-"],
+                       cwd=ROOT, input="<div id=\"o\">stdin-hi</div>", capture_output=True, text=True)
+    try: r = json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception: r = {"_raw": p.stdout, "_err": p.stderr}
+    check("cli open - (stdin html)", p.returncode == 0 and r.get("ok") and r.get("id"))
+    sid = r.get("id")
+    rc, r = cli("text", sid, "o"); check("stdin app text", rc == 0 and r.get("ok") and r.get("text") == "stdin-hi")
+    rc, r = cli("close", sid); check("close stdin app", rc == 0 and r.get("ok"))
     rc, r = cli("close", "a"); check("cli close", rc == 0 and r.get("ok"))
     rc, r = cli("list"); check("cli list empty", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 0)
 finally:
