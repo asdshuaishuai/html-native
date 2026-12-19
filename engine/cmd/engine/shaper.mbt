@@ -364,6 +364,44 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     return { width: w.to_int().max(0), height: (asc + desc).max(1), ascent: asc, descent: desc }
   }
   if host_text_available() {
+    // 短 ASCII（≤12 字节）：宿主 fast path 本身就是逐字符 advance 求和（无 kerning）；
+    // 这里按字符调用 shape_host_text（字符级缓存）再求和，避免为每个唯一 token 调一次宿主。
+    let mut ascii = text.length() > 0 && text.length() <= 12
+    if ascii {
+      for ch in text {
+        let c = ch.to_int()
+        if c < 32 || c > 126 {
+          ascii = false
+          break
+        }
+      }
+    }
+    if ascii {
+      let mut total_q8 = 0
+      let mut asc_q8 = 0
+      let mut desc_q8 = 0
+      let mut ok = true
+      let mut first = true
+      for ch in text {
+        match shape_host_text(ch.to_string(), st.font_family, fs, st.font_weight, st.font_italic) {
+          Some(run) => {
+            total_q8 += run.total_advance_q8
+            if first {
+              asc_q8 = run.ascent_q8
+              desc_q8 = run.descent_q8
+              first = false
+            }
+          }
+          None => { ok = false; break }
+        }
+      }
+      if ok && !first {
+        let width = ((total_q8 + 128) / 256).max(0)
+        let asc = (asc_q8 + 128) / 256
+        let desc = (desc_q8 + 128) / 256
+        return { width, height: asc + desc, ascent: asc, descent: desc }
+      }
+    }
     match shape_host_text(text, st.font_family, fs, st.font_weight, st.font_italic) {
       Some(run) => {
         let width = ((run.total_advance_q8 + 128) / 256).max(0)
