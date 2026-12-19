@@ -140,10 +140,15 @@ class Daemon:
 
     def _spawn_resident(self, app_id, spec):
         try:
+            window = bool(spec.get("window", 0))
             a = App(app_id, spec["file"], int(spec.get("w", 360)), int(spec.get("h", 180)),
                     spec.get("app_root") or self.default_app_root,
-                    spec.get("allow_host") or self.default_allow)
-            if not a.ping().get("ok"):
+                    spec.get("allow_host") or self.default_allow, False, window)
+            if window:
+                time.sleep(0.35)
+                if a.proc.poll() is not None:
+                    return False
+            elif not a.ping().get("ok"):
                 a.close(); return False
             self.apps[app_id] = a
             return True
@@ -502,8 +507,7 @@ class Daemon:
                 self._save_resident()
             return {"ok": True}
         if op == "resident":
-            if req.get("window"):
-                return {"ok": False, "error": "resident: window apps unsupported in M3 subset"}
+            window = bool(req.get("window", 0)) or (req.get("headless", 1) == 0)
             app_id = req.get("id") or ("res%d" % (len(self.resident) + 1))
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
@@ -514,15 +518,19 @@ class Daemon:
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
             try:
-                a = App(app_id, file, w, h, app_root, allow)
+                a = App(app_id, file, w, h, app_root, allow, False, window)
             except Exception as e:
                 return {"ok": False, "error": "spawn failed: %s" % e}
-            if not a.ping().get("ok"):
+            if window:
+                time.sleep(0.35)
+                if a.proc.poll() is not None:
+                    return {"ok": False, "error": "window child exited early"}
+            elif not a.ping().get("ok"):
                 a.close(); return {"ok": False, "error": "child ping failed"}
             self.apps[app_id] = a
-            self.resident[app_id] = {"file": file, "w": w, "h": h, "app_root": app_root, "allow_host": allow}
+            self.resident[app_id] = {"file": file, "w": w, "h": h, "app_root": app_root, "allow_host": allow, "window": window}
             self._save_resident()
-            return {"ok": True, "id": app_id, "kind": "headless", "resident": True, "w": w, "h": h, "pid": a.pid}
+            return {"ok": True, "id": app_id, "kind": "window" if window else "headless", "resident": True, "w": w, "h": h, "pid": a.pid}
         return {"ok": False, "error": "unknown op"}
 
     def _serve_conn(self, conn):

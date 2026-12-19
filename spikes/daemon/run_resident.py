@@ -43,6 +43,14 @@ try:
     r = call({"op": "shot", "id": "r", "path": f"{OUT}/resident_after.png"})
     check("resident shot after restart", r and r.get("ok"))
     r = call({"op": "close", "id": "r"}); check("resident close", r and r.get("ok"))
+    # window resident: 重启后重开为 window
+    r = call({"op": "resident", "id": "rw", "file": "examples/hx-test-load.html", "w": 320, "h": 140, "window": 1})
+    check("resident window create", r and r.get("ok") and r.get("kind") == "window")
+    stop(d, s, f)
+    d, s, f, call = start()
+    r = call({"op": "list"})
+    check("window resident reopened after restart", r and r.get("ok") and any(a.get("id") == "rw" and a.get("kind") == "window" for a in r.get("apps", [])))
+    r = call({"op": "close", "id": "rw"}); check("window resident close", r and r.get("ok"))
     r = call({"op": "list"}); check("list empty after close", r and r.get("ok") and len(r.get("apps", [])) == 0)
     stop(d, s, f)
 finally:

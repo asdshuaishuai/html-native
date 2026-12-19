@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第二十八轮续作更新**：window resident（`resident {window:1}` 真窗 + 重启重开；run_resident 9/9）。
+>
 > **2026-12-19 第二十七轮续作更新**：daemon `dom` 响应改为 `{"dom":[...]}` 数组（对齐 C99）；e2e 18/multi 28/cli 26 保持。
 >
 > **2026-12-19 第二十六轮续作更新**：applet 槽位补 C99 字段 `appId`/`lastSeen`（run_applet 11/11）。
