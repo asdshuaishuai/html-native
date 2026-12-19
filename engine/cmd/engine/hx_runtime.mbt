@@ -168,6 +168,19 @@ fn resolve_location(base : @net.Url, loc : String) -> String? {
   Some("http://" + hostport + dir + l)
 }
 
+fn gunzip_body(b : Bytes) -> Bytes? {
+  let src : FixedArray[Byte] = FixedArray::make(b.length(), 0)
+  for i = 0; i < b.length(); i = i + 1 {
+    src[i] = b[i]
+  }
+  let out : FixedArray[Byte] = FixedArray::make(4 * 1024 * 1024, 0)
+  let n = net_gunzip(src, src.length(), out, out.length())
+  if n <= 0 {
+    return None
+  }
+  Some(Bytes::from_array(out[0:n]))
+}
+
 fn http_fetch(url : String, method : String, body : String, headers : Array[(String, String)]) -> String? {
   let mut cur_url = url
   let mut cur_method = method
@@ -273,6 +286,20 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
               return None
             }
             log_str("hx: http " + r.status.to_string() + " " + cur_method + " " + cur_url + " bytes=" + r.body.length().to_string())
+            // Content-Encoding: gzip → host zlib 解压（≤4MiB）
+            match @net.header(r, "content-encoding") {
+              Some(ce) =>
+                if ce.to_lower().contains("gzip") {
+                  match gunzip_body(r.body) {
+                    Some(dec) => return Some(@utf8.decode_lossy(dec))
+                    None => {
+                      log_str("hx: gzip decode failed url=" + cur_url)
+                      return None
+                    }
+                  }
+                }
+              None => ()
+            }
             return Some(@net.body_text(r))
           }
           None => {

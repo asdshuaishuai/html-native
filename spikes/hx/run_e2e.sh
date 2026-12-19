@@ -112,6 +112,8 @@ check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/
 run httpvals spikes/hx/http-vals.html 420 140 "" . --allow-host 127.0.0.1,localhost
 check "hx-vals appended to query" "grepq httpvals 'hx: GET http://127.0.0.1:18080/echo.*v=1.*ok=true'"
 check "hx-headers sent (server echo hdr=abc)" "grepq httpvals 'hdr=abc'"
+run httpgzip spikes/hx/http-gzip.html 420 140 "" . --allow-host 127.0.0.1,localhost
+check "gzip response decoded" "grepq httpgzip 'hx: GET http://127.0.0.1:18080/gzip.*ok=true text=\"gzip-body-ok\"'" 
 run httpdeny spikes/hx/http.html 420 200 "" .
 check "deny: connect rejected (-3)" "grepq httpdeny 'net.connect failed rc=-3'"
 check "deny: no hx ok" "! grepq httpdeny 'ok=true'"

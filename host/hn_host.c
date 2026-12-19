@@ -43,6 +43,7 @@
  */
 
 #include <ctype.h>
+#include <zlib.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -3081,6 +3082,35 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static wasm_trap_t *cb_net_gunzip(void *env, wasmtime_caller_t *caller,
+                                  const wasmtime_val_t *args, size_t nargs,
+                                  wasmtime_val_t *results, size_t nresults) {
+  (void)env; (void)nargs; (void)nresults;
+  int32_t in_ptr = args[0].of.i32, in_len = args[1].of.i32;
+  int32_t out_ptr = args[2].of.i32, out_cap = args[3].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = -1;
+  if (!caller_memory(caller, &base, &mem_size)) return NULL;
+  if (in_len < 0 || out_cap < 0 || !range_ok(mem_size, in_ptr, in_len) || !range_ok(mem_size, out_ptr, out_cap)) return NULL;
+  z_stream zs;
+  memset(&zs, 0, sizeof(zs));
+  if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) return NULL;
+  zs.next_in = base + (size_t)in_ptr;
+  zs.avail_in = (uInt)in_len;
+  zs.next_out = base + (size_t)out_ptr;
+  zs.avail_out = (uInt)out_cap;
+  int rc = inflate(&zs, Z_FINISH);
+  if (rc == Z_STREAM_END) {
+    results[0].of.i32 = (int32_t)zs.total_out;
+  } else {
+    results[0].of.i32 = -2;
+  }
+  inflateEnd(&zs);
+  return NULL;
+}
+
 static wasm_trap_t *cb_net_read(void *env, wasmtime_caller_t *caller,
                                 const wasmtime_val_t *args, size_t nargs,
                                 wasmtime_val_t *results, size_t nresults) {
@@ -3658,6 +3688,8 @@ static int run_guest(hn_host_t *st) {
       {"hn:os/net", "connect",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_connect},
+      {"hn:os/net", "gunzip", {WASM_I32, WASM_I32, WASM_I32, WASM_I32}, 4, WASM_I32,
+       true, cb_net_gunzip},
       {"hn:os/net", "read",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_read},

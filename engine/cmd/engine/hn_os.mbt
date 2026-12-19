@@ -142,3 +142,7 @@ pub fn app_publish_dom(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/a
 #unsafe_skip_stub_check
 #borrow(data)
 pub fn app_publish_dump(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_dump"
+
+#unsafe_skip_stub_check
+#borrow(data, out)
+pub fn net_gunzip(data : FixedArray[Byte], len : Int32, out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/net" "gunzip"
