@@ -154,6 +154,8 @@ if [ -n "${HSPID:-}" ]; then
   check "https GET (TLS) ok" "grepq httphttps 'hx: GET https://127.0.0.1:18443/get.*ok=true.*hello-get'"
   run httphttpska spikes/hx/http-https-ka.html 420 160 "" . --allow-host 127.0.0.1,localhost --tls-insecure
   check "https keep-alive: second request reuses TLS fd" "grepq httphttpska 'reuse keep-alive fd='"
+  run httphttpsca spikes/hx/http-https.html 420 140 "" . --allow-host 127.0.0.1,localhost --tls-ca "$OUT/https/cert.pem"
+  check "https with --tls-ca verifies self-signed cert (SAN IP) ok" "grepq httphttpsca 'hx: GET https://127.0.0.1:18443/get.*ok=true.*hello-get'"
   run httphttpsverify spikes/hx/http-https.html 420 140 "" . --allow-host 127.0.0.1,localhost
   check "https self-signed rejected without --tls-insecure" "grepq httphttpsverify 'tls.connect.*-> -1' && ! grepq httphttpsverify 'ok=true'"
 else

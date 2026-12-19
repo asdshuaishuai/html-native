@@ -34,7 +34,7 @@
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
 - **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点），但 `Document::is_attached` 已加入，`by_id`/`elements`/`elements_by_*` 只返回附着节点（`outerHTML` 后旧 id 不再命中；hx 局部过滤已删，改用 doc 方法）。`Document::insert_before(parent, child, at)` 已实现（DOM 变更后重算 `elem_index`/`elem_count`）；hx 的 prepend/outerHTML 改用 `insert_before`（多节点顺序由测试覆盖），不再用 append/detach 变通。仍无节点真删除（ghost 留在 nodes 数组）/`elem_index` 仅在 detach/insert 时重算。
-- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **50/50**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **51/51**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
 ## 4. 验证
@@ -42,7 +42,7 @@
 | 项 | 结果 |
 |---|---|
 | `cd engine && moon test --target native` | **104/104**（M2 89 + net 8 + hx 7） |
-| `spikes/hx/run_e2e.sh --no-build` | **50/50**（sys:// hx 6 场景 + http allow/deny/manifest/redirect/gzip/keep-alive/IPv6 + **https/TLS**（自签 `--tls-insecure` 与默认校验拒绝）+ hx-vals/hx-headers + hn-system deny/路由白名单 + hn-kv deny + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽 + `--sys-policy-locked` 仅宿主能力策略 + `--sys-policy-token` 能力令牌） |
+| `spikes/hx/run_e2e.sh --no-build` | **51/51**（sys:// hx 6 场景 + http allow/deny/manifest/redirect/gzip/keep-alive/IPv6 + **https/TLS**（自签 `--tls-insecure` 与默认校验拒绝）+ hx-vals/hx-headers + hn-system deny/路由白名单 + hn-kv deny + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽 + `--sys-policy-locked` 仅宿主能力策略 + `--sys-policy-token` 能力令牌） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `python3 spikes/daemon/run_e2e.py` | **18/18**（`--daemon` stdin JSON-lines：ping/event(坐标/target id)/shot/text/dom/dump/applets/stats/eval 表达式/close + 点击后 hx 换入帧变化） |
 | `python3 spikes/daemon/run_multi.py` | **28/28**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/event target-id/shot/inline html open+update 重启帧变化/text/dom/dump/stats/eval 表达式/close） |

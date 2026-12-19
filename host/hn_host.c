@@ -249,6 +249,7 @@ typedef struct {
   SSL *net_ssl[HN_NET_MAX_FDS + 1];
 #endif
   bool tls_insecure;
+  const char *tls_ca_path;
 
   /* timings */
   int64_t t_start_ns;
@@ -3193,7 +3194,14 @@ static wasm_trap_t *cb_net_tls_connect(void *env, wasmtime_caller_t *caller,
   if (slot <= 0) { results[0].of.i32 = slot; return NULL; }
   if (!st->tls_ctx) {
     st->tls_ctx = SSL_CTX_new(TLS_client_method());
-    if (st->tls_ctx) SSL_CTX_set_default_verify_paths(st->tls_ctx);
+    if (st->tls_ctx) {
+      if (st->tls_ca_path) {
+        if (SSL_CTX_load_verify_locations(st->tls_ctx, st->tls_ca_path, NULL) != 1)
+          fprintf(stderr, "[hn:os] tls: load CA %s failed\n", st->tls_ca_path);
+      } else {
+        SSL_CTX_set_default_verify_paths(st->tls_ctx);
+      }
+    }
   }
   if (!st->tls_ctx) {
     fprintf(stderr, "[hn:os] tls.connect: SSL_CTX_new failed\n");
@@ -3475,6 +3483,7 @@ static void print_usage(FILE *out, const char *argv0) {
           "                      --window/--events mode optional present limit)\n"
           "  --window            open a native macOS window and run the event loop\n"
           "  --extra-css <file>  append CSS after sidecar <page>.css\n"
+          "  --tls-ca <file>     verify TLS server cert against this CA bundle (PEM)\n"
           "  --tls-insecure      skip TLS certificate/hostname verification (tests only)\n"
           "  --daemon            stdin JSON-lines subset (ping/event/shot/text/dom/dump/stats/eval/close; headless, --page)\n"
           "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
@@ -3560,6 +3569,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       snprintf(sys_policy_token, sizeof(sys_policy_token), "%s", argv[++i]);
     } else if (strcmp(a, "--sys-policy-locked") == 0) {
       sys_policy_locked = true;
+    } else if (strcmp(a, "--tls-ca") == 0 && i + 1 < argc) {
+      st->tls_ca_path = argv[++i];
     } else if (strcmp(a, "--tls-insecure") == 0) {
       st->tls_insecure = true;
     } else if (strcmp(a, "--daemon") == 0) {

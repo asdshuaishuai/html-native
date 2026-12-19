@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第三十四轮续作更新**：host `--tls-ca <PEM>` 私有 CA 校验（自签 cert 作为 CA + SAN IP 验证通过；hx 51/51）。
+>
 > **2026-12-19 第三十三轮续作更新**：host `--sys-policy-token` + manifest `hn-system-token` 能力令牌（缺失/错误拒绝并回退基策略；hx 50/50）；switch gate 增补平台（FAIL）与安全（PASS）检查。
 >
 > **2026-12-19 第三十二轮续作更新**：**默认 wasm 文本切换**（内置 Noto Sans SC Regular/Bold；`hn-text=host` 回宿主）；字形光栅改扫描线 span 积分（default paint 42→6ms；inline-flow 211→24ms；bench 默认 wasm 稳态 12.0ms/冷启动 256ms）；gate 20/20；parity 文本感知核心仍 2 PASS/6 PARTIAL/0 core FAIL；switch gate criterion 4 改跑 gate.py 并通过。
