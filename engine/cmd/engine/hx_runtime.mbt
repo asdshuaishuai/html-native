@@ -142,7 +142,7 @@ fn resolve_location(base : @net.Url, loc : String) -> String? {
   Some("http://" + hostport + dir + l)
 }
 
-fn http_fetch(url : String, method : String, body : String) -> String? {
+fn http_fetch(url : String, method : String, body : String, headers : Array[(String, String)]) -> String? {
   let mut cur_url = url
   let mut cur_method = method
   let mut cur_body = body
@@ -154,7 +154,7 @@ fn http_fetch(url : String, method : String, body : String) -> String? {
           log_str("hx: host not allowed by manifest hn-net: " + u.host)
           return None
         }
-        let req = @net.build_request(cur_method, u, cur_body)
+        let req = @net.build_request_with_headers(cur_method, u, cur_body, headers)
         let rb = to_byte_array(req)
         let hb = to_byte_array(u.host)
         let fd = net_connect(hb, hb.length(), u.port)
@@ -264,11 +264,11 @@ fn http_fetch(url : String, method : String, body : String) -> String? {
   None
 }
 
-pub fn hx_fetch(url : String, method : String, body : String) -> String? {
+pub fn hx_fetch(url : String, method : String, body : String, headers : Array[(String, String)]) -> String? {
   if url.length() >= 6 && url[0:6].to_string() == "sys://" {
     system_fetch(url, body)
   } else if url.length() >= 7 && url[0:7].to_string() == "http://" {
-    http_fetch(url, method, body)
+    http_fetch(url, method, body, headers)
   } else {
     log_str("hx: fetch unsupported scheme: \"" + url + "\"")
     None
@@ -296,7 +296,33 @@ fn hx_perform_node(doc : @dom.Document, carrier : Int) -> Bool {
     None => false
   }
   let method = if is_post { "POST" } else { "GET" }
-  let form = @hx.form_encode(doc)
+  let mut form = @hx.form_encode(doc)
+  // hx-vals：JSON 对象，编码为额外表单字段（GET 拼 query / POST 拼 body）。
+  match doc.get_attr(carrier, "hx-vals") {
+    Some(v) => {
+      match @hx.parse_json_object(v) {
+        Some(kvs) => {
+          for (k, vv) in kvs {
+            if form != "" { form = form + "&" }
+            form = form + @hx.url_encode(k) + "=" + @hx.url_encode(vv)
+          }
+        }
+        None => log_str("hx: bad hx-vals JSON: " + v)
+      }
+    }
+    None => ()
+  }
+  // hx-headers：JSON 对象 → 自定义请求头（仅 http://）。
+  let headers : Array[(String, String)] = []
+  match doc.get_attr(carrier, "hx-headers") {
+    Some(v) => {
+      match @hx.parse_json_object(v) {
+        Some(kvs) => for (k, vv) in kvs { headers.push((k, vv)) }
+        None => log_str("hx: bad hx-headers JSON: " + v)
+      }
+    }
+    None => ()
+  }
   let req_url = if is_post { url0 } else { @hx.join_query(url0, form) }
   let body = if is_post { form } else { "" }
   let target_attr = match doc.get_attr(carrier, "hx-target") { Some(v) => v; None => "" }
@@ -307,7 +333,7 @@ fn hx_perform_node(doc : @dom.Document, carrier : Int) -> Bool {
     return false
   }
   let mode = @hx.swap_mode(swap_attr)
-  let frag = match hx_fetch(req_url, method, body) {
+  let frag = match hx_fetch(req_url, method, body, headers) {
     Some(f) => f
     None => return false
   }

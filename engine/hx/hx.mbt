@@ -385,3 +385,90 @@ pub fn apply_swap(doc : @dom.Document, target : Int, mode : Int, fragment_html :
     true
   }
 }
+
+
+/// 极简 JSON object 解析（hx-vals / hx-headers）：字符串/数字/布尔/空对象；返回保序键值对。
+pub fn parse_json_object(src : String) -> Array[(String, String)]? {
+  let s = src.trim().to_owned()
+  if s.length() < 2 || s[0] != '{' {
+    return None
+  }
+  let out : Array[(String, String)] = []
+  let mut i = 1
+  let n = s.length()
+  fn skip_ws(s : String, i : Int) -> Int {
+    let mut j = i
+    while j < s.length() {
+      let c = s[j].to_int()
+      if c == 32 || c == 9 || c == 10 || c == 13 { j += 1 } else { break }
+    }
+    j
+  }
+  fn read_str(s : String, i : Int) -> (String, Int)? {
+    if i >= s.length() || s[i] != '"' {
+      return None
+    }
+    let sb = StringBuilder()
+    let mut j = i + 1
+    while j < s.length() {
+      let ch = s[j]
+      let c = ch.to_int()
+      if c == 34 {
+        return Some((sb.to_string(), j + 1))
+      }
+      if c == 92 && j + 1 < s.length() {
+        let e = s[j + 1]
+        let ec = e.to_int()
+        if ec == 110 { sb.write_char('\n') }
+        else if ec == 114 { sb.write_char('\r') }
+        else if ec == 116 { sb.write_char('\t') }
+        else { sb.write_char(e.to_int().unsafe_to_char()) }
+        j += 2
+        continue
+      }
+      sb.write_char(ch.to_int().unsafe_to_char())
+      j += 1
+    }
+    None
+  }
+  while i < n {
+    i = skip_ws(s, i)
+    if i >= n || s[i] == '}' {
+      return Some(out)
+    }
+    if s[i] == ',' {
+      i += 1
+      continue
+    }
+    match read_str(s, i) {
+      Some((k, ni)) => {
+        i = skip_ws(s, ni)
+        if i >= n || s[i] != ':' {
+          return None
+        }
+        i = skip_ws(s, i + 1)
+        if i >= n {
+          return None
+        }
+        let mut v = ""
+        if s[i] == '"' {
+          match read_str(s, i) {
+            Some((vv, vi)) => { v = vv; i = vi }
+            None => return None
+          }
+        } else {
+          let start = i
+          while i < n {
+            let c = s[i].to_int()
+            if c == 44 || c == 125 { break }
+            i += 1
+          }
+          v = s[start:i].trim().to_owned()
+        }
+        out.push((k, v))
+      }
+      None => return None
+    }
+  }
+  None
+}

@@ -117,6 +117,15 @@ pub fn parse_url(url : String) -> Url? {
 }
 
 pub fn build_request(method : String, url : Url, body : String) -> String {
+  build_request_with_headers(method, url, body, [])
+}
+
+pub fn build_request_with_headers(
+  method : String,
+  url : Url,
+  body : String,
+  headers : Array[(String, String)],
+) -> String {
   let m = if method == "" { "GET" } else { method.to_upper() }
   let sb = StringBuilder()
   sb.write_string(m)
@@ -129,6 +138,15 @@ pub fn build_request(method : String, url : Url, body : String) -> String {
     sb.write_string(url.port.to_string())
   }
   sb.write_string("\r\nConnection: close\r\nUser-Agent: hn-engine/0.1\r\n")
+  for (hk, hv) in headers {
+    // 防止 header 注入：跳过含 CR/LF 的键值
+    if hk != "" && !hk.contains("\r") && !hk.contains("\n") && !hv.contains("\r") && !hv.contains("\n") {
+      sb.write_string(hk)
+      sb.write_string(": ")
+      sb.write_string(hv)
+      sb.write_string("\r\n")
+    }
+  }
   let has_body = m != "GET" && m != "HEAD"
   let blen = @utf8.encode(body).length()
   if has_body {

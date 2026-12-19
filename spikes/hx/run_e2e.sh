@@ -104,7 +104,10 @@ check "allow: POST http ok (form body)" "grepq httpallow 'hx: POST http://127.0.
 check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_server.log') -eq 2 ]"
 run httpredirect spikes/hx/http-redirect.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "redirect 302 followed" "grepq httpredirect 'hx: redirect 302 http://127.0.0.1:18080/redirect -> http://127.0.0.1:18080/get\\?from=redir'"
-check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/get\\?from=redir\"'"
+check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/get\\?from=redir'"
+run httpvals spikes/hx/http-vals.html 420 140 "" . --allow-host 127.0.0.1,localhost
+check "hx-vals appended to query" "grepq httpvals 'hx: GET http://127.0.0.1:18080/echo.*v=1.*ok=true'"
+check "hx-headers sent (server echo hdr=abc)" "grepq httpvals 'hdr=abc'"
 run httpdeny spikes/hx/http.html 420 200 "" .
 check "deny: connect rejected (-3)" "grepq httpdeny 'net.connect failed rc=-3'"
 check "deny: no hx ok" "! grepq httpdeny 'ok=true'"

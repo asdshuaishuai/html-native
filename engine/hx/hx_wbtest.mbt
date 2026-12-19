@@ -118,3 +118,16 @@ test "apply_swap prepend/outer multi-node order" {
   assert_eq(doc.tag(kids[2]), "div")
   assert_eq(doc.get_attr(kids[2], "id"), Some("x"))
 }
+
+///|
+test "parse_json_object basic/escapes/bad" {
+  let o = parse_json_object("{\"a\":\"1\",\"b\":2,\"c\":true}").unwrap()
+  assert_eq(o.length(), 3)
+  assert_eq(o[0], ("a", "1"))
+  assert_eq(o[1], ("b", "2"))
+  assert_eq(o[2], ("c", "true"))
+  let e = parse_json_object("{\"k\":\"x\\\"y\"}").unwrap()
+  assert_eq(e[0].1, "x\"y")
+  assert_true(parse_json_object("not json") is None)
+  assert_true(parse_json_object("{}").unwrap().length() == 0)
+}

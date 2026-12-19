@@ -28,13 +28,13 @@
 
 ## 3. `hx-*` 运行时（`engine/hx` + `cmd/engine/hx_runtime.mbt`）
 
-- **属性**：`hx-get`/`hx-post`（post 优先）、`hx-target`（id、`#id`、`this`/缺省=载体自身）、`hx-swap`（innerHTML 默认 / append|beforeend / prepend|afterbegin / outerHTML）、`hx-trigger`（`load`、`click`（缺省）、`every Ns|Nms`；可组合如 `load every 8s`）、`hx-include`/`hx-vals`/`hx-headers`/`hx-confirm`/`hx-push-url` 未实现。
+- **属性**：`hx-get`/`hx-post`（post 优先）、`hx-target`（id、`#id`、`this`/缺省=载体自身）、`hx-swap`（innerHTML 默认 / append|beforeend / prepend|afterbegin / outerHTML）、`hx-trigger`（`load`、`click`（缺省）、`every Ns|Nms`；可组合如 `load every 8s`）、**`hx-vals`**（JSON 对象 → 额外表单字段，GET 拼 query/POST 拼 body）、**`hx-headers`**（JSON 对象 → 自定义 HTTP 请求头；含 CR/LF 的键值跳过；仅 http://）；`hx-include`/`hx-confirm`/`hx-push-url` 未实现。
 - **表单**：`form_encode` 按 C99 口径收集整文档 `input`（含 checkbox/radio checked、排除 submit/button/file）、`textarea`（value 属性或文本）；GET 拼到 query，POST 作 urlencoded body；**hx-test-post 已验证 form value → `sys://store/set` → `sys://store/get` 回显**。
 - **触发**：启动时 `hx_run_load` 快照一次（不重复触发自身；修掉最初每轮重跑导致 HTTP 请求 4 倍的问题）；`--events`/真窗点击命中最近 hx 载体，EV_UP 后执行并换入；`every` 在交互循环按虚拟时钟（`now_ms`）调度，headless `--events` 的 `wait` 可驱动；`hx-trigger="load every 8s"` 两者都生效。
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
 - **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点），但 `Document::is_attached` 已加入，`by_id`/`elements`/`elements_by_*` 只返回附着节点（`outerHTML` 后旧 id 不再命中；hx 局部过滤已删，改用 doc 方法）。`Document::insert_before(parent, child, at)` 已实现（DOM 变更后重算 `elem_index`/`elem_count`）；hx 的 prepend/outerHTML 改用 `insert_before`（多节点顺序由测试覆盖），不再用 append/detach 变通。仍无节点真删除（ghost 留在 nodes 数组）/`elem_index` 仅在 detach/insert 时重算。
-- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **33/33**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **35/35**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
 ## 4. 验证
@@ -42,7 +42,7 @@
 | 项 | 结果 |
 |---|---|
 | `cd engine && moon test --target native` | **104/104**（M2 89 + net 8 + hx 7） |
-| `spikes/hx/run_e2e.sh --no-build` | **33/33**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hn-system deny/路由白名单 + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽） |
+| `spikes/hx/run_e2e.sh --no-build` | **35/35**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hx-vals/hx-headers + hn-system deny/路由白名单 + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `python3 spikes/daemon/run_e2e.py` | **11/11**（`--daemon` stdin JSON-lines：ping/event/shot/text/dom/close + 点击后 hx 换入帧变化 + eval unsupported） |
 | `python3 spikes/daemon/run_multi.py` | **24/24**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/shot/inline html open+update 重启帧变化/text/dom/eval unsupported/close） |

@@ -102,3 +102,12 @@ test "parse_response strict status line" {
   assert_true(parse_response(bs("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")) is Some(_))
   assert_eq(parse_response(bs("HTTP/1.0 200 OK\r\n\r\n")).unwrap().status, 200)
 }
+
+///|
+test "build_request_with_headers + CRLF injection skipped" {
+  let u = Url::{ host: "h", port: 80, path: "/p" }
+  let r = build_request_with_headers("GET", u, "", [("X-Test", "abc"), ("Bad", "a\r\nInjected: 1")])
+  assert_true(r.contains("X-Test: abc\r\n"))
+  assert_false(r.contains("Injected"))
+  assert_true(r.contains("Connection: close\r\n"))
+}
