@@ -28,6 +28,14 @@ WASMTIME_PREFIX="${WASMTIME_PREFIX:-$(brew --prefix wasmtime 2>/dev/null || true
 [ -n "$WASMTIME_PREFIX" ] || WASMTIME_PREFIX=/opt/homebrew/opt/wasmtime
 PNG_PREFIX="${PNG_PREFIX:-$(brew --prefix libpng 2>/dev/null || true)}"
 [ -n "$PNG_PREFIX" ] || PNG_PREFIX=/opt/homebrew/opt/libpng
+OPENSSL_PREFIX="${OPENSSL_PREFIX:-$(brew --prefix openssl@3 2>/dev/null || true)}"
+[ -n "$OPENSSL_PREFIX" ] || OPENSSL_PREFIX=/opt/homebrew/opt/openssl@3
+TLS_CFLAGS=""
+TLS_LIBS=""
+if [ -f "$OPENSSL_PREFIX/include/openssl/ssl.h" ]; then
+  TLS_CFLAGS="-DHN_HAVE_TLS -I$OPENSSL_PREFIX/include"
+  TLS_LIBS="-L$OPENSSL_PREFIX/lib -lssl -lcrypto -Wl,-rpath,$OPENSSL_PREFIX/lib"
+fi
 
 if [ ! -f "$WASMTIME_PREFIX/include/wasmtime.h" ] || [ ! -f "$WASMTIME_PREFIX/lib/libwasmtime.a" ]; then
   echo "[build] wasmtime headers/libwasmtime.a not found under $WASMTIME_PREFIX" >&2
@@ -40,8 +48,8 @@ if [ ! -f "$PNG_PREFIX/include/png.h" ] && [ ! -f "$PNG_PREFIX/include/libpng16/
 fi
 
 CC="${CC:-cc}"
-CFLAGS="-O2 -Wall -Wextra -I$WASMTIME_PREFIX/include -I$PNG_PREFIX/include/libpng16"
-LIBS="$WASMTIME_PREFIX/lib/libwasmtime.a -L$PNG_PREFIX/lib -lpng16 -lz -lpthread -ldl -lm"
+CFLAGS="-O2 -Wall -Wextra -I$WASMTIME_PREFIX/include -I$PNG_PREFIX/include/libpng16 $TLS_CFLAGS"
+LIBS="$WASMTIME_PREFIX/lib/libwasmtime.a -L$PNG_PREFIX/lib -lpng16 -lz -lpthread -ldl -lm $TLS_LIBS"
 
 mkdir -p build
 

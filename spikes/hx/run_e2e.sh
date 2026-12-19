@@ -100,7 +100,19 @@ check "hn-kv=deny: no hx ok" "! grepq kvdeny 'ok=true'"
 echo "== hx http:// local server (allowlist / deny) =="
 python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
 SPID=$!
-trap 'kill $SPID 2>/dev/null' EXIT
+# HTTPS self-signed test server (--tls-insecure for local test only)
+mkdir -p "$OUT/https"
+if [ ! -f "$OUT/https/cert.pem" ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$OUT/https/key.pem" -out "$OUT/https/cert.pem" \
+    -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1 || true
+fi
+if [ -f "$OUT/https/cert.pem" ]; then
+  python3 spikes/hx/https_server.py 18443 "$OUT/https/cert.pem" "$OUT/https/key.pem" > "$OUT/https_server.log" 2>&1 &
+  HSPID=$!
+else
+  HSPID=""
+fi
+trap 'kill $SPID $HSPID 2>/dev/null' EXIT
 sleep 0.7
 run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
@@ -114,13 +126,21 @@ check "hx-vals appended to query" "grepq httpvals 'hx: GET http://127.0.0.1:1808
 check "hx-headers sent (server echo hdr=abc)" "grepq httpvals 'hdr=abc'"
 run httpgzip spikes/hx/http-gzip.html 420 140 "" . --allow-host 127.0.0.1,localhost
 check "gzip response decoded" "grepq httpgzip 'hx: GET http://127.0.0.1:18080/gzip.*ok=true text=\"gzip-body-ok\"'" 
+if [ -n "${HSPID:-}" ]; then
+  run httphttps spikes/hx/http-https.html 420 140 "" . --allow-host 127.0.0.1,localhost --tls-insecure
+  check "https GET (TLS) ok" "grepq httphttps 'hx: GET https://127.0.0.1:18443/get.*ok=true.*hello-get'"
+  run httphttpsverify spikes/hx/http-https.html 420 140 "" . --allow-host 127.0.0.1,localhost
+  check "https self-signed rejected without --tls-insecure" "grepq httphttpsverify 'tls.connect.*-> -1' && ! grepq httphttpsverify 'ok=true'"
+else
+  echo "  skip https (openssl cert generation unavailable)"
+fi
 run httpdeny spikes/hx/http.html 420 200 "" .
 check "deny: connect rejected (-3)" "grepq httpdeny 'net.connect failed rc=-3'"
 check "deny: no hx ok" "! grepq httpdeny 'ok=true'"
 run httpmanifest spikes/hx/http-manifest.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "manifest hn-net denies non-listed host in engine" "grepq httpmanifest 'host not allowed by manifest hn-net: 127.0.0.1'"
 check "manifest deny: no hx ok" "! grepq httpmanifest 'ok=true'"
-kill $SPID 2>/dev/null
+kill $SPID ${HSPID:-} 2>/dev/null
 trap - EXIT
 
 echo "== RESULT: $PASS passed, $FAIL failed"

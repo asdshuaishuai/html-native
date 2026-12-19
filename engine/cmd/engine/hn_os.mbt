@@ -117,6 +117,10 @@ pub fn system_request(
 pub fn net_connect(host : FixedArray[Byte], host_len : Int32, port : Int32) -> Int32 = "hn:os/net" "connect"
 
 #unsafe_skip_stub_check
+#borrow(host)
+pub fn net_tls_connect(host : FixedArray[Byte], host_len : Int32, port : Int32) -> Int32 = "hn:os/net" "tls_connect"
+
+#unsafe_skip_stub_check
 #borrow(out)
 pub fn net_read(fd : Int32, out : FixedArray[Byte], cap : Int32) -> Int32 = "hn:os/net" "read"
 

@@ -36,10 +36,14 @@ pub fn parse_url(url : String) -> Url? {
   if n < 8 {
     return None
   }
-  if url[0:7].to_string() != "http://" {
+  let secure = if n >= 8 && url[0:8].to_string() == "https://" {
+    true
+  } else if url[0:7].to_string() == "http://" {
+    false
+  } else {
     return None
   }
-  let rest = url[7:].to_owned()
+  let rest = if secure { url[8:].to_owned() } else { url[7:].to_owned() }
   let mut host_end = rest.length()
   let mut i = 0
   while i < rest.length() {
@@ -70,7 +74,7 @@ pub fn parse_url(url : String) -> Url? {
   }
   // port
   let mut host = hostport
-  let mut port = 80
+  let mut port = if secure { 443 } else { 80 }
   // 只有 1 个 ':' 时视为 host:port（IPv6 后置；多冒号拒绝）
   let mut colon : Int? = None
   let mut ncolon = 0

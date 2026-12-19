@@ -133,6 +133,7 @@
 | `hn:os/system` `set_policy` | `(routes_ptr, routes_len) -> i32` | 设置 host 侧 sys:// 策略：`*` 全允许、`deny`/`none` 全拒、逗号路由前缀白名单；host 默认 deny all；返回 0/-2/-4 |
 | `hn:os/system` `request` | `(url_ptr, url_len, body_ptr, body_len, out_ptr, out_cap) -> i32` | 处理 `sys://<route>`，返回 HTML 片段字节数（同 page 语义：完整长度 + 拷贝 min(cap,len)）；`-1` 未知路由/不支持、`-2` 参数非法、`-4` 缓冲非法 |
 | `hn:os/net` `connect` | `(host_ptr, host_len, port) -> i32` | 成功返回 fd>0；`-1` 失败/超时、`-2` 参数非法、`-3` 被 allowlist 拒绝 |
+| `hn:os/net` `tls_connect` | `(host_ptr, host_len, port) -> fd` | TCP + TLS（OpenSSL；默认校验证书/hostname；host `--tls-insecure` 测试用） |
 | `hn:os/net` `gunzip` | `(in_ptr, in_len, out_ptr, out_cap) -> i32` | zlib 解压 gzip 响应（`Content-Encoding: gzip`；≤4MiB；负值失败） |
 | `hn:os/net` `read` | `(fd, out_ptr, out_cap) -> i32` | 读若干字节；`0` = EOF；`-1` 错误（含超时/已关闭） |
 | `hn:os/net` `write` | `(fd, ptr, len) -> i32` | 写若干字节（可部分）；`-1` 错误 |

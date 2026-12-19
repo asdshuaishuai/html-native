@@ -44,6 +44,10 @@
 
 #include <ctype.h>
 #include <zlib.h>
+#ifdef HN_HAVE_TLS
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -240,6 +244,11 @@ typedef struct {
 
   /* M3 net fd table: slots 1..HN_NET_MAX_FDS -> host socket fd, -1 = free */
   int net_fds[HN_NET_MAX_FDS + 1];
+#ifdef HN_HAVE_TLS
+  SSL_CTX *tls_ctx;
+  SSL *net_ssl[HN_NET_MAX_FDS + 1];
+#endif
+  bool tls_insecure;
 
   /* timings */
   int64_t t_start_ns;
@@ -2926,47 +2935,15 @@ static int net_host_allowed(const char *list, const char *host) {
 
 static int64_t net_now_ms(void) { return now_ns() / 1000000LL; }
 
-static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
-                                   const wasmtime_val_t *args, size_t nargs,
-                                   wasmtime_val_t *results, size_t nresults) {
-  (void)nargs;
-  (void)nresults;
-  hn_host_t *st = (hn_host_t *)env;
-  int32_t host_ptr = args[0].of.i32, host_len = args[1].of.i32;
-  int32_t port = args[2].of.i32;
-  st->net_requests++;
-  uint8_t *base = NULL;
-  size_t mem_size = 0;
-  results[0].kind = WASMTIME_I32;
-  results[0].of.i32 = HN_NET_ERR_ARG;
-  if (!caller_memory(caller, &base, &mem_size))
-    return trap_from_msg("hn:os/net.connect: guest memory export not found");
-  if (host_len <= 0 || host_len > 255 || host_ptr < 0 ||
-      !range_ok(mem_size, host_ptr, host_len)) {
-    fprintf(stderr, "[hn:os] net.connect: bad host ptr=%d len=%d\n", host_ptr,
-            host_len);
-    return NULL;
-  }
-  char host[256];
-  memcpy(host, base + (size_t)host_ptr, (size_t)host_len);
-  host[host_len] = 0;
-  if (memchr(host, '\0', (size_t)host_len) != NULL) {
-    fprintf(stderr, "[hn:os] net.connect: host contains NUL\n");
-    return NULL;
-  }
-  if (port <= 0 || port > 65535) {
-    fprintf(stderr, "[hn:os] net.connect: bad port %d\n", port);
-    return NULL;
-  }
+static int net_connect_common(hn_host_t *st, const char *host, int port, const char *op) {
   const char *allow = net_allowlist(st);
   if (!net_host_allowed(allow, host)) {
     st->net_denied++;
     fprintf(stderr,
-            "[hn:os] net.connect host=\"%s\" port=%d -> -3 (denied by allowlist "
+            "[hn:os] %s host=\"%s\" port=%d -> -3 (denied by allowlist "
             "\"%s\")\n",
-            host, port, allow && *allow ? allow : "(empty)");
-    results[0].of.i32 = HN_NET_ERR_DENIED;
-    return NULL;
+            op, host, port, allow && *allow ? allow : "(empty)");
+    return HN_NET_ERR_DENIED;
   }
   int slot = -1;
   for (int i = 1; i <= HN_NET_MAX_FDS; i++) {
@@ -2976,12 +2953,9 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
     }
   }
   if (slot < 0) {
-    fprintf(stderr,
-            "[hn:os] net.connect host=\"%s\" port=%d -> -1 (fd table full, max "
-            "%d)\n",
-            host, port, HN_NET_MAX_FDS);
-    results[0].of.i32 = HN_NET_ERR_FAIL;
-    return NULL;
+    fprintf(stderr, "[hn:os] %s host=\"%s\" port=%d -> -1 (fd table full, max %d)\n",
+            op, host, port, HN_NET_MAX_FDS);
+    return HN_NET_ERR_FAIL;
   }
   char portstr[16];
   snprintf(portstr, sizeof(portstr), "%d", port);
@@ -2992,12 +2966,10 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
   struct addrinfo *res = NULL;
   int gai = getaddrinfo(host, portstr, &hints, &res);
   if (gai != 0 || !res) {
-    fprintf(stderr,
-            "[hn:os] net.connect host=\"%s\" port=%d -> -1 (getaddrinfo: %s)\n",
-            host, port, gai_strerror(gai));
+    fprintf(stderr, "[hn:os] %s host=\"%s\" port=%d -> -1 (getaddrinfo: %s)\n",
+            op, host, port, gai_strerror(gai));
     if (res) freeaddrinfo(res);
-    results[0].of.i32 = HN_NET_ERR_FAIL;
-    return NULL;
+    return HN_NET_ERR_FAIL;
   }
   int64_t deadline = net_now_ms() + HN_NET_CONNECT_TIMEOUT_MS;
   int sock = -1, last_errno = 0;
@@ -3045,7 +3017,7 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
           last_errno = soerr;
           break;
         }
-        rc = 0; /* connected */
+        rc = 0;
         break;
       }
     } else if (rc != 0) {
@@ -3070,16 +3042,117 @@ static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
   }
   freeaddrinfo(res);
   if (sock < 0) {
-    fprintf(stderr, "[hn:os] net.connect host=\"%s\" port=%d -> -1 (%s)\n", host,
+    fprintf(stderr, "[hn:os] %s host=\"%s\" port=%d -> -1 (%s)\n", op, host,
             port, last_errno ? strerror(last_errno) : "connect failed");
+    return HN_NET_ERR_FAIL;
+  }
+  st->net_fds[slot] = sock;
+  return slot;
+}
+
+static wasm_trap_t *cb_net_connect(void *env, wasmtime_caller_t *caller,
+                                   const wasmtime_val_t *args, size_t nargs,
+                                   wasmtime_val_t *results, size_t nresults) {
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t host_ptr = args[0].of.i32, host_len = args[1].of.i32;
+  int32_t port = args[2].of.i32;
+  st->net_requests++;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_NET_ERR_ARG;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/net.connect: guest memory export not found");
+  if (host_len <= 0 || host_len > 255 || host_ptr < 0 ||
+      !range_ok(mem_size, host_ptr, host_len)) {
+    fprintf(stderr, "[hn:os] net.connect: bad host ptr=%d len=%d\n", host_ptr,
+            host_len);
+    return NULL;
+  }
+  char host[256];
+  memcpy(host, base + (size_t)host_ptr, (size_t)host_len);
+  host[host_len] = 0;
+  if (memchr(host, '\0', (size_t)host_len) != NULL) {
+    fprintf(stderr, "[hn:os] net.connect: host contains NUL\n");
+    return NULL;
+  }
+  if (port <= 0 || port > 65535) {
+    fprintf(stderr, "[hn:os] net.connect: bad port %d\n", port);
+    return NULL;
+  }
+  int slot = net_connect_common(st, host, port, "net.connect");
+  if (slot > 0) {
+    fprintf(stderr, "[hn:os] net.connect host=\"%s\" port=%d -> fd=%d\n", host,
+            port, slot);
+  }
+  results[0].of.i32 = slot;
+  return NULL;
+}
+
+static wasm_trap_t *cb_net_tls_connect(void *env, wasmtime_caller_t *caller,
+                                       const wasmtime_val_t *args, size_t nargs,
+                                       wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t host_ptr = args[0].of.i32, host_len = args[1].of.i32;
+  int32_t port = args[2].of.i32;
+  uint8_t *base = NULL;
+  size_t mem_size = 0;
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = HN_NET_ERR_ARG;
+  if (!caller_memory(caller, &base, &mem_size))
+    return trap_from_msg("hn:os/net.tls_connect: guest memory export not found");
+  if (host_len <= 0 || host_len > 255 || host_ptr < 0 || !range_ok(mem_size, host_ptr, host_len) ||
+      port <= 0 || port > 65535) {
+    return NULL;
+  }
+  char host[256];
+  memcpy(host, base + (size_t)host_ptr, (size_t)host_len);
+  host[host_len] = 0;
+  if (memchr(host, '\0', (size_t)host_len) != NULL) return NULL;
+#ifndef HN_HAVE_TLS
+  fprintf(stderr, "[hn:os] tls.connect host=\"%s\": TLS not built (no OpenSSL)\n", host);
+  results[0].of.i32 = HN_NET_ERR_FAIL;
+  return NULL;
+#else
+  int slot = net_connect_common(st, host, port, "tls.connect");
+  if (slot <= 0) { results[0].of.i32 = slot; return NULL; }
+  if (!st->tls_ctx) {
+    st->tls_ctx = SSL_CTX_new(TLS_client_method());
+    if (st->tls_ctx) SSL_CTX_set_default_verify_paths(st->tls_ctx);
+  }
+  if (!st->tls_ctx) {
+    fprintf(stderr, "[hn:os] tls.connect: SSL_CTX_new failed\n");
+    close(st->net_fds[slot]); st->net_fds[slot] = -1;
+    results[0].of.i32 = HN_NET_ERR_FAIL; return NULL;
+  }
+  SSL *ssl = SSL_new(st->tls_ctx);
+  if (!ssl) { close(st->net_fds[slot]); st->net_fds[slot] = -1; results[0].of.i32 = HN_NET_ERR_FAIL; return NULL; }
+  SSL_set_fd(ssl, st->net_fds[slot]);
+  SSL_set_tlsext_host_name(ssl, host);
+  if (!st->tls_insecure) {
+    SSL_set_verify(ssl, SSL_VERIFY_PEER, NULL);
+    SSL_set1_host(ssl, host);
+  } else {
+    SSL_set_verify(ssl, SSL_VERIFY_NONE, NULL);
+  }
+  if (SSL_connect(ssl) != 1) {
+    unsigned long e = ERR_get_error();
+    char ebuf[256] = "handshake failed";
+    if (e) ERR_error_string_n(e, ebuf, sizeof(ebuf));
+    fprintf(stderr, "[hn:os] tls.connect host=\"%s\" port=%d -> -1 (%s)\n", host, port, ebuf);
+    SSL_free(ssl);
+    close(st->net_fds[slot]); st->net_fds[slot] = -1;
     results[0].of.i32 = HN_NET_ERR_FAIL;
     return NULL;
   }
-  st->net_fds[slot] = sock;
-  fprintf(stderr, "[hn:os] net.connect host=\"%s\" port=%d -> fd=%d\n", host,
-          port, slot);
+  st->net_ssl[slot] = ssl;
+  fprintf(stderr, "[hn:os] tls.connect host=\"%s\" port=%d -> fd=%d (%s)\n", host, port, slot, SSL_get_version(ssl));
   results[0].of.i32 = slot;
   return NULL;
+#endif
 }
 
 static wasm_trap_t *cb_net_gunzip(void *env, wasmtime_caller_t *caller,
@@ -3140,9 +3213,22 @@ static wasm_trap_t *cb_net_read(void *env, wasmtime_caller_t *caller,
     return NULL;
   }
   ssize_t n;
-  do {
-    n = read(st->net_fds[fd], base + (size_t)out_ptr, (size_t)out_cap);
-  } while (n < 0 && errno == EINTR);
+#ifdef HN_HAVE_TLS
+  if (st->net_ssl[fd]) {
+    int r = SSL_read(st->net_ssl[fd], base + (size_t)out_ptr, (int)out_cap);
+    if (r > 0) {
+      n = r;
+    } else {
+      int e = SSL_get_error(st->net_ssl[fd], r);
+      n = (e == SSL_ERROR_ZERO_RETURN) ? 0 : -1;
+    }
+  } else
+#endif
+  {
+    do {
+      n = read(st->net_fds[fd], base + (size_t)out_ptr, (size_t)out_cap);
+    } while (n < 0 && errno == EINTR);
+  }
   if (n < 0) {
     fprintf(stderr, "[hn:os] net.read fd=%d -> -1 (%s)\n", fd,
             (errno == EAGAIN || errno == EWOULDBLOCK) ? "timeout"
@@ -3184,9 +3270,17 @@ static wasm_trap_t *cb_net_write(void *env, wasmtime_caller_t *caller,
     return NULL;
   }
   ssize_t n;
-  do {
-    n = write(st->net_fds[fd], base + (size_t)ptr, (size_t)len);
-  } while (n < 0 && errno == EINTR);
+#ifdef HN_HAVE_TLS
+  if (st->net_ssl[fd]) {
+    int r = SSL_write(st->net_ssl[fd], base + (size_t)ptr, (int)len);
+    n = (r > 0) ? r : -1;
+  } else
+#endif
+  {
+    do {
+      n = write(st->net_fds[fd], base + (size_t)ptr, (size_t)len);
+    } while (n < 0 && errno == EINTR);
+  }
   if (n < 0) {
     fprintf(stderr, "[hn:os] net.write fd=%d -> -1 (%s)\n", fd,
             (errno == EAGAIN || errno == EWOULDBLOCK) ? "timeout"
@@ -3210,6 +3304,13 @@ static wasm_trap_t *cb_net_close(void *env, wasmtime_caller_t *caller,
   hn_host_t *st = (hn_host_t *)env;
   int32_t fd = args[0].of.i32;
   if (fd >= 1 && fd <= HN_NET_MAX_FDS) {
+#ifdef HN_HAVE_TLS
+    if (st->net_ssl[fd]) {
+      SSL_shutdown(st->net_ssl[fd]);
+      SSL_free(st->net_ssl[fd]);
+      st->net_ssl[fd] = NULL;
+    }
+#endif
     if (st->net_fds[fd] >= 0) {
       int s = st->net_fds[fd];
       st->net_fds[fd] = -1;
@@ -3302,6 +3403,7 @@ static void print_usage(FILE *out, const char *argv0) {
           "                      --window/--events mode optional present limit)\n"
           "  --window            open a native macOS window and run the event loop\n"
           "  --extra-css <file>  append CSS after sidecar <page>.css\n"
+          "  --tls-insecure      skip TLS certificate/hostname verification (tests only)\n"
           "  --daemon            stdin JSON-lines subset (ping/event/shot/text/dom/dump/stats/eval/close; headless, --page)\n"
           "  --sys-policy <list> host base sys:// policy (\"*\" all, \"deny\" none, comma routes);\n"
           "                      guest set_policy can only narrow; default $HN_SYS_POLICY or allow all\n"
@@ -3380,6 +3482,8 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       frames_given = true;
     } else if (strcmp(a, "--sys-policy") == 0 && i + 1 < argc) {
       sys_base_set(argv[++i]);
+    } else if (strcmp(a, "--tls-insecure") == 0) {
+      st->tls_insecure = true;
     } else if (strcmp(a, "--daemon") == 0) {
       st->daemon = true;
     } else if (strcmp(a, "--events") == 0 && i + 1 < argc) {
@@ -3688,6 +3792,8 @@ static int run_guest(hn_host_t *st) {
       {"hn:os/net", "connect",
        {WASM_I32, WASM_I32, WASM_I32, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 3, WASM_I32,
        true, cb_net_connect},
+      {"hn:os/net", "tls_connect", {WASM_I32, WASM_I32, WASM_I32, 0}, 3, WASM_I32,
+       true, cb_net_tls_connect},
       {"hn:os/net", "gunzip", {WASM_I32, WASM_I32, WASM_I32, WASM_I32}, 4, WASM_I32,
        true, cb_net_gunzip},
       {"hn:os/net", "read",

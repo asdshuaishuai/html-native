@@ -196,7 +196,8 @@ fn http_fetch(url : String, method : String, body : String, headers : Array[(Str
         let req = @net.build_request_with_headers(cur_method, u, cur_body, headers)
         let rb = to_byte_array(req)
         let hb = to_byte_array(u.host)
-        let fd = net_connect(hb, hb.length(), u.port)
+        let secure = cur_url.length() >= 8 && cur_url[0:8].to_string() == "https://"
+        let fd = if secure { net_tls_connect(hb, hb.length(), u.port) } else { net_connect(hb, hb.length(), u.port) }
         if fd <= 0 {
           log_str("hx: net.connect failed rc=" + fd.to_string() + " host=" + u.host + " port=" + u.port.to_string())
           return None
@@ -321,6 +322,8 @@ pub fn hx_fetch(url : String, method : String, body : String, headers : Array[(S
   if url.length() >= 6 && url[0:6].to_string() == "sys://" {
     system_fetch(url, body)
   } else if url.length() >= 7 && url[0:7].to_string() == "http://" {
+    http_fetch(url, method, body, headers)
+  } else if url.length() >= 8 && url[0:8].to_string() == "https://" {
     http_fetch(url, method, body, headers)
   } else {
     log_str("hx: fetch unsupported scheme: \"" + url + "\"")
