@@ -396,6 +396,11 @@ class Daemon:
                         kv = v
             except Exception:
                 pass
+            applet_slot = None
+            for sl in self._scan_applets():
+                if sl.get("id") == app_id:
+                    applet_slot = sl
+                    break
             capsule = {
                 "format": "hnapp-m3-subset",
                 "version": 1,
@@ -411,6 +416,8 @@ class Daemon:
                 "capabilities": self._capabilities(html),
                 "history": a.history,
             }
+            if applet_slot:
+                capsule["applet"] = applet_slot
             if self.capsule_key:
                 capsule["sig"] = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(capsule), hashlib.sha256).hexdigest()
             try:
@@ -438,6 +445,14 @@ class Daemon:
                 want = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(cap), hashlib.sha256).hexdigest()
                 if not hmac.compare_digest(str(sig), want):
                     return {"ok": False, "error": "restore: bad signature"}
+            if isinstance(cap.get("applet"), dict) and cap["applet"].get("name"):
+                try:
+                    adir = self._applets_dir()
+                    os.makedirs(adir, exist_ok=True)
+                    with open(os.path.join(adir, cap["applet"]["name"] + ".json"), "w", encoding="utf-8") as f:
+                        json.dump(cap["applet"], f, ensure_ascii=False)
+                except Exception as e:
+                    return {"ok": False, "error": "restore: write applet slot failed: %s" % e}
             if isinstance(cap.get("kv"), dict) and cap.get("kv"):
                 try:
                     sp = self._store_path()

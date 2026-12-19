@@ -65,6 +65,21 @@ try:
     wid = r.get("id")
     r = call({"op": "list"}); check("restored window in list", r and r.get("ok") and any(a.get("id") == wid and a.get("kind") == "window" for a in r.get("apps", [])))
     r = call({"op": "close", "id": wid}); check("close restored window", r and r.get("ok"))
+    # applet 槽位随胶囊保存/还原
+    r = call({"op": "open", "id": "acap", "html": '<meta name="hn-applet" content="capclock"><div id="o">clock</div>', "w": 260, "h": 130, "x": 12, "y": 34})
+    check("open applet for capsule", r and r.get("ok") and r.get("applet") == "capclock")
+    r = call({"op": "persist", "id": "acap", "path": cap}); check("persist applet capsule", r and r.get("ok"))
+    data = json.load(open(cap, encoding="utf-8"))
+    check("capsule contains applet geometry", data.get("applet", {}).get("name") == "capclock" and data.get("applet", {}).get("x") == 12 and data.get("applet", {}).get("y") == 34)
+    r = call({"op": "close", "id": "acap"}); check("close applet", r and r.get("ok"))
+    r = call({"op": "applet-remove", "name": "capclock"}); check("remove applet slot", r and r.get("ok"))
+    r = call({"op": "restore", "path": cap}); check("restore applet capsule", r and r.get("ok"))
+    r = call({"op": "applets"}); check("applet slot restored", r and r.get("ok") and any(a.get("name") == "capclock" and a.get("x") == 12 for a in r.get("applets", [])))
+    rid = r and call({"op": "list"})
+    for a in (rid or {}).get("apps", []):
+        call({"op": "close", "id": a.get("id")})
+    try: os.unlink(os.path.expanduser("~/.html-native/applets/capclock.json"))
+    except Exception: pass
 finally:
     try:
         if old_store is not None:

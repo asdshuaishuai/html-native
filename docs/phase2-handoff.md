@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第二十三轮续作更新**：胶囊含/还原 applet 槽位几何（run_capsule 23/23）。
+>
 > **2026-12-19 第二十二轮续作更新**：chunked + keep-alive 帧停止/复用测试（hx 48/48）。
 >
 > **2026-12-19 第二十一轮续作更新**：全量 `spikes/verify_all.sh --no-build` **0 failed**（native 112、window 146+114、hx 47、net 252、daemon e2e 18/multi 28/resident 6/cli 25/auth 8/policy 3/peer 3/window 14/capsule 16/sign 8/tls 6/applet 10、font e2e + gate 11、bench steady PASS）；切换门禁仍 NOT PASSED（冷启动/默认文本/C99 二进制/平台/安全）。

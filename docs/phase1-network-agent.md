@@ -53,7 +53,7 @@
 | `python3 spikes/daemon/run_window.py` | **14/14**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/外部文件 watcher 自动重启/close） |
 | `python3 spikes/daemon/run_peer.py` | **3/3**（socket 0600；`--same-uid` 接受；`--peer-uid 0` 错 uid 连接关闭） |
 | `python3 spikes/daemon/run_tls.py` | **6/6**（TLS 加密 socket：明文无 JSON、`--tls-insecure`/`--tls-ca` ping、open/text/close） |
-| `python3 spikes/daemon/run_capsule.py` | **16/16**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions/kv/capabilities/history、KV 还原、headless/window 胶囊 restore 后 text/shot/list） |
+| `python3 spikes/daemon/run_capsule.py` | **23/23**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions/kv/capabilities/history/applet、KV/applet 槽位还原、headless/window 胶囊 restore 后 text/shot/list） |
 | `python3 spikes/daemon/run_sign.py` | **8/8**（`--capsule-key` HMAC-SHA256 签名：sig 校验、验签 restore、篡改/缺签名拒绝） |
 | `python3 spikes/daemon/run_applet.py` | **10/10**（hn-applet meta → 槽位文件；applets 列出；close 后保留；applet-remove 删除/未知报错） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
