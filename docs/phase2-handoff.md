@@ -52,6 +52,11 @@
 
 ## 5. 复现命令
 ```
+bash spikes/verify_all.sh          # 全量验证（native/window/hx/net/daemon/font/parity 摘要；当前 0 failed）
+bash spikes/verify_all.sh --no-build
+```
+
+```
 host/build.sh
 (cd engine && moon test --target native && moon build --target wasm --release)
 bash spikes/window/run_e2e.sh --no-build

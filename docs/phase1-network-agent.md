@@ -28,7 +28,7 @@
 
 ## 3. `hx-*` 运行时（`engine/hx` + `cmd/engine/hx_runtime.mbt`）
 
-- **属性**：`hx-get`/`hx-post`（post 优先）、`hx-target`（id、`#id`、`this`/缺省=载体自身）、`hx-swap`（innerHTML 默认 / append|beforeend / prepend|afterbegin / outerHTML）、`hx-trigger`（`load`、`click`（缺省）、`every Ns|Nms`；可组合如 `load every 8s`）、**`hx-vals`**（JSON 对象 → 额外表单字段，GET 拼 query/POST 拼 body）、**`hx-headers`**（JSON 对象 → 自定义 HTTP 请求头；含 CR/LF 的键值跳过；仅 http://）；`hx-include`/`hx-confirm`/`hx-push-url` 未实现。
+- **属性**：`hx-get`/`hx-post`（post 优先）、`hx-target`（id、`#id`、`this`/缺省=载体自身）、`hx-swap`（innerHTML 默认 / append|beforeend / prepend|afterbegin / outerHTML）、`hx-trigger`（`load`、`click`（缺省）、`every Ns|Nms`；可组合如 `load every 8s`）、**`hx-vals`**（JSON 对象 → 额外表单字段，GET 拼 query/POST 拼 body）、**`hx-headers`**（JSON 对象 → 自定义 HTTP 请求头；含 CR/LF 的键值跳过；仅 http://）；`hx-include`/`hx-confirm`/`hx-push-url` **忽略（与 C99 一致：C99 hx 仅实现 get/post/target/swap/trigger；无浏览器 URL/确认框；form 仍整文档编码）**。
 - **表单**：`form_encode` 按 C99 口径收集整文档 `input`（含 checkbox/radio checked、排除 submit/button/file）、`textarea`（value 属性或文本）；GET 拼到 query，POST 作 urlencoded body；**hx-test-post 已验证 form value → `sys://store/set` → `sys://store/get` 回显**。
 - **触发**：启动时 `hx_run_load` 快照一次（不重复触发自身；修掉最初每轮重跑导致 HTTP 请求 4 倍的问题）；`--events`/真窗点击命中最近 hx 载体，EV_UP 后执行并换入；`every` 在交互循环按虚拟时钟（`now_ms`）调度，headless `--events` 的 `wait` 可驱动；`hx-trigger="load every 8s"` 两者都生效。
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
@@ -67,4 +67,5 @@
 - **KV/系统**：store 已落盘 `~/.html-native/store/default.json`（JSON 转义；简单值兼容 C99；非原子写/无并发锁）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。
 - **hx 语义**：点击只对 trigger 含 click/缺省的载体执行（htmx 语义；C99 任意点击最近载体即执行）；`load` 为启动快照一次（新换入内容里的 load 不自动跑）；`form_encode` 编码整文档（非单 form）；`select` 不提交；`hx-include` 局部范围不支持。
 - **DOM**：`insert_before` 已实现；无真实节点删除（ghost 仍在 `nodes` 数组但查询接口已过滤）；`elem_index` 在 detach/insert_before 时重算（append 只在末尾设新元素索引）；`outerHTML` 用 insert_before 保持顺序。
+- **验证总入口**：`spikes/verify_all.sh [--no-build]`（native、window/hx/net e2e、daemon 8 套、font e2e/gate、parity 摘要；当前 0 failed）。
 - **M4 计划**：非阻塞网络状态机 + HTTPS 决策；完整 daemon/CLI 协议与 manifest 全量权限；通用 CSS 3D/OBJ/性能/跨平台/纯 wasm 文本栈/C99 切换门禁。
