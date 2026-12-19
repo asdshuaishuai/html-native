@@ -39,6 +39,10 @@ try:
     r = call({"op": "applets"}); check("applets lists clock", r and r.get("ok") and any(a.get("name") == "clock" and a.get("id") == "clk" for a in r.get("applets", [])))
     r = call({"op": "close", "id": "clk"}); check("close applet", r and r.get("ok"))
     r = call({"op": "applets"}); check("slot persists after close", r and r.get("ok") and any(a.get("name") == "clock" for a in r.get("applets", [])))
+    # 重新打开同 applet 页面（未显式给 w/h/x/y）→ 槽位几何恢复
+    r = call({"op": "open", "id": "clk2", "html": html})
+    check("reopen applet restores slot geometry", r and r.get("ok") and r.get("w") == 320 and r.get("h") == 140 and r.get("applet") == "clock")
+    r = call({"op": "close", "id": "clk2"}); check("close reopened applet", r and r.get("ok"))
     r = call({"op": "applet-remove", "name": "clock"}); check("applet-remove ok", r and r.get("ok") and r.get("removed") == "clock")
     check("slot file removed", not os.path.exists(slot))
     r = call({"op": "applets"}); check("applets empty after remove", r and r.get("ok") and r.get("applets") == [])

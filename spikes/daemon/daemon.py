@@ -248,7 +248,26 @@ class Daemon:
                 if css is not None:
                     with open(os.path.join(apps_dir, app_id + ".css"), "w", encoding="utf-8") as f:
                         f.write(css)
-            w = int(req.get("w", 360)); h = int(req.get("h", 180))
+            applet_name = None
+            try:
+                with open(path, encoding="utf-8") as f:
+                    page0 = f.read()
+                m0 = re.search(r'<meta[^>]*name=["\']hn-applet["\'][^>]*content=["\']([^"\']+)["\']', page0)
+                if m0:
+                    applet_name = m0.group(1)
+                else:
+                    m0 = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page0)
+                    if m0: applet_name = m0.group(1)
+            except Exception:
+                pass
+            slot0 = {}
+            if applet_name:
+                try:
+                    with open(os.path.join(self._applets_dir(), applet_name + ".json"), encoding="utf-8") as f:
+                        slot0 = json.load(f)
+                except Exception:
+                    slot0 = {}
+            w = int(req.get("w", slot0.get("w", 360))); h = int(req.get("h", slot0.get("h", 180)))
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
             # C99 兼容：window:1 或 headless:0 都开真窗
@@ -278,22 +297,18 @@ class Daemon:
             self._record_history(app_id, "open", kind="headless", w=w, h=h)
             out = {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
             try:
-                with open(path, encoding="utf-8") as f:
-                    page = f.read()
-                m = re.search(r'<meta[^>]*name=["\']hn-applet["\'][^>]*content=["\']([^"\']+)["\']', page)
-                if not m:
-                    m = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page)
-                if m:
-                    name = m.group(1)
+                if applet_name:
                     adir = self._applets_dir()
                     os.makedirs(adir, exist_ok=True)
-                    slot_data = {"name": name, "id": app_id, "appId": app_id, "lastSeen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    slot_data = {"name": applet_name, "id": app_id, "appId": app_id, "lastSeen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                  "w": w, "h": h, "kind": "headless", "path": path}
-                    if "x" in req: slot_data["x"] = req["x"]
-                    if "y" in req: slot_data["y"] = req["y"]
-                    with open(os.path.join(adir, name + ".json"), "w", encoding="utf-8") as f:
+                    x = req.get("x", slot0.get("x"))
+                    y = req.get("y", slot0.get("y"))
+                    if x is not None: slot_data["x"] = x
+                    if y is not None: slot_data["y"] = y
+                    with open(os.path.join(adir, applet_name + ".json"), "w", encoding="utf-8") as f:
                         json.dump(slot_data, f, ensure_ascii=False)
-                    out["applet"] = name
+                    out["applet"] = applet_name
             except Exception:
                 pass
             return out
@@ -514,7 +529,26 @@ class Daemon:
             file = req.get("file") or req.get("path")
             if not file:
                 return {"ok": False, "error": "resident: file required"}
-            w = int(req.get("w", 360)); h = int(req.get("h", 180))
+            applet_name = None
+            try:
+                with open(path, encoding="utf-8") as f:
+                    page0 = f.read()
+                m0 = re.search(r'<meta[^>]*name=["\']hn-applet["\'][^>]*content=["\']([^"\']+)["\']', page0)
+                if m0:
+                    applet_name = m0.group(1)
+                else:
+                    m0 = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page0)
+                    if m0: applet_name = m0.group(1)
+            except Exception:
+                pass
+            slot0 = {}
+            if applet_name:
+                try:
+                    with open(os.path.join(self._applets_dir(), applet_name + ".json"), encoding="utf-8") as f:
+                        slot0 = json.load(f)
+                except Exception:
+                    slot0 = {}
+            w = int(req.get("w", slot0.get("w", 360))); h = int(req.get("h", slot0.get("h", 180)))
             app_root = req.get("app_root") or self.default_app_root
             allow = req.get("allow_host") or self.default_allow
             try:

@@ -51,7 +51,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     sub.add_parser("list")
-    p = sub.add_parser("open"); p.add_argument("a"); p.add_argument("b", nargs="?"); p.add_argument("--id"); p.add_argument("--w", type=int, default=360); p.add_argument("--h", type=int, default=180); p.add_argument("--app-root", default="examples"); p.add_argument("--window", action="store_true"); p.add_argument("--css", default="")
+    p = sub.add_parser("open"); p.add_argument("a"); p.add_argument("b", nargs="?"); p.add_argument("--id"); p.add_argument("--w", type=int, default=None); p.add_argument("--h", type=int, default=None); p.add_argument("--app-root", default="examples"); p.add_argument("--window", action="store_true"); p.add_argument("--css", default="")
     p = sub.add_parser("event"); p.add_argument("id"); p.add_argument("kind", nargs="?"); p.add_argument("--kind", dest="kind_opt", default=""); p.add_argument("--x", type=float, default=0); p.add_argument("--y", type=float, default=0); p.add_argument("--dx", type=float, default=0); p.add_argument("--dy", type=float, default=0); p.add_argument("--target", default="")
     p = sub.add_parser("shot"); p.add_argument("id"); p.add_argument("path")
     p = sub.add_parser("text"); p.add_argument("id"); p.add_argument("element", nargs="?", default=""); p.add_argument("--element", dest="element_opt", default="")
@@ -78,9 +78,11 @@ def main():
         if path == "-":
             # C99 管道用法: cat foo.html | hn open -
             html = sys.stdin.read()
-            req = {"op": "open", "html": html, "w": a.w, "h": a.h, "app_root": a.app_root}
+            req = {"op": "open", "html": html, "app_root": a.app_root}
         else:
-            req = {"op": "open", "path": path, "w": a.w, "h": a.h, "app_root": a.app_root}
+            req = {"op": "open", "path": path, "app_root": a.app_root}
+        if a.w is not None: req["w"] = a.w
+        if a.h is not None: req["h"] = a.h
         if app_id and app_id != "-": req["id"] = app_id
         if a.css:
             try:
