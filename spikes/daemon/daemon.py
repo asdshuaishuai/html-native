@@ -164,6 +164,8 @@ class Daemon:
                     with open(os.path.join(d, fn), encoding="utf-8") as f:
                         v = json.load(f)
                     if isinstance(v, dict):
+                        if "name" not in v:
+                            v["name"] = fn[:-5]
                         out.append(v)
                 except Exception:
                     pass
@@ -574,7 +576,7 @@ class Daemon:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--socket", default=os.path.join(ROOT, "spikes/daemon/out/hn-m3.sock"))
+    ap.add_argument("--socket", default=os.path.expanduser("~/.html-native/hn-daemon.sock"))
     ap.add_argument("--app-root", default="examples")
     ap.add_argument("--allow-host", default=None)
     ap.add_argument("--token", default=None, help="require token on all ops except ping (default $HN_DAEMON_TOKEN)")

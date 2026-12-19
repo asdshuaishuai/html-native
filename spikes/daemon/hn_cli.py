@@ -21,7 +21,7 @@ Not the C99 `hn` binary; command names/args are a practical subset:
 """
 import argparse, json, os, socket, ssl, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_SOCK = os.path.join(ROOT, "spikes/daemon/out/hn-m3.sock")
+DEFAULT_SOCK = os.path.expanduser("~/.html-native/hn-daemon.sock")
 
 def call(sock_path, req, tls_ca=None, tls_insecure=False):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

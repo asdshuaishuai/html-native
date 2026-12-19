@@ -13,7 +13,7 @@
 
 ## 多应用 Unix socket 子集（`daemon.py` + `run_multi.py`，21/21）
 
-`python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples [--token T] [--same-uid | --peer-uid UID] [--tls-cert CERT --tls-key KEY]`：Unix socket JSON-lines 监督进程（socket chmod 0600；多客户端线程 + 锁串行处理；`--same-uid`/`--peer-uid` 做 peer 凭据校验，不匹配直接关闭连接；**TLS 加密 socket**：`--tls-cert/--tls-key` 后每个连接 TLS 握手，`hn_cli.py --tls-ca` 校验证书 / `--tls-insecure` 测试用）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
+`python3 spikes/daemon/daemon.py [--socket ~/.html-native/hn-daemon.sock] --app-root examples [--token T] [--same-uid | --peer-uid UID] [--tls-cert CERT --tls-key KEY]`：Unix socket JSON-lines 监督进程（socket chmod 0600；多客户端线程 + 锁串行处理；`--same-uid`/`--peer-uid` 做 peer 凭据校验，不匹配直接关闭连接；**TLS 加密 socket**：`--tls-cert/--tls-key` 后每个连接 TLS 握手，`hn_cli.py --tls-ca` 校验证书 / `--tls-insecure` 测试用）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless","window"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?,window?,headless?}` →（`css` 对 inline 写 sidecar；对 path 写 `extra.css` 传 `--extra-css`） headless：spawn `hn-host --daemon` 并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；`window:1` 或 `headless:0`（C99 兼容）：spawn `hn-host --window`（真 Cocoa 窗）→ `{ok:true,id,kind:"window",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`
@@ -27,7 +27,7 @@
 
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
-`python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `spikes/daemon/out/hn-m3.sock`，或 `HN_SOCKET`）：
+`spikes/daemon/hn`（C99 风格包装，exec `hn_cli.py`）或 `python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `~/.html-native/hn-daemon.sock`（C99 一致），或 `HN_SOCKET`）：
 `ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`；`open -` 从 stdin 读 HTML；`--css` 对 path app 写 `out/apps/<id>.extra.css` 并经 host `--extra-css` 追加在 sidecar 之后）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file>` / `persist <id> <path>` / `restore <path>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
 
-不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/C99 风格 open/shot/event/text/dom/dump/applets/--element/--kind --target/update 路径重启/open - stdin HTML/`--css` 额外 CSS（红底像素校验）/close（**24/24**）。
+不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/`spikes/daemon/hn` wrapper/C99 风格 open/shot/event/text/dom/dump/applets/--element/--kind --target/update 路径重启/open - stdin HTML/`--css` 额外 CSS（红底像素校验）/close（**24/24**）。

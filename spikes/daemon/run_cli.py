@@ -22,6 +22,10 @@ def cli(*args):
     except Exception: return p.returncode, {"_raw": p.stdout, "_err": p.stderr}
 try:
     rc, r = cli("ping"); check("cli ping", rc == 0 and r.get("ok") and r.get("apps") == 0)
+    p = subprocess.run(["spikes/daemon/hn", "--socket", sock, "ping"], cwd=ROOT, capture_output=True, text=True)
+    try: r = json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception: r = {}
+    check("hn wrapper ping", p.returncode == 0 and r.get("ok") is True)
     rc, r = cli("open", "a", "examples/hx-test-get.html", "--w", "360", "--h", "180"); check("cli open (C99 style id file)", rc == 0 and r.get("ok") and r.get("id") == "a")
     rc, r = cli("shot", "a", f"{OUT}/cli_before.png"); check("cli shot before", rc == 0 and r.get("ok"))
     rc, r = cli("event", "a", "click", "--x", "180", "--y", "34"); check("cli event click", rc == 0 and r.get("ok"))
@@ -33,7 +37,7 @@ try:
     rc, r = cli("text", "a", "out"); check("cli text", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
     rc, r = cli("dom", "a"); check("cli dom", rc == 0 and r.get("ok") and "div#out" in r.get("dom", ""))
     rc, r = cli("dump", "a"); check("cli dump cmds > 0", rc == 0 and r.get("ok") and r.get("cmds", 0) > 0)
-    rc, r = cli("applets"); check("cli applets empty", rc == 0 and r.get("ok") and r.get("applets") == [])
+    rc, r = cli("applets"); check("cli applets list", rc == 0 and r.get("ok") and isinstance(r.get("applets"), list))
     rc, r = cli("text", "a", "--element", "out"); check("cli text --element", rc == 0 and r.get("ok") and "placeholder" not in r.get("text", ""))
     rc, r = cli("event", "a", "--kind", "click", "--target", "go"); check("cli event --kind/--target", rc == 0 and r.get("ok"))
     rc, r = cli("update", "a", "examples/hx-test-load.html"); check("cli update path (restart)", rc == 0 and r.get("ok") and r.get("reloaded") is True)

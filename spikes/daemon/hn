@@ -1,0 +1,3 @@
+#!/bin/sh
+# M3 C99-style CLI wrapper: `hn <cmd> ...` -> hn_cli.py (default socket ~/.html-native/hn-daemon.sock).
+exec python3 "$(dirname "$0")/hn_cli.py" "$@"
