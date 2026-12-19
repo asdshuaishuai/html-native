@@ -6,9 +6,10 @@
 >
 > **状态：计划未全部完成。** M3 核心链路与 M4 多个切片已落地并推送；完整 C99 daemon/CLI、能力沙箱、非阻塞网络/HTTPS、纯 wasm 文本全栈（CJK/kerning/fallback/默认切换）、Linux/Windows 真宿主、C99 切换门禁、`.hnapp`/签名、冷启动首帧性能仍未完成。目标保持 active（已达 max rounds 24），本文件是后续会话的交接清单。
 
-## 1. 提交（分支 `feat/moonbit-wasm-engine`，最新 `8f22ace` 之后本文件提交）
+## 1. 提交（分支 `feat/moonbit-wasm-engine`，最新 `71cee90` + 本文件最终提交）
 - M1/M2：`c7c1794`、`21b34e0`、`b4753eb`（文本/IFC/PNG/主题/盒模型/对等）
 - M3：`b337a07`（hn:os/system+net、HTTP、hx）、`92012c0`（重定向）、`1d1637f`（host `--daemon` 子集）、`0c19a0d`（manifest hn-system）、`ac7d94c`（store 持久化）、`312beaf`（DOM is_attached）、`9d580f4`（insert_before）、`53d8e8e`（host sys 默认拒绝 + set_policy）、`8f22ace`（daemon.py inline/update）
+- 续作（round 25–40）：`3341f64`（wasm CJK）、`5024f79`（host 基策略）、`251f7b5`（daemon text/publish_text）、`dac4057`（daemon dom/publish_dom + 修复）、`30ff88a`（hx-vals/headers）、`14aa666`/`becd0fd`（font fallback）、`848c8f1`（resident）、`2c047f3`（hn_cli）、`687180a`（auth/multi-client）、`9a2c051`（stats）、`d71ee20`（kern）、`e366041`（hn-text 开关/gate）、`b666273`（perf 分解）、`de77f0a`（StyleView/IFC 缓存）、`d33a012`（hn-kv/clipboard/notify）、`33a9bd1`（event target-id）、`71cee90`（收尾交接）
 - M4：`48b7bad`（hn-scene OBJ）、`9707249`（geo/camera/light）、`5b98e88`（OBJ 相机灯光统一）、`b1fe4d7`+`6ab1a55`（CSS transform 图层/父级透视，修正首次未接入）、`e42345d`（3D 命中）、`2563ac6`（preserve-3d 深度排序）、`f4b5b7d`+`cfffba5`+`2eb47cc`+`1124824`（性能：2000 卡 81→13.25ms/帧）、`571bbc4`（短 ASCII 宿主 fast path）、`0f14211`+`adba88d`+`fa6205a`+`9afbe4b`（纯 wasm 字体度量/glyf/光栅/接入）、`e4adefb`（stub 平台路径）
 
 ## 2. 最终验证矩阵（2026-12-19 实测）
