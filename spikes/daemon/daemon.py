@@ -608,7 +608,7 @@ class Daemon:
                         resp = self.handle(req)
                 except Exception as e:
                     resp = {"ok": False, "error": "bad request: %s" % e}
-                f.write((json.dumps(resp) + "\n").encode())
+                f.write((json.dumps(resp, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
         except Exception:
             pass
         finally:

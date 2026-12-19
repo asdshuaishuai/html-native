@@ -32,8 +32,11 @@ else
   echo "  FAIL default text gate"; FAIL=1
 fi
 echo "== 5. default CLI / C99 binary compatibility =="
-echo "  FAIL C99 hn binary byte-compat not claimed (CLI subset only: hn_cli.py)"
-FAIL=1
+if python3 spikes/daemon/run_c99cli.py >/tmp/hn_switch_c99cli.log 2>&1; then
+  echo "  ok   C99 dist/hn binary works against wasm daemon (ping/open/list/text/event/shot/dump/close; $(grep -E 'RESULT' /tmp/hn_switch_c99cli.log | tail -1))"
+else
+  echo "  FAIL C99 hn binary compatibility"; FAIL=1
+fi
 echo "== 6. platform (Linux/Windows real host/GPU) =="
 echo "  FAIL Linux/Windows real host + GPU/HiDPI not implemented (stub headless only)"
 FAIL=1
