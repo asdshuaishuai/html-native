@@ -12,6 +12,13 @@ class H(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/get?from=redir")
             self.send_header("Content-Length", "0"); self.end_headers()
+        elif self.path.startswith("/chunked"):
+            parts = [b"<span id=\"remote\">chunked-", b"ok</span>"]
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+            for p in parts:
+                self.wfile.write(b"%x\r\n" % len(p) + p + b"\r\n")
+            self.wfile.write(b"0\r\n\r\n")
         elif self.path.startswith("/gzip"):
             body = gzip.compress(b"<span id=\"remote\">gzip-body-ok</span>")
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")

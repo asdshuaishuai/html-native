@@ -141,6 +141,8 @@ check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/
 run httpvals spikes/hx/http-vals.html 420 140 "" . --allow-host 127.0.0.1,localhost
 check "hx-vals appended to query" "grepq httpvals 'hx: GET http://127.0.0.1:18080/echo.*v=1.*ok=true'"
 check "hx-headers sent (server echo hdr=abc)" "grepq httpvals 'hdr=abc'"
+run httpchunked spikes/hx/http-chunked.html 420 140 "" . --allow-host 127.0.0.1,localhost
+check "chunked response decoded (keep-alive framed)" "grepq httpchunked 'hx: GET http://127.0.0.1:18080/chunked.*ok=true text=\"chunked-ok\"'"
 run httpgzip spikes/hx/http-gzip.html 420 140 "" . --allow-host 127.0.0.1,localhost
 check "gzip response decoded" "grepq httpgzip 'hx: GET http://127.0.0.1:18080/gzip.*ok=true text=\"gzip-body-ok\"'" 
 if [ -n "${HSPID:-}" ]; then
