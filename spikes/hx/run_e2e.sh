@@ -130,11 +130,15 @@ run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
 check "allow: POST http ok (form body)" "grepq httpallow 'hx: POST http://127.0.0.1:18080/post.*ok=true.*POST:value=net-ok'"
 check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_server.log') -eq 2 ]"
+run httpclick spikes/hx/http-click.html 420 140 $'move 40 20\ndown 40 20\nup 40 20\nwait 350\nclose' . --allow-host 127.0.0.1,localhost
+check "HTTP click async job ok" "grepq httpclick 'hx: GET http://127.0.0.1:18080/get\?click=1.*ok=true'"
+run httpkaasync spikes/hx/http-keepalive.html 420 160 $'wait 500\nclose' . --allow-host 127.0.0.1,localhost
+check "HTTP interactive async load (2 jobs) ok" "grepq httpkaasync 'ka=1.*ok=true' && grepq httpkaasync 'ka=2.*ok=true'"
 run httpevery spikes/hx/http-every.html 420 140 $'wait 1400\nclose' . --allow-host 127.0.0.1,localhost
 check "HTTP every async (nonblocking read_nb) ok" "grepq httpevery 'hx: GET http://127.0.0.1:18080/get\?every=1.*ok=true'"
 run httpka spikes/hx/http-keepalive.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "keep-alive: second request reuses fd" "grepq httpka 'reuse keep-alive fd='"
-check "keep-alive: two requests on one server conn" "[ \$(grep -c 'ka=' '$OUT/http_server.log') -eq 2 ] && [ \$(grep -o 'conn=[0-9]*' '$OUT/http_server.log' | tail -2 | sort -u | wc -l | tr -d ' ') -eq 1 ]"
+check "keep-alive: two requests on one server conn" "[ \$(grep -c 'ka=' '$OUT/http_server.log') -ge 2 ] && [ \$(grep 'ka=' '$OUT/http_server.log' | tail -2 | grep -o 'conn=[0-9]*' | sort -u | wc -l | tr -d ' ') -eq 1 ]"
 if kill -0 ${S6PID:-0} 2>/dev/null; then
   run httpipv6 spikes/hx/http-ipv6.html 420 140 "" . --allow-host ::1,localhost
   check "IPv6 literal URL (::1) GET ok" "grepq httpipv6 'hx: GET http://\[::1\]:18081/get.*ok=true.*hello-get'"

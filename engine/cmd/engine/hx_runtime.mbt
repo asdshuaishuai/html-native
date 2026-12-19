@@ -457,7 +457,11 @@ pub fn hx_run_load(doc : @dom.Document) -> Bool {
   let carriers = @hx.scan(doc)
   for c in carriers {
     if c.load {
-      if hx_perform_node(doc, c.node) {
+      let url = carrier_url(doc, c.node)
+      let is_http = (url.length() >= 7 && url[0:7].to_string() == "http://") || (url.length() >= 8 && url[0:8].to_string() == "https://")
+      if hx_interactive.val && is_http {
+        let _ = hx_every_start(doc, c.node)
+      } else if hx_perform_node(doc, c.node) {
         changed = true
       }
     }
@@ -478,6 +482,12 @@ pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
   for c in carriers {
     if c.node == carrier {
       if c.click {
+        let url = carrier_url(doc, carrier)
+        let is_http = (url.length() >= 7 && url[0:7].to_string() == "http://") || (url.length() >= 8 && url[0:8].to_string() == "https://")
+        if hx_interactive.val && is_http {
+          let _ = hx_every_start(doc, carrier)
+          return false
+        }
         return hx_perform_node(doc, carrier)
       }
       return false
@@ -500,7 +510,10 @@ struct HxEveryJob {
   hops : Int
 }
 
-let hx_every_job : Ref[HxEveryJob?] = { val: None }
+let hx_jobs : Ref[Array[HxEveryJob]] = { val: [] }
+let hx_interactive : Ref[Bool] = { val: false }
+
+pub fn set_hx_interactive(v : Bool) -> Unit { hx_interactive.val = v }
 
 fn hx_every_parts(doc : @dom.Document, carrier : Int) -> (String, String, String, Array[(String, String)], Int, Int)? {
   let url0 = carrier_url(doc, carrier)
@@ -572,7 +585,7 @@ fn hx_every_start(doc : @dom.Document, carrier : Int) -> Bool {
     Some((url, method, body, headers, target, mode)) => {
       let job : HxEveryJob = { carrier, url, method, body, headers, target, mode, fd: 0, buf: [], hops: 0 }
       match hx_every_open(job) {
-        Some(opened) => { hx_every_job.val = Some(opened); true }
+        Some(opened) => { hx_jobs.val.push(opened); true }
         None => false
       }
     }
@@ -580,102 +593,105 @@ fn hx_every_start(doc : @dom.Document, carrier : Int) -> Bool {
   }
 }
 
-/// 轮询异步 every 请求（非阻塞读）；完成时应用 swap 并返回 true。
-fn hx_every_poll(doc : @dom.Document) -> Bool {
-  match hx_every_job.val {
-    Some(job) => {
-      let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
-      let n = net_read_nb(job.fd, rbuf, 8192)
-      if n == 0 {
-        return false
+/// 轮询所有异步 hx job（非阻塞读）；完成时应用 swap；返回是否有 DOM 变化。
+fn hx_poll_jobs(doc : @dom.Document) -> Bool {
+  let jobs = hx_jobs.val
+  if jobs.length() == 0 { return false }
+  let remaining : Array[HxEveryJob] = []
+  let mut changed = false
+  for job in jobs {
+    let rbuf : FixedArray[Byte] = FixedArray::make(8192, 0)
+    let n = net_read_nb(job.fd, rbuf, 8192)
+    if n == 0 {
+      remaining.push(job)
+      continue
+    }
+    if n < 0 && n != -5 {
+      net_close(job.fd)
+      log_str("hx: net.read failed url=" + job.url)
+      continue
+    }
+    let buf = job.buf
+    if n > 0 {
+      if buf.length() + n > 10 * 1024 * 1024 {
+        net_close(job.fd); continue
       }
-      if n < 0 && n != -5 {
-        net_close(job.fd)
-        hx_every_job.val = None
-        log_str("hx: net.read failed url=" + job.url)
-        return false
-      }
-      let buf = job.buf
-      if n > 0 {
-        if buf.length() + n > 10 * 1024 * 1024 {
-          net_close(job.fd); hx_every_job.val = None; return false
-        }
-        for i = 0; i < n; i = i + 1 { buf.push(rbuf[i]) }
-      }
-      let raw = bytes_of(buf)
-      let mut parsed : @net.HttpResponse? = None
-      if @net.response_has_length(raw) {
-        parsed = @net.parse_response(raw)
-      } else if n == -5 {
-        parsed = @net.parse_response(raw)
-      }
-      match parsed {
-        None => {
-          if n == -5 {
-            net_close(job.fd); hx_every_job.val = None
-            log_str("hx: bad http response url=" + job.url)
-            return false
-          }
-          hx_every_job.val = Some({ ..job, buf })
-          false
-        }
-        Some(r) => {
+      for i = 0; i < n; i = i + 1 { buf.push(rbuf[i]) }
+    }
+    let raw = bytes_of(buf)
+    let mut parsed : @net.HttpResponse? = None
+    if @net.response_has_length(raw) {
+      parsed = @net.parse_response(raw)
+    } else if n == -5 {
+      parsed = @net.parse_response(raw)
+    }
+    match parsed {
+      None => {
+        if n == -5 {
           net_close(job.fd)
-          if r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308 {
-            match @net.header(r, "location") {
-              Some(loc) => match resolve_location(@net.parse_url(job.url).unwrap(), loc) {
-                Some(next) => {
-                  if job.hops >= 3 { log_str("hx: too many redirects url=" + job.url); hx_every_job.val = None; return false }
+          log_str("hx: bad http response url=" + job.url)
+        } else {
+          remaining.push({ ..job, buf })
+        }
+      }
+      Some(r) => {
+        net_close(job.fd)
+        if r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308 {
+          match @net.header(r, "location") {
+            Some(loc) => match resolve_location(@net.parse_url(job.url).unwrap(), loc) {
+              Some(next) => {
+                if job.hops >= 3 {
+                  log_str("hx: too many redirects url=" + job.url)
+                } else {
                   let mut m = job.method
                   let mut b = job.body
                   if r.status == 303 { m = "GET"; b = "" }
                   let nj : HxEveryJob = { ..job, url: next, method: m, body: b, hops: job.hops + 1, buf: [], fd: 0 }
                   match hx_every_open(nj) {
-                    Some(opened) => { hx_every_job.val = Some(opened); log_str("hx: redirect " + r.status.to_string() + " " + job.url + " -> " + next) }
-                    None => hx_every_job.val = None
+                    Some(opened) => { remaining.push(opened); log_str("hx: redirect " + r.status.to_string() + " " + job.url + " -> " + next) }
+                    None => ()
                   }
-                  return false
                 }
-                None => { log_str("hx: bad redirect location: " + loc); hx_every_job.val = None; return false }
               }
-              None => { log_str("hx: redirect without location url=" + job.url); hx_every_job.val = None; return false }
+              None => log_str("hx: bad redirect location: " + loc)
             }
+            None => log_str("hx: redirect without location url=" + job.url)
           }
-          if r.status >= 400 {
-            log_str("hx: http " + r.status.to_string() + " url=" + job.url)
-            hx_every_job.val = None
-            return false
-          }
-          log_str("hx: http " + r.status.to_string() + " " + job.method + " " + job.url + " bytes=" + r.body.length().to_string())
-          let mut body_bytes = r.body
-          match @net.header(r, "content-encoding") {
-            Some(ce) => if ce.to_lower().contains("gzip") {
-              match gunzip_body(r.body) {
-                Some(dec) => body_bytes = dec
-                None => { log_str("hx: gzip decode failed url=" + job.url); hx_every_job.val = None; return false }
-              }
-            }
-            None => ()
-          }
-          let frag = @utf8.decode_lossy(body_bytes)
-          let ok = @hx.apply_swap(doc, job.target, job.mode, frag)
-          let txt = if job.mode == @hx.SWAP_OUTER { "" } else { doc.text_content(job.target) }
-          log_str("hx: " + job.method + " " + job.url + " target=" + job.target.to_string() + " swap=" + job.mode.to_string() + " ok=" + ok.to_string() + " text=\"" + txt + "\"")
-          hx_every_job.val = None
-          true
+          continue
         }
+        if r.status >= 400 {
+          log_str("hx: http " + r.status.to_string() + " url=" + job.url)
+          continue
+        }
+        log_str("hx: http " + r.status.to_string() + " " + job.method + " " + job.url + " bytes=" + r.body.length().to_string())
+        let mut body_bytes = r.body
+        match @net.header(r, "content-encoding") {
+          Some(ce) => if ce.to_lower().contains("gzip") {
+            match gunzip_body(r.body) {
+              Some(dec) => body_bytes = dec
+              None => { log_str("hx: gzip decode failed url=" + job.url); continue }
+            }
+          }
+          None => ()
+        }
+        let frag = @utf8.decode_lossy(body_bytes)
+        let ok = @hx.apply_swap(doc, job.target, job.mode, frag)
+        let txt = if job.mode == @hx.SWAP_OUTER { "" } else { doc.text_content(job.target) }
+        log_str("hx: " + job.method + " " + job.url + " target=" + job.target.to_string() + " swap=" + job.mode.to_string() + " ok=" + ok.to_string() + " text=\"" + txt + "\"")
+        if ok { changed = true }
       }
     }
-    None => false
   }
+  hx_jobs.val = remaining
+  changed
 }
 
 /// 交互循环里处理 hx-trigger="every"：HTTP/HTTPS 走非阻塞 job（read_nb 轮询）；sys:// 保持同步。
 pub fn hx_run_every(doc : @dom.Document, now_ms : Int64, due : Map[Int, Int64]) -> (Bool, Int64) {
-  let mut changed = hx_every_poll(doc)
+  let mut changed = hx_poll_jobs(doc)
   let carriers = @hx.scan(doc)
   let mut next_due : Int64 = 0
-  let pending = hx_every_job.val is Some(_)
+  let pending = hx_jobs.val.length() > 0
   if pending {
     next_due = now_ms + 5
   }

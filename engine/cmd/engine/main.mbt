@@ -154,6 +154,7 @@ fn main {
     }
   }
   let interactive = app_interactive() != 0
+  set_hx_interactive(interactive)
   let mut in_window = false
   let t_win0 = now_ms()
   if interactive {

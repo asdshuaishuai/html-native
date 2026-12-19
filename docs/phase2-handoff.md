@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第四十四轮续作更新**：hx 非阻塞 job 队列覆盖交互模式 load/click/every（HTTP/HTTPS；`hx_jobs` + read_nb；http-click/http-kaasync 实测；hx 54/54）。
+>
 > **2026-12-19 第四十三轮续作更新**：全量 `verify_all.sh --no-build` **0 failed**（native 112、window 146+114、hx 52、net 252、daemon 13 套、font e2e + gate 20、platform stub PASS、bench steady PASS）；switch gate 仅 6b（Linux/Windows 真窗口/GPU/HiDPI）FAIL；非门禁剩余：load/click 同步 fetch、严格对等 0 PASS（信息项）、GPOS/CFF/图集、完整 JS eval、`.hnapp` 最小子集。
 >
 > **2026-12-19 第四十二轮续作更新**：`hx-trigger=every` 的 HTTP/HTTPS 改非阻塞 job（host `read_nb` + `hx_every_job` 轮询/重定向/gzip/swap；hx 52/52）；load/click 仍同步。
