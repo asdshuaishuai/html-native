@@ -31,6 +31,11 @@ try:
     r = call({"op": "open", "id": "clk", "html": html, "w": 320, "h": 140})
     check("open applet app", r and r.get("ok") and r.get("applet") == "clock")
     check("slot file written", os.path.exists(slot))
+    try:
+        sd = json.load(open(slot, encoding="utf-8"))
+        check("slot has C99 fields appId/lastSeen", sd.get("appId") == "clk" and bool(sd.get("lastSeen")))
+    except Exception:
+        check("slot has C99 fields appId/lastSeen", False)
     r = call({"op": "applets"}); check("applets lists clock", r and r.get("ok") and any(a.get("name") == "clock" and a.get("id") == "clk" for a in r.get("applets", [])))
     r = call({"op": "close", "id": "clk"}); check("close applet", r and r.get("ok"))
     r = call({"op": "applets"}); check("slot persists after close", r and r.get("ok") and any(a.get("name") == "clock" for a in r.get("applets", [])))

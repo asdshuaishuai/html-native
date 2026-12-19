@@ -282,7 +282,8 @@ class Daemon:
                     name = m.group(1)
                     adir = self._applets_dir()
                     os.makedirs(adir, exist_ok=True)
-                    slot_data = {"name": name, "id": app_id, "w": w, "h": h, "kind": "headless", "path": path}
+                    slot_data = {"name": name, "id": app_id, "appId": app_id, "lastSeen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                 "w": w, "h": h, "kind": "headless", "path": path}
                     if "x" in req: slot_data["x"] = req["x"]
                     if "y" in req: slot_data["y"] = req["y"]
                     with open(os.path.join(adir, name + ".json"), "w", encoding="utf-8") as f:
