@@ -26,10 +26,10 @@ else
   echo "  FAIL $(grep -E 'bench:|cold-start' /tmp/hn_switch_bench.log | tail -1)"; FAIL=1
 fi
 echo "== 4. default text engine (must be wasm by default) =="
-if grep -q '默认仍是宿主' docs/phase2-text-stack.md 2>/dev/null; then
-  echo "  FAIL default text is still host (needs bundled/default font strategy)"; FAIL=1
+if python3 demos/font-wasm/gate.py >/tmp/hn_switch_fontgate.log 2>&1; then
+  echo "  ok   default text gate (auto_default == default builtin wasm; $(grep -E 'RESULT' /tmp/hn_switch_fontgate.log | tail -1))"
 else
-  echo "  ok   default text gate"
+  echo "  FAIL default text gate"; FAIL=1
 fi
 echo "== 5. default CLI / C99 binary compatibility =="
 echo "  FAIL C99 hn binary byte-compat not claimed (CLI subset only: hn_cli.py)"

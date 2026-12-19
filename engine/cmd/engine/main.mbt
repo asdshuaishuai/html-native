@@ -81,12 +81,11 @@ fn main {
   match manifest.get("hn-kv") { Some(v) => set_cap_gate("kv", v); None => () }
   match manifest.get("hn-clipboard") { Some(v) => set_cap_gate("clipboard", v); None => () }
   match manifest.get("hn-notify") { Some(v) => set_cap_gate("notify", v); None => () }
-  // M4 纯 wasm 文本路径：
-  //   hn-text=host → 宿主；hn-text=wasm → 必须 wasm（hn-font 或内置默认 @default-400/700；缺则回退 host）；
-  //   未声明：有 hn-font 用指定字体，否则宿主（默认切换待字形光栅/冷启动优化）。
+  // M4 纯 wasm 文本路径（默认）：
+  //   hn-text=host → 宿主；否则 wasm：有 hn-font 用指定字体，否则内置默认 @default-400/700（Noto Sans SC 子集）。
   let text_mode = match manifest.get("hn-text") { Some(v) => v.trim().to_owned().to_lower(); None => "" }
   let font_spec = manifest.get("hn-font")
-  let want_wasm = text_mode == "wasm" || (text_mode == "" && font_spec is Some(_))
+  let want_wasm = text_mode != "host"
   if want_wasm {
     let fonts : Array[@font.Font] = []
     let weights : Array[Int] = []

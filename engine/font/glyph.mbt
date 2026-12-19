@@ -372,22 +372,68 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
   if w <= 0 || h <= 0 || w > 1024 || h > 1024 {
     return None
   }
-  let alpha : Array[Byte] = []
+  // 扫描线光栅：每像素行 4 个子行，按边交点排序后用非零环绕填充 span，
+  // 水平方向按覆盖长度精确积分（替代 4×4 逐点 winding，CJK 复杂字形快数倍）。
+  let cov : Array[Float] = Array::make(w * h, 0.0)
   for yy = 0; yy < h; yy = yy + 1 {
-    for xx = 0; xx < w; xx = xx + 1 {
-      let mut cov = 0
-      for sy = 0; sy < 4; sy = sy + 1 {
-        // 位图第 0 行 = 字形顶部（by1），字体 y 向上 → 采样 y 从 by1 向下减。
-        let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (4.0 : Float)) / scale
-        for sx = 0; sx < 4; sx = sx + 1 {
-          let px = (Float::from_int(bx0 + xx) + (Float::from_int(sx) + (0.5 : Float)) / (4.0 : Float)) / scale
-          if winding(edges, px, py) != 0 {
-            cov += 1
-          }
+    for sy = 0; sy < 4; sy = sy + 1 {
+      let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (4.0 : Float)) / scale
+      let xs : Array[(Float, Int)] = []
+      for e in edges {
+        let (ax, ay, bx, by) = e
+        let mut dir = 0
+        if ay <= py && py < by {
+          dir = 1
+        } else if by <= py && py < ay {
+          dir = -1
+        }
+        if dir != 0 {
+          let t = (py - ay) / (by - ay)
+          let x = ax + (bx - ax) * t
+          xs.push((x * scale - Float::from_int(bx0), dir))
         }
       }
-      alpha.push(((cov * 255 + 8) / 16).to_byte())
+      if xs.length() < 2 {
+        continue
+      }
+      // 插入排序（每子行交点数很小）
+      let mut i = 1
+      while i < xs.length() {
+        let v = xs[i]
+        let mut j = i - 1
+        while j >= 0 && xs[j].0 > v.0 {
+          xs[j + 1] = xs[j]
+          j -= 1
+        }
+        xs[j + 1] = v
+        i += 1
+      }
+      let mut wind = 0
+      let mut k = 0
+      while k + 1 < xs.length() {
+        wind += xs[k].1
+        let x0 = xs[k].0
+        let x1 = xs[k + 1].0
+        if wind != 0 && x1 > x0 {
+          let mut px = x0.floor().to_int().max(0)
+          let end = x1.ceil().to_int().min(w)
+          while px < end {
+            let l = x0.max(Float::from_int(px))
+            let r = x1.min(Float::from_int(px + 1))
+            if r > l {
+              cov[yy * w + px] += (r - l) / (4.0 : Float)
+            }
+            px += 1
+          }
+        }
+        k += 1
+      }
     }
+  }
+  let alpha : Array[Byte] = []
+  for i = 0; i < w * h; i = i + 1 {
+    let a = (cov[i] * 255.0 + (0.5 : Float)).to_int()
+    alpha.push(a.max(0).min(255).to_byte())
   }
   let adv = match self.advance(cp) {
     Some(a) => (Float::from_int(a) * scale + (0.5 : Float)).to_int()
