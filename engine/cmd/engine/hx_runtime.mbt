@@ -8,6 +8,19 @@ fn bytes_to_string(b : Bytes) -> String {
 // manifest <meta name="hn-system" content="deny|host,uptime,store,...|*"> 的 sys:// 路由权限。
 // 未声明 = 全允许（对齐 C99 示例/旧行为）；"deny"/"none" = 全部拒绝；逗号列表 = 仅允许这些路由前缀。
 let hx_system_allow : Ref[Array[String]] = { val: [] }
+let hx_kv_deny : Ref[Bool] = { val: false }
+let hx_clipboard_deny : Ref[Bool] = { val: false }
+let hx_notify_deny : Ref[Bool] = { val: false }
+
+pub fn set_cap_gate(kind : String, spec : String) -> Unit {
+  let deny = spec.trim().to_lower() == "deny" || spec.trim().to_lower() == "none"
+  match kind {
+    "kv" => hx_kv_deny.val = deny
+    "clipboard" => hx_clipboard_deny.val = deny
+    "notify" => hx_notify_deny.val = deny
+    _ => ()
+  }
+}
 
 pub fn set_system_allow(spec : String) -> Unit {
   let arr : Array[String] = []
@@ -40,6 +53,19 @@ fn system_route_allowed(url : String) -> Bool {
     i += 1
   }
   let route = rest[0:end].to_lower()
+  // 独立能力开关（manifest hn-kv / hn-clipboard / hn-notify；默认允许；deny/none 拒绝）。
+  if hx_kv_deny.val && route.has_prefix("store") {
+    log_str("hx: sys route not allowed by manifest hn-kv: " + url)
+    return false
+  }
+  if hx_clipboard_deny.val && route.has_prefix("clipboard") {
+    log_str("hx: sys route not allowed by manifest hn-clipboard: " + url)
+    return false
+  }
+  if hx_notify_deny.val && route.has_prefix("notify") {
+    log_str("hx: sys route not allowed by manifest hn-notify: " + url)
+    return false
+  }
   for a in hx_system_allow.val {
     if a == "*" {
       return true

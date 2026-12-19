@@ -34,7 +34,7 @@
 - **P0 修正（据评审）**：`build_request` 方法大写 + GET/HEAD 不写 body；`parse_url` 端口溢出/fragment；`parse_response` 严格 `HTTP/1.x NNN`（100–599）+ chunked 优先于 CL；`parse_trigger` 逗号/制表符分词、`every` clamp 50..3600000、无单位按秒；`form_encode` 树序、checkbox/radio 缺省 `"on"`、跳过 disabled、textarea 文本优先；`resolve_target` `this` 需非空 id、`#` 拒绝；`hx_runtime` `hx-post` 判非空、outerHTML 日志不再取幽灵文本。
 - **DOM 换入**：`@html.parse(fragment)` 深拷贝 body 子节点（属性经 `@dom.Document::attrs`，文本 `create_text`）；INNER/APPEND/PREPEND/OUTER 语义；OUTER 用 detach+append 保持后续兄弟顺序；换入后**重置 hover/active/focus，下一帧重新样式/布局/绘制**。
 - **DOM 限制**：`detach` 不从节点数组删除（保留 ghost 节点），但 `Document::is_attached` 已加入，`by_id`/`elements`/`elements_by_*` 只返回附着节点（`outerHTML` 后旧 id 不再命中；hx 局部过滤已删，改用 doc 方法）。`Document::insert_before(parent, child, at)` 已实现（DOM 变更后重算 `elem_index`/`elem_count`）；hx 的 prepend/outerHTML 改用 `insert_before`（多节点顺序由测试覆盖），不再用 append/detach 变通。仍无节点真删除（ghost 留在 nodes 数组）/`elem_index` 仅在 detach/insert 时重算。
-- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **35/35**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
+- 测试：`engine/hx` 7 个 native 测试（trigger 含逗号/无单位/1ms clamp、scan/target this 与 `#`、form 树序/disabled/checkbox on/textarea、url、swap 四模式+兄弟顺序）；`spikes/hx/run_e2e.sh` **37/37**：hx-test-get/load/post/swap/every/external + 本地 HTTP allow/deny/load 只发一次 + manifest hn-net 拒绝。
 - **视觉**：根 `body` 的 margin 现参与定位与可用宽（C99 口径：body margin:16 → x=16,w=viewport-32）；hx 示例截图对齐；对等 10 例（body margin 0 的页面）无回归（数值不变）。
 
 ## 4. 验证
@@ -42,7 +42,7 @@
 | 项 | 结果 |
 |---|---|
 | `cd engine && moon test --target native` | **104/104**（M2 89 + net 8 + hx 7） |
-| `spikes/hx/run_e2e.sh --no-build` | **35/35**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hx-vals/hx-headers + hn-system deny/路由白名单 + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽） |
+| `spikes/hx/run_e2e.sh --no-build` | **37/37**（sys:// hx 6 场景 + http allow/deny/manifest/redirect + hx-vals/hx-headers + hn-system deny/路由白名单 + hn-kv deny + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
 | `python3 spikes/daemon/run_e2e.py` | **12/12**（`--daemon` stdin JSON-lines：ping/event/shot/text/dom/stats/close + 点击后 hx 换入帧变化 + eval unsupported） |
 | `python3 spikes/daemon/run_multi.py` | **25/25**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/shot/inline html open+update 重启帧变化/text/dom/stats/eval unsupported/close） |
@@ -59,7 +59,7 @@
 ## 5. 未完成 / 后续（诚实清单）
 
 - **daemon/CLI 协议**：① host `--daemon` 最小子集（headless 单页 stdin JSON-lines：`ping`/`event`/`shot`/`text`/`dom`/`close`；11/11）；② **Unix socket 多应用监督子集** `spikes/daemon/daemon.py`（`ping`/`open`(path 或 inline html/css)/`event`/`shot`/`text`/`dom`/`close`/`list`/`update`(仅 inline，重启式)；每 app 一个 host 子进程；24/24）。`text` 来自引擎 `hn:os/app publish_text` 的 DOM 文本快照（body + 带 id 元素，\t 分隔行）；`dom` 来自 `hn:os/app publish_dom` 的 `tag#id` 轮廓；`resident` 登记到 `out/resident.json`，daemon 重启自动重开（headless；close 移除）；`spikes/daemon/hn_cli.py` 提供 agent CLI 子集（ping/open/event/shot/text/dom/close/resident/list；11/11）。**已实现**：多客户端线程（锁串行）、共享 token 鉴权（`--token`/`HN_DAEMON_TOKEN`，除 ping 外需 token；8/8）、host 审计计数（`stats` op：sys_requests/sys_denied/net_requests/net_denied/policy；`--sys-policy host` 下 `sys_denied>=1` 实测）。**未实现**：`eval`、窗口 spawn、热重载/状态保留、按 `target` id 事件、peer 凭据/加密 socket、C99 `hn` 二进制逐字节兼容；`.hnapp`、签名未做。当前 agent 入口为 `hn-host --page … --out … [--events …]`/真窗 `--window`/`--daemon` 子集/`daemon.py` socket 子集。
-- **权限模型**：① `hn:os/net` allowlist（CLI/env + manifest `hn-net`，host 强制 + 引擎侧限制）；② `hn:os/system`：**host 基策略** `--sys-policy <list>` / `HN_SYS_POLICY`（默认 allow all 以兼容 C99；`deny`/`none` 全拒；逗号路由前缀白名单），**guest `set_policy` 只能在基策略内收窄（交集），不能放宽**；host 默认（未收到策略时）deny all；引擎启动时把 manifest `hn-system`（未声明 → `*`）作为 guest 请求同步给 host；host 在 `system.request` 前强制（拒绝日志 `denied by host policy`）；`spikes/net` 特权 guest 显式 `set_policy("*")` 后跑 252 项。**未做**：guest 仍可调用 `set_policy`（但只能收窄；无能力句柄/授权令牌）、`hn-kv`/`hn-clipboard`/`hn-notify` 独立权限、审计计数。
+- **权限模型**：① `hn:os/net` allowlist（CLI/env + manifest `hn-net`，host 强制 + 引擎侧限制）；② `hn:os/system`：**host 基策略** `--sys-policy <list>` / `HN_SYS_POLICY`（默认 allow all 以兼容 C99；`deny`/`none` 全拒；逗号路由前缀白名单），**guest `set_policy` 只能在基策略内收窄（交集），不能放宽**；host 默认（未收到策略时）deny all；引擎启动时把 manifest `hn-system`（未声明 → `*`）作为 guest 请求同步给 host；host 在 `system.request` 前强制（拒绝日志 `denied by host policy`）；`spikes/net` 特权 guest 显式 `set_policy("*")` 后跑 252 项。**已做**：独立能力开关 manifest `hn-kv`/`hn-clipboard`/`hn-notify`（`deny`/`none` 拒绝对应 sys 路由；默认允许；`hn-kv=deny` 实测拒绝 `sys://store/count`，hx 37/37）；host 审计计数（stats）。**未做**：guest 仍可调用 `set_policy`（只能收窄；无能力句柄/授权令牌）。
 - **网络**：阻塞同步（非阻塞 + 事件循环未做）；无 HTTPS/TLS、无 keep-alive、无 gzip、无连接池；响应上限 10MB；仅 IPv4/hostname（IPv6 简化拒绝）；`hx-*` 无 `hx-vals`/`hx-headers`/`hx-include` 局部/`hx-confirm`/`hx-push-url`/`hx-retry`/SSE/WS。
 - **交互输入**：键盘 EV_TEXT 未把输入值写回 DOM；`form_encode` 只能提交 `value` 属性初值（演示含输入框需说明）。
 - **KV/系统**：store 已落盘 `~/.html-native/store/default.json`（JSON 转义；简单值兼容 C99；非原子写/无并发锁）；clipboard/notify/open 为受控简化；CPU/memory/disk/battery 为近似/平台调用；battery 可能 unavailable。

@@ -93,6 +93,10 @@ check "host base deny: no hx ok" "! grepq hostbase-load 'ok=true'"
 run hostbase-get examples/hx-test-get.html 360 180 $'move 180 34\ndown 180 34\nup 180 34\nwait 250\nclose' examples --sys-policy host
 check "host base allows host route" "grepq hostbase-get 'hx: GET sys://host.*ok=true'"
 
+run kvdeny spikes/hx/perm-kv-deny.html 360 140 ""
+check "hn-kv=deny rejects sys://store/count" "grepq kvdeny 'sys route not allowed by manifest hn-kv: sys://store/count'"
+check "hn-kv=deny: no hx ok" "! grepq kvdeny 'ok=true'"
+
 echo "== hx http:// local server (allowlist / deny) =="
 python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
 SPID=$!

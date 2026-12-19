@@ -78,6 +78,9 @@ fn main {
     Some(v) => set_system_allow(v)
     None => set_system_allow("*")
   }
+  match manifest.get("hn-kv") { Some(v) => set_cap_gate("kv", v); None => () }
+  match manifest.get("hn-clipboard") { Some(v) => set_cap_gate("clipboard", v); None => () }
+  match manifest.get("hn-notify") { Some(v) => set_cap_gate("notify", v); None => () }
   // M4 纯 wasm 文本路径（opt-in/显式开关）：
   //   hn-text=wasm + hn-font → wasm；hn-text=host → 忽略 hn-font；未声明 → 有 hn-font 则 wasm，否则 host。
   let text_mode = match manifest.get("hn-text") { Some(v) => v.trim().to_owned().to_lower(); None => "" }
