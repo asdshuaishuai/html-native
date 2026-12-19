@@ -2,12 +2,12 @@
 
 > 本文件由 `spikes/parity/run_parity.sh` 自动生成；重跑会覆盖。基线快照见 [`baseline-m1.md`](baseline-m1.md)。
 
-- 生成时间: 2026-12-19 19:55:50 CST
-- 分支/提交: `aa9ffd6`（工作树有 12 项未提交改动）
+- 生成时间: 2026-12-19 20:02:40 CST
+- 分支/提交: `2dbc250`（工作树有 11 项未提交改动）
 - 判定口径: 差异像素 = 任一 RGBA 通道差 > **8**；**PASS** ≤ 2.00%，**PARTIAL** ≤ 15.00%，否则 **FAIL**
 - 尺寸: 页面 `<meta name="hn-window">` 或 manifest 显式表；`--app-root` 默认 `examples`（manifest 可覆盖为 `.`）
 - Oracle: `dist/hncore-macos-arm64`（439 KB, sha256 d43ddef1e685…）
-- 新引擎: `host/build/hn-host`（22179 KB, sha256 be1c49dc856d…）+ `engine/_build/wasm/release/build/cmd/engine/engine.wasm`（597 KB, sha256 d62ecb5f1d7e…）
+- 新引擎: `host/build/hn-host`（22180 KB, sha256 c5121bc359f5…）+ `engine/_build/wasm/release/build/cmd/engine/engine.wasm`（603 KB, sha256 6e99235d1860…）
 - Golden: `golden/` 共 10 张 / 724 KB（C99 原尺寸；Pillow 无损重压，逐像素一致；每例渲染两次校验可复现，raw sha256 见 `golden/provenance.tsv`）
 - 固定环境: `HN_CLOCK=0`、`HN_RENDER_SCALE=1`（C99 关动画/1x；新引擎仍传入）
 
@@ -103,7 +103,7 @@
 - 新引擎: `HN_CLOCK=0 host/build/hn-host --page examples/agent-card.html --app-root examples --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm --out spikes/parity/out/agent-card.png --width 360 --height 520 --timeout-ms 15000`
 - 全页 diff: 差异像素 **26059** / 187200 = **13.92%**；最大Δ 212；平均Δ 5.29；SSIM 0.7960；bbox 17,17–342,434
 - 产物: [`spikes/parity/out/agent-card.diff.png`](../../spikes/parity/out/agent-card.diff.png) · [`spikes/parity/out/agent-card.side.png`](../../spikes/parity/out/agent-card.side.png) · [`spikes/parity/out/agent-card.png`](../../spikes/parity/out/agent-card.png)
-- 日志: [`spikes/parity/out/agent-card.log`](../../spikes/parity/out/agent-card.log)（新引擎耗时 0.07s）
+- 日志: [`spikes/parity/out/agent-card.log`](../../spikes/parity/out/agent-card.log)（新引擎耗时 0.08s）
 
 ### webpage — FAIL
 
@@ -117,7 +117,7 @@
 - 新引擎: `HN_CLOCK=0 host/build/hn-host --page examples/webpage.html --app-root examples --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm --out spikes/parity/out/webpage.png --width 520 --height 600 --timeout-ms 15000`
 - 全页 diff: 差异像素 **52114** / 312000 = **16.70%**；最大Δ 233；平均Δ 7.28；SSIM 0.7391；bbox 0,15–520,579
 - 产物: [`spikes/parity/out/webpage.diff.png`](../../spikes/parity/out/webpage.diff.png) · [`spikes/parity/out/webpage.side.png`](../../spikes/parity/out/webpage.side.png) · [`spikes/parity/out/webpage.png`](../../spikes/parity/out/webpage.png)
-- 日志: [`spikes/parity/out/webpage.log`](../../spikes/parity/out/webpage.log)（新引擎耗时 0.08s）
+- 日志: [`spikes/parity/out/webpage.log`](../../spikes/parity/out/webpage.log)（新引擎耗时 0.09s）
 
 ### include-demo — PARTIAL
 
@@ -131,7 +131,7 @@
 - 新引擎: `HN_CLOCK=0 host/build/hn-host --page examples/include-demo.html --app-root examples --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm --out spikes/parity/out/include-demo.png --width 460 --height 560 --timeout-ms 15000`
 - 全页 diff: 差异像素 **22859** / 257600 = **8.87%**；最大Δ 234；平均Δ 3.54；SSIM 0.8100；bbox 15,16–444,384
 - 产物: [`spikes/parity/out/include-demo.diff.png`](../../spikes/parity/out/include-demo.diff.png) · [`spikes/parity/out/include-demo.side.png`](../../spikes/parity/out/include-demo.side.png) · [`spikes/parity/out/include-demo.png`](../../spikes/parity/out/include-demo.png)
-- 日志: [`spikes/parity/out/include-demo.log`](../../spikes/parity/out/include-demo.log)（新引擎耗时 0.07s）
+- 日志: [`spikes/parity/out/include-demo.log`](../../spikes/parity/out/include-demo.log)（新引擎耗时 0.08s）
 
 ### ui-kit — FAIL
 
@@ -174,7 +174,7 @@
 - 全页 diff: 差异像素 **176934** / 809600 = **21.85%**；最大Δ 242；平均Δ 9.15；SSIM 0.6596；bbox 12,22–889,855
 - 区域「PNG+object-fit 段(③④)」`0,498,920,326` diff: 差异像素 **94356** / 299920 = **31.46%**；最大Δ 242；平均Δ 10.28；SSIM 0.5839；bbox 25,0–889,326
 - 产物: [`spikes/parity/out/image-lab.diff.png`](../../spikes/parity/out/image-lab.diff.png) · [`spikes/parity/out/image-lab.side.png`](../../spikes/parity/out/image-lab.side.png) · [`spikes/parity/out/image-lab.png`](../../spikes/parity/out/image-lab.png)
-- 日志: [`spikes/parity/out/image-lab.log`](../../spikes/parity/out/image-lab.log)（新引擎耗时 0.16s）
+- 日志: [`spikes/parity/out/image-lab.log`](../../spikes/parity/out/image-lab.log)（新引擎耗时 0.17s）
 
 ### inputs — UNSUPPORTED
 
