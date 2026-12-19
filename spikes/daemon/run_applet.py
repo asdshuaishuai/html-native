@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Applet slot registry e2e (hn-applet meta -> ~/.html-native/applets/<name>.json)."""
+import json, os, socket, subprocess, sys, time
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+OUT = "spikes/daemon/out"; os.makedirs(OUT, exist_ok=True)
+sock = os.path.join(OUT, "applet.sock")
+slot = os.path.expanduser("~/.html-native/applets/clock.json")
+old = None
+try: old = open(slot, encoding="utf-8").read()
+except Exception: pass
+for p in (sock, slot):
+    try: os.unlink(p)
+    except FileNotFoundError: pass
+daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
+for _ in range(60):
+    if os.path.exists(sock): break
+    time.sleep(0.1)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
+f = s.makefile("rwb", buffering=0)
+def call(o):
+    f.write((json.dumps(o) + "\n").encode()); line = f.readline(); return json.loads(line) if line else None
+PASS = FAIL = 0
+def check(name, cond):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name)
+try:
+    r = call({"op": "applets"}); check("applets empty initially", r and r.get("ok") and r.get("applets") == [])
+    html = '<meta name="hn-applet" content="clock"><div id="o">clock</div>'
+    r = call({"op": "open", "id": "clk", "html": html, "w": 320, "h": 140})
+    check("open applet app", r and r.get("ok") and r.get("applet") == "clock")
+    check("slot file written", os.path.exists(slot))
+    r = call({"op": "applets"}); check("applets lists clock", r and r.get("ok") and any(a.get("name") == "clock" and a.get("id") == "clk" for a in r.get("applets", [])))
+    r = call({"op": "close", "id": "clk"}); check("close applet", r and r.get("ok"))
+    r = call({"op": "applets"}); check("slot persists after close", r and r.get("ok") and any(a.get("name") == "clock" for a in r.get("applets", [])))
+finally:
+    try:
+        if old is not None:
+            os.makedirs(os.path.dirname(slot), exist_ok=True)
+            with open(slot, "w", encoding="utf-8") as fh: fh.write(old)
+        elif os.path.exists(slot):
+            os.unlink(slot)
+    except Exception: pass
+    try: f.close(); s.close()
+    except Exception: pass
+    daemon.terminate()
+    try: daemon.wait(timeout=3)
+    except Exception: daemon.kill()
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)

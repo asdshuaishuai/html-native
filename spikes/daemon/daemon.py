@@ -8,7 +8,7 @@ Protocol ops: ping / open / event / shot / close / list.
   are unsupported (see docs/phase1-network-agent.md §5).
 - No auth; intended for local agent/test use (not production).
 """
-import argparse, ctypes, hashlib, hmac, json, os, select, signal, socket, ssl, struct, subprocess, sys, threading, time
+import argparse, ctypes, hashlib, hmac, json, os, re, select, signal, socket, ssl, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -150,6 +150,28 @@ class Daemon:
             return False
 
     @staticmethod
+    def _applets_dir():
+        return os.path.join(os.path.expanduser("~"), ".html-native", "applets")
+
+    def _scan_applets(self):
+        out = []
+        d = self._applets_dir()
+        try:
+            for fn in sorted(os.listdir(d)):
+                if not fn.endswith(".json"):
+                    continue
+                try:
+                    with open(os.path.join(d, fn), encoding="utf-8") as f:
+                        v = json.load(f)
+                    if isinstance(v, dict):
+                        out.append(v)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return out
+
+    @staticmethod
     def _store_path():
         return os.path.join(os.path.expanduser("~"), ".html-native", "store", "default.json")
 
@@ -229,7 +251,23 @@ class Daemon:
                 a.close()
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = a
-            return {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
+            out = {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
+            try:
+                with open(path, encoding="utf-8") as f:
+                    page = f.read()
+                m = re.search(r'<meta[^>]*name=["\']hn-applet["\'][^>]*content=["\']([^"\']+)["\']', page)
+                if not m:
+                    m = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page)
+                if m:
+                    name = m.group(1)
+                    adir = self._applets_dir()
+                    os.makedirs(adir, exist_ok=True)
+                    with open(os.path.join(adir, name + ".json"), "w", encoding="utf-8") as f:
+                        json.dump({"name": name, "id": app_id, "w": w, "h": h, "kind": "headless", "path": path}, f, ensure_ascii=False)
+                    out["applet"] = name
+            except Exception:
+                pass
+            return out
         if op == "update":
             app_id = req.get("id")
             a = self.apps.get(app_id)
@@ -294,7 +332,7 @@ class Daemon:
             a.send(req)
             return a.recv(10.0)
         if op == "applets":
-            return {"ok": True, "applets": [], "note": "M3 subset: no light-app slots"}
+            return {"ok": True, "applets": self._scan_applets()}
         if op == "persist":
             app_id = req.get("id")
             a = self.apps.get(app_id)
