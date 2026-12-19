@@ -38,6 +38,8 @@ try:
     try:
         data = json.load(open(cap, encoding="utf-8"))
         check("capsule has html/css/instructions/kv", data.get("html") and "capsule-hi" in data["html"] and data.get("css") and data.get("instructions") == "capsule test" and data.get("kv", {}).get("capsule_k") == "kv-value")
+        caps = data.get("capabilities", {})
+        check("capsule has capabilities/history", any(i.get("id") == "o" for i in caps.get("ids", [])) and any(h.get("op") == "open" for h in data.get("history", [])))
     except Exception:
         check("capsule has html/css/instructions", False)
     r = call({"op": "close", "id": "cap"}); check("close original", r and r.get("ok"))

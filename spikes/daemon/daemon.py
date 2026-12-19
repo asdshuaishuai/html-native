@@ -24,6 +24,7 @@ class App:
         self.inline = inline
         self.window = window
         self.extra_css = extra_css
+        self.history = []
         try:
             self.mtime = os.path.getmtime(path)
         except Exception:
@@ -199,6 +200,21 @@ class Daemon:
                 pass
         return "\n".join(parts)
 
+    @staticmethod
+    def _capabilities(html):
+        caps = []
+        for m in re.finditer(r'id=["\']([^"\']+)["\']', html):
+            caps.append({"id": m.group(1)})
+        triggers = re.findall(r'hx-(get|post|trigger|target)=["\']([^"\']+)["\']', html)
+        return {"ids": caps, "hx": [{"attr": a, "value": v} for a, v in triggers]}
+
+    def _record_history(self, app_id, op, **kw):
+        a = self.apps.get(app_id)
+        if a is not None:
+            a.history.append({"op": op, "t": time.time(), **kw})
+            if len(a.history) > 200:
+                a.history = a.history[-200:]
+
     def handle(self, req):
         op = req.get("op")
         if self.token and op != "ping" and req.get("token") != self.token:
@@ -247,12 +263,14 @@ class Daemon:
                 if a.proc.poll() is not None:
                     return {"ok": False, "error": "window child exited early"}
                 self.apps[app_id] = a
+                self._record_history(app_id, "open", kind="window", w=w, h=h)
                 return {"ok": True, "id": app_id, "kind": "window", "w": w, "h": h, "pid": a.pid}
             r = a.ping()
             if not r.get("ok"):
                 a.close()
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = a
+            self._record_history(app_id, "open", kind="headless", w=w, h=h)
             out = {"ok": True, "id": app_id, "kind": "headless", "w": w, "h": h, "pid": a.pid}
             try:
                 with open(path, encoding="utf-8") as f:
@@ -323,6 +341,8 @@ class Daemon:
                     na.close(); self.apps.pop(app_id, None)
                     return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = na
+            na.history = a.history if hasattr(a, "history") else []
+            self._record_history(app_id, "update")
             out = {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
             if was_window:
                 out["window"] = True
@@ -335,7 +355,10 @@ class Daemon:
             if a.window:
                 return {"ok": False, "error": "unsupported for window apps (headless only)"}
             a.send(req)
-            return a.recv(10.0)
+            resp = a.recv(10.0)
+            if op == "event":
+                self._record_history(app_id, "event", kind=req.get("kind"), target=req.get("target", ""))
+            return resp
         if op == "applets":
             return {"ok": True, "applets": self._scan_applets()}
         if op == "applet-remove":
@@ -385,6 +408,8 @@ class Daemon:
                 "css": self._read_app_css(a),
                 "instructions": instructions,
                 "kv": kv,
+                "capabilities": self._capabilities(html),
+                "history": a.history,
             }
             if self.capsule_key:
                 capsule["sig"] = hmac.new(self.capsule_key.encode("utf-8"), self._canonical_capsule(capsule), hashlib.sha256).hexdigest()
