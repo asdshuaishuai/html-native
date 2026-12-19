@@ -65,6 +65,33 @@ class Daemon:
         self.default_app_root = default_app_root
         self.default_allow = default_allow
         self.sock_path = sock_path
+        self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
+        self.resident = {}  # id -> {file,w,h,app_root,allow_host}
+        self._load_resident()
+
+    def _load_resident(self):
+        try:
+            with open(self.resident_path, "r", encoding="utf-8") as f:
+                self.resident = json.load(f)
+        except Exception:
+            self.resident = {}
+
+    def _save_resident(self):
+        os.makedirs(os.path.dirname(self.resident_path), exist_ok=True)
+        with open(self.resident_path, "w", encoding="utf-8") as f:
+            json.dump(self.resident, f)
+
+    def _spawn_resident(self, app_id, spec):
+        try:
+            a = App(app_id, spec["file"], int(spec.get("w", 360)), int(spec.get("h", 180)),
+                    spec.get("app_root") or self.default_app_root,
+                    spec.get("allow_host") or self.default_allow)
+            if not a.ping().get("ok"):
+                a.close(); return False
+            self.apps[app_id] = a
+            return True
+        except Exception:
+            return False
 
     def handle(self, req):
         op = req.get("op")
@@ -144,8 +171,31 @@ class Daemon:
             if not a:
                 return {"ok": False, "error": "unknown app id"}
             a.close()
+            if app_id in self.resident:
+                self.resident.pop(app_id, None)
+                self._save_resident()
             return {"ok": True}
-        if op in ("eval", "resident"):
+        if op == "resident":
+            app_id = req.get("id") or ("res%d" % (len(self.resident) + 1))
+            if app_id in self.apps:
+                return {"ok": False, "error": "duplicate id"}
+            file = req.get("file") or req.get("path")
+            if not file:
+                return {"ok": False, "error": "resident: file required"}
+            w = int(req.get("w", 360)); h = int(req.get("h", 180))
+            app_root = req.get("app_root") or self.default_app_root
+            allow = req.get("allow_host") or self.default_allow
+            try:
+                a = App(app_id, file, w, h, app_root, allow)
+            except Exception as e:
+                return {"ok": False, "error": "spawn failed: %s" % e}
+            if not a.ping().get("ok"):
+                a.close(); return {"ok": False, "error": "child ping failed"}
+            self.apps[app_id] = a
+            self.resident[app_id] = {"file": file, "w": w, "h": h, "app_root": app_root, "allow_host": allow}
+            self._save_resident()
+            return {"ok": True, "id": app_id, "kind": "headless", "resident": True, "w": w, "h": h, "pid": a.pid}
+        if op in ("eval",):
             return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
         return {"ok": False, "error": "unknown op"}
 
@@ -156,6 +206,9 @@ class Daemon:
             pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(self.sock_path); srv.listen(4)
+        # 重开 resident 应用（daemon 启动时）
+        for rid, spec in list(self.resident.items()):
+            self._spawn_resident(rid, spec)
         signal.signal(signal.SIGINT, lambda *a: sys.exit(0))
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
         try:

@@ -21,6 +21,6 @@
 - `close {id}` → 发送 close、回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
 - `update {id,html?,css?}` → **仅 inline html app**：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`；非 inline 返回 error
-- `eval/resident` → `{ok:false,error:"op ... unsupported in M3 daemon subset"}`
+- `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
-限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）。
+限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）。
