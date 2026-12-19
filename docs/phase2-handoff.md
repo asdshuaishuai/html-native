@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第五轮续作更新**：daemon `persist`/`restore` 最小 `.hnapp` JSON 胶囊、`applets` 空槽位 stub、C99→wasm 切换门禁 `spikes/parity/switch_gate.sh` + `docs/phase2-c99-switch.md`（当前 NOT PASSED）；`spikes/verify_all.sh` 0 failed（native 110、window 146+114、hx 37、net 252、daemon e2e 18/multi 28/resident 6/cli 24/auth 8/policy 3/peer 3/window 14/capsule 8、font e2e + gate 11）。
+>
 > **2026-12-19 第四轮续作更新**：daemon `eval` 表达式子集（数字/字符串/布尔/比较/逻辑/拼接）、`dump` 近似绘制计数（`publish_dump`）、`hn_cli.py` C99 风格参数（`open <id> <file>`/`open -` stdin/`--css`/`event --kind --target`/`text --element`/`update <id> <file>`）、`--extra-css`（host 追加 sidecar 之后）、headless/window 重启式 `update`；`spikes/verify_all.sh` 0 failed（native 110、window 146+114、hx 37、net 252、daemon e2e 17/multi 28/resident 6/cli 23/auth 8/policy 3/peer 3/window 14、font e2e + gate 11）。
 >
 > **2026-12-19 第三轮续作更新**：daemon window spawn（`open window:1` 真 Cocoa 窗）、window inline update/文件 watcher 自动重启（重启式）、peer 凭据（`--same-uid`/`--peer-uid`，socket 0600）、`eval` 算术子集、`event target-id`、`hn_cli.py`、token 鉴权+多客户端、`resident`、`stats` 审计；统一验证入口 `spikes/verify_all.sh`（0 failed）；短 ASCII 按字符测量使冷启动首帧 328→300ms。最新验证：native 110、window 146+114、hx 37、net 252、daemon e2e 14/multi 27/resident 6/cli 11/auth 8/policy 3/peer 3/window 14、font e2e + gate 11。
