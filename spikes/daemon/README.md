@@ -1,6 +1,6 @@
 # M3 daemon JSON-lines 最小子集（headless 单页）
 
-`python3 spikes/daemon/run_e2e.py` → **12/12**：启动 `hn-host --daemon --page examples/hx-test-get.html ...`，stdin/stdout 一行 JSON：
+`python3 spikes/daemon/run_e2e.py` → **13/13**：启动 `hn-host --daemon --page examples/hx-test-get.html ...`，stdin/stdout 一行 JSON：
 
 - `{"op":"ping"}` → `{"ok":true,"engine":"moonbit","impl":"moonbit-wasm","w":360,"h":180,"daemon":"m3-subset"}`
 - `{"op":"event","kind":"click|move|down|up|scroll","x":..,"y":..}` → `{"ok":true}`（坐标命中；不支持 `target` 按 id）
@@ -17,13 +17,13 @@
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?}` → spawn 子进程并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`；`window` 不支持
-- `event` / `shot` / `text {element}` / `dom` → 透传子进程 stdin JSON-lines 并回包（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
+- `event` / `shot` / `text {element}` / `dom` / `stats` → 透传子进程 stdin JSON-lines 并回包（`event` 支持 `target` id 或 x/y 坐标）（`text` 来自 `hn:os/app publish_text` 的 DOM 文本快照；`dom` 来自 `publish_dom` 的 `tag#id` 轮廓）
 - `close {id}` → 发送 close、回收子进程
 - `list` → `{ok:true,apps:[{id,kind:"headless",w,h,pid}]}`
 - `update {id,html?,css?}` → **仅 inline html app**：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`；非 inline 返回 error
 - `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
-限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）；`run_policy.py` 覆盖 `--sys-policy host` 下 uptime 被拒 + stats `sys_denied>=1`（**3/3**）；`run_e2e.py`/`run_multi.py` 增加 stats 校验（**12/12** / **25/25**）。
+限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/event target-id/shot×2/inline html open/update 重启帧变化/text a/c/dom/stats/eval unsupported/unknown/close/list empty（**26/26**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）；`run_policy.py` 覆盖 `--sys-policy host` 下 uptime 被拒 + stats `sys_denied>=1`（**3/3**）；`run_e2e.py`/`run_multi.py` 增加 stats 校验（**12/12** / **25/25**）。
 
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 

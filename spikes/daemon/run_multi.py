@@ -35,6 +35,8 @@ try:
     check("shot a before", r and r.get("ok") and os.path.exists(f"{OUT}/multi_a_before.png"))
     r = call({"op": "event", "id": "a", "kind": "click", "x": 180, "y": 34}); check("event a click", r and r.get("ok"))
     time.sleep(0.5)
+    r = call({"op": "event", "id": "a", "kind": "click", "target": "go"}); check("event target-id accepted", r and r.get("ok"))
+    time.sleep(0.3)
     r = call({"op": "shot", "id": "a", "path": f"{OUT}/multi_a_after.png"})
     check("shot a after", r and r.get("ok"))
     b1 = hashlib.sha256(open(f"{OUT}/multi_a_before.png", "rb").read()).hexdigest()

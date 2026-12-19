@@ -269,7 +269,15 @@ fn main {
           if ev.kind == EV_MOVE || ev.kind == EV_DOWN || ev.kind == EV_UP {
             let px = ev.x.to_int()
             let py = ev.y.to_int()
-            let hit = hit_at(doc, last_layout, last_styles, px, py)
+            // daemon event target id（C99 兼容）：非空 ev.text 作为元素 id 命中；否则坐标命中。
+            let hit = if ev.text != "" {
+              match doc.by_id(ev.text) {
+                Some(id) => if doc.is_attached(id) { id } else { -1 }
+                None => -1
+              }
+            } else {
+              hit_at(doc, last_layout, last_styles, px, py)
+            }
             if ev.kind == EV_MOVE {
               if hit != hovered {
                 hovered = hit

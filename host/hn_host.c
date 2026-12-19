@@ -614,8 +614,16 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     json_field_num(line, "y", &y);
     json_field_num(line, "dx", &dx);
     json_field_num(line, "dy", &dy);
+    char target[128] = {0};
+    json_field_str(line, "target", target, sizeof(target));
     hn_event_t ev;
     memset(&ev, 0, sizeof(ev));
+    if (target[0]) {
+      size_t tl = strlen(target);
+      if (tl > HN_EVENT_TEXT_MAX) tl = HN_EVENT_TEXT_MAX;
+      memcpy(ev.text, target, tl);
+      ev.text_len = (int32_t)tl;
+    }
     bool ok = true;
     if (strcmp(kind, "click") == 0) {
       ev.kind = HN_EV_DOWN;
