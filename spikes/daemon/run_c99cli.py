@@ -33,6 +33,12 @@ try:
     time.sleep(0.5)
     rc, out = hn("text", "c", "--element", "out"); check("C99 hn text (after hx swap)", rc == 0 and out and "placeholder" not in out)
     rc, out = hn("shot", "c", "spikes/daemon/out/c99_shot.png"); check("C99 hn shot", rc == 0 and "已输出截图" in out)
+    # C99 update: html+path → 重启后文本更新
+    up = os.path.join("/tmp", "hn_c99_update.html")
+    with open(up, "w", encoding="utf-8") as fh: fh.write('<div id="o">c99-updated</div>')
+    rc, out = hn("update", "c", up); check("C99 hn update", rc == 0 and "已热更新" in out)
+    time.sleep(0.4)
+    rc, out = hn("text", "c", "--element", "o"); check("C99 hn update applied", rc == 0 and out == "c99-updated")
     rc, out = hn("dump", "c"); check("C99 hn dump cmds>0", rc == 0 and out.startswith("cmds=") and int(out.split("=")[1] or 0) > 0)
     rc, out = hn("close", "c"); check("C99 hn close", rc == 0 and '"ok":true' in out)
     rc, out = hn("list"); check("C99 hn list empty", rc == 0 and "无运行中的应用" in out)

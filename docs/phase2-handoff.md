@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第三十七轮续作更新**：C99 `dist/hn update` 实测通过（run_c99cli 12/12）。
+>
 > **2026-12-19 第三十六轮续作更新**：字形光栅 4→2 子行（水平精确覆盖；default paint 5ms；inline-flow paint 15ms/总 20ms；bench 冷启动 250ms/稳态 12.0ms；parity 文本感知核心仍 2 PASS/6 PARTIAL/0 core FAIL）。
 >
 > **2026-12-19 第三十五轮续作更新**：C99 `dist/hn` 二进制对 wasm daemon 实测通过（ping/open/list/text/event/shot/dump/close；run_c99cli 10/10；daemon 响应紧凑 JSON）；switch gate criterion 5 通过，仅余冷启动与平台 FAIL。
