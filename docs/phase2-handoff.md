@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第三轮续作更新**：daemon window spawn（`open window:1` 真 Cocoa 窗）、window inline update/文件 watcher 自动重启（重启式）、peer 凭据（`--same-uid`/`--peer-uid`，socket 0600）、`eval` 算术子集、`event target-id`、`hn_cli.py`、token 鉴权+多客户端、`resident`、`stats` 审计；统一验证入口 `spikes/verify_all.sh`（0 failed）；短 ASCII 按字符测量使冷启动首帧 328→300ms。最新验证：native 110、window 146+114、hx 37、net 252、daemon e2e 14/multi 27/resident 6/cli 11/auth 8/policy 3/peer 3/window 14、font e2e + gate 11。
+>
 > **2026-12-19 第二轮续作更新（round 25–39）**：daemon `text`/`dom`/`stats`/`resident`、token 鉴权 + 多客户端、`hn_cli.py`、`event target-id`；host `--sys-policy` 基策略 + guest 只能收窄；manifest `hn-kv`/`hn-clipboard`/`hn-notify`；hx-vals/hx-headers；纯 wasm 文本 CJK + fallback 链 + kern format 0 + `hn-text` 开关 + gate.py（11/11）；冷启动首帧 348→328ms（StyleView/IFC 缓存）。最新验证：native 110、hx 37、net 252、daemon e2e 13/multi 26/resident 6/cli 11/auth 8/policy 3、font e2e + gate 11、window 146+114。
 >
 > **状态：计划未全部完成。** M3 核心链路与 M4 多个切片已落地并推送；完整 C99 daemon/CLI、能力沙箱、非阻塞网络/HTTPS、纯 wasm 文本全栈（CJK/kerning/fallback/默认切换）、Linux/Windows 真宿主、C99 切换门禁、`.hnapp`/签名、冷启动首帧性能仍未完成。目标保持 active（已达 max rounds 24），本文件是后续会话的交接清单。
