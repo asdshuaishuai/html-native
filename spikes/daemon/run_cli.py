@@ -69,6 +69,11 @@ try:
         red = False
     check("extra css applied (red background)", red)
     rc, r = cli("close", "cs"); check("cli close css app", rc == 0 and r.get("ok"))
+    # applet-remove CLI（若存在临时槽位则删除）
+    slot = os.path.expanduser("~/.html-native/applets/cli-tmp.json")
+    os.makedirs(os.path.dirname(slot), exist_ok=True)
+    with open(slot, "w", encoding="utf-8") as fh: json.dump({"name": "cli-tmp", "w": 100, "h": 100}, fh)
+    rc, r = cli("applet-remove", "cli-tmp"); check("cli applet-remove", rc == 0 and r.get("ok") and not os.path.exists(slot))
     rc, r = cli("list"); check("cli list empty", rc == 0 and r.get("ok") and len(r.get("apps", [])) == 0)
 finally:
     daemon.terminate()

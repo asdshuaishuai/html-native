@@ -15,8 +15,9 @@ Not the C99 `hn` binary; command names/args are a practical subset:
   hn_cli.py persist <id> <path> [--instructions T]
   hn_cli.py restore <path> [--id ID]
   hn_cli.py applets
+  hn_cli.py applet-remove <name>
   hn_cli.py close <id>
-  hn_cli.py update <id> <file>
+  hn_cli.py update <id> <file> [--css <file>]
   hn_cli.py resident <id> <file> [--w W] [--h H]
 """
 import argparse, json, os, socket, ssl, sys
@@ -61,8 +62,9 @@ def main():
     p = sub.add_parser("persist"); p.add_argument("id"); p.add_argument("path"); p.add_argument("--instructions", default="")
     p = sub.add_parser("restore"); p.add_argument("path"); p.add_argument("--id", default="")
     sub.add_parser("applets")
+    p = sub.add_parser("applet-remove"); p.add_argument("name")
     p = sub.add_parser("close"); p.add_argument("id")
-    p = sub.add_parser("update"); p.add_argument("id"); p.add_argument("file")
+    p = sub.add_parser("update"); p.add_argument("id"); p.add_argument("file"); p.add_argument("--css", default="")
     p = sub.add_parser("resident"); p.add_argument("id"); p.add_argument("file"); p.add_argument("--w", type=int, default=360); p.add_argument("--h", type=int, default=180)
     a = ap.parse_args()
     if a.cmd == "ping": req = {"op": "ping"}
@@ -105,8 +107,17 @@ def main():
         if a.id: req["id"] = a.id
     elif a.cmd == "applets":
         req = {"op": "applets"}
+    elif a.cmd == "applet-remove":
+        req = {"op": "applet-remove", "name": a.name}
     elif a.cmd == "close": req = {"op": "close", "id": a.id}
-    elif a.cmd == "update": req = {"op": "update", "id": a.id, "path": a.file}
+    elif a.cmd == "update":
+        req = {"op": "update", "id": a.id, "path": a.file}
+        if a.css:
+            try:
+                with open(a.css, encoding="utf-8") as fh:
+                    req["css"] = fh.read()
+            except Exception:
+                pass
     elif a.cmd == "resident": req = {"op": "resident", "id": a.id, "file": a.file, "w": a.w, "h": a.h}
     if a.cmd == "open" and a.id: req["id"] = a.id
     if a.token:

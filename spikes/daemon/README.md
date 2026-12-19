@@ -28,6 +28,6 @@
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
 `spikes/daemon/hn`（C99 风格包装，exec `hn_cli.py`）或 `python3 spikes/daemon/hn_cli.py [--socket PATH] <cmd>`（默认 socket `~/.html-native/hn-daemon.sock`（C99 一致），或 `HN_SOCKET`）：
-`ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`；`open -` 从 stdin 读 HTML；`--css` 对 path app 写 `out/apps/<id>.extra.css` 并经 host `--extra-css` 追加在 sidecar 之后）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file>` / `persist <id> <path>` / `restore <path>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
+`ping` / `list` / `open <id> <file> [--w --h --app-root --window --css]`（C99 风格；也支持 `open <file> --id`；`open -` 从 stdin 读 HTML；`--css` 对 path app 写 `out/apps/<id>.extra.css` 并经 host `--extra-css` 追加在 sidecar 之后）/ `event <id> [kind] [--kind K --target T --x --y]` / `shot <id> <path>` / `text <id> [element] [--element E]` / `dom <id>` / `stats <id>` / `eval <id> <js>` / `update <id> <file> [--css <file>]` / `applet-remove <name>` / `persist <id> <path>` / `restore <path>` / `close <id>` / `resident <id> <file>`；输出一行 JSON，`ok:true` 退出 0，否则 1。
 
 不是 C99 `hn` 二进制（命令名/参数为实用子集；无 `--advance`/`--window`/`eval`/`update` 等）。`run_cli.py` 验证：ping/`spikes/daemon/hn` wrapper/C99 风格 open/shot/event/text/dom/dump/applets/--element/--kind --target/update 路径重启/open - stdin HTML/`--css` 额外 CSS（红底像素校验）/close（**24/24**）。

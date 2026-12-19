@@ -47,7 +47,7 @@
 | `python3 spikes/daemon/run_e2e.py` | **18/18**（`--daemon` stdin JSON-lines：ping/event(坐标/target id)/shot/text/dom/dump/applets/stats/eval 表达式/close + 点击后 hx 换入帧变化） |
 | `python3 spikes/daemon/run_multi.py` | **28/28**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/event target-id/shot/inline html open+update 重启帧变化/text/dom/dump/stats/eval 表达式/close） |
 | `python3 spikes/daemon/run_resident.py` | **6/6**（resident 登记/截图/daemon 重启自动重开/close 移除） |
-| `python3 spikes/daemon/run_cli.py` | **25/25**（`spikes/daemon/hn` wrapper + `hn_cli.py` agent CLI 子集：默认 socket `~/.html-native/hn-daemon.sock`；C99 风格 open id file、open - stdin HTML、--css 额外 CSS、event --kind/--target、text --element、dump/applets、update path 重启、shot/dom/list/close） |
+| `python3 spikes/daemon/run_cli.py` | **26/26**（`spikes/daemon/hn` wrapper + `hn_cli.py` agent CLI 子集：默认 socket `~/.html-native/hn-daemon.sock`；C99 风格 open id file、open - stdin HTML、--css 额外 CSS、event --kind/--target、text --element、dump/applets/applet-remove、update path 重启、shot/dom/list/close） |
 | `python3 spikes/daemon/run_auth.py` | **8/8**（token 鉴权：ping 免 token、无/错 token 拒绝、正确 token open/list/shot/close；双客户端并发） |
 | `python3 spikes/daemon/run_policy.py` | **3/3**（`--sys-policy host`：uptime 被拒 + stats `sys_denied>=1`） |
 | `python3 spikes/daemon/run_window.py` | **14/14**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/外部文件 watcher 自动重启/close） |
