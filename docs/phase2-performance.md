@@ -13,7 +13,7 @@
 
 ## 已做优化（本轮）
 - **视口裁剪**：① 文本 run 完全在 canvas clip 外时跳过 shape 查找/逐 glyph 合成；② `runs_by_node`/`inline_boxes_by_node` 只收视口内 run；③ `overflow:hidden|clip` 且非 absolute/fixed、无 transform 的元素，若「盒 + 外阴影扩展」完全在 clip 外则整棵跳过（阴影范围并入包围盒，避免漏画进入视口的阴影）。
-- **宿主短 ASCII fast path**（`host/hn_text_macos.c`：≤12 字节可打印 ASCII 且字形齐全时用 `CTFontGetGlyphsForCharacters`+`CTFontGetAdvancesForGlyphs` 直接输出，省去 CTLine/attributed-string；缺字形回退完整 CTLine）：首帧 372→348 ms；对等 10 例数值不变（image-lab 区域 31.28→31.29% 舍入），hx 29/29、e2e 146/114 全绿。仅短 ASCII token 走 fast path，无 kerning；长串/CJK/复杂脚本仍完整 shaping。
+- **宿主短 ASCII fast path**（`host/hn_text_macos.c`：≤12 字节可打印 ASCII 且字形齐全时用 `CTFontGetGlyphsForCharacters`+`CTFontGetAdvancesForGlyphs` 直接输出，省去 CTLine/attributed-string；缺字形回退完整 CTLine）：首帧 372→348 ms（后续布局缓存后 328ms）；对等 10 例数值不变（image-lab 区域 31.28→31.29% 舍入），hx 29/29、e2e 146/114 全绿。仅短 ASCII token 走 fast path，无 kerning；长串/CJK/复杂脚本仍完整 shaping。
 - **布局期文本测量缓存**（`engine/layout/inline.mbt`：`measure_cache`，key=text+font_size/weight/italic/family）：重复段落/标签在布局期只测一次；首帧 382–386→372 ms（重复文本变体 260→250ms），稳态 12.75–13.75ms/帧。剩余冷启动主因仍是 4000+ 唯一字符串的宿主 shape（~120ms）与 8000 元素 style/layout（~68ms 无文本基线）。
 - **跳过 body 重复整屏背景**：`paint_document` 已用 `canvas.clear(body_bg)` 清屏，若 body 是纯色不透明（无渐变/图片/圆角/透明度）则 `paint_node` 不再重复整屏填充（`skip_body_bg`）。
 - 效果：2000 卡稳态 **81.25 → 19.25 → 13.75 ms/帧（≈73 fps，稳态 60fps 达标）**；无阴影变体 11ms；5 卡 8ms；首帧 453→382–386 ms（冷启动/首帧仍不达标）。对普通页面无回归（`spikes/parity` 10 例数值不变；`spikes/window` 146/114 全绿；native 103/103）。
@@ -27,10 +27,10 @@
 
 ## 与 60fps 的差距 / 归因（待做）
 - **稳态**：2000 卡 13.75ms/帧（73fps）达标；5 卡 8ms 说明固定成本主要是整屏 clear + 可见卡绘制。
-- **冷启动首帧**：parse 10–12ms + style/layout/text shape ≈348ms，仍远高于 16.7ms；需缓存/并行/增量布局或预热；交互首帧同口径。
+- **冷启动首帧**：parse 10–12ms + style/layout/text shape ≈328ms（style 66 / layout 248 / paint 14），仍远高于 16.7ms；需缓存/并行/增量布局或预热；交互首帧同口径。
 - 2000 卡稳态仍每帧遍历/判定 2000 卡 + 过滤 6000 run；无脏区/组件层缓存；文本逐 glyph 合成；flex-wrap 未实现导致布局宽度异常（不影响元素数）。
 - 优化候选：① 文本 run/段落缓存（按 node+text+style+baseline 缓存已光栅字形/位图）；② 组件/卡片层缓存 + 脏区重绘（hover 只重绘受影响卡片）；③ 圆角/阴影/边框 SDF 批处理或快速路径；④ flex-wrap；⑤ transform 图层缓存/变换矩阵动画；⑥ 减少每帧样式/布局重算/run map 构建（可按 layout 版本缓存 runs_by_node）；⑦ 跳过离屏但 overflow 可见的子树需处理子元素/阴影溢出。
-- 60fps 门尚未设置自动断言；当前**稳态 60fps 达标（13.25–13.75ms/帧）**，**冷启动首帧 348ms 未达标**；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
+- 60fps 门尚未设置自动断言；当前**稳态 60fps 达标（13.25–13.75ms/帧）**，**冷启动首帧 328ms 未达标**；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
 
 ## 说明
 - 数字为单机单次采样，未做统计分布；RSS 含 host+wasm 常驻；bench 口径 `use_cache=false`（与 headless 静态一致），交互路径有组件缓存（hover 45ms 仍受全量绘制影响）。
