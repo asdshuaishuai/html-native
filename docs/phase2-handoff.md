@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-19 第二轮续作更新（round 25–39）**：daemon `text`/`dom`/`stats`/`resident`、token 鉴权 + 多客户端、`hn_cli.py`、`event target-id`；host `--sys-policy` 基策略 + guest 只能收窄；manifest `hn-kv`/`hn-clipboard`/`hn-notify`；hx-vals/hx-headers；纯 wasm 文本 CJK + fallback 链 + kern format 0 + `hn-text` 开关 + gate.py（11/11）；冷启动首帧 348→328ms（StyleView/IFC 缓存）。最新验证：native 110、hx 37、net 252、daemon e2e 13/multi 26/resident 6/cli 11/auth 8/policy 3、font e2e + gate 11、window 146+114。
+>
 > **状态：计划未全部完成。** M3 核心链路与 M4 多个切片已落地并推送；完整 C99 daemon/CLI、能力沙箱、非阻塞网络/HTTPS、纯 wasm 文本全栈（CJK/kerning/fallback/默认切换）、Linux/Windows 真宿主、C99 切换门禁、`.hnapp`/签名、冷启动首帧性能仍未完成。目标保持 active（已达 max rounds 24），本文件是后续会话的交接清单。
 
 ## 1. 提交（分支 `feat/moonbit-wasm-engine`，最新 `8f22ace` 之后本文件提交）
@@ -12,14 +14,14 @@
 ## 2. 最终验证矩阵（2026-12-19 实测）
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 引擎单测 | `cd engine && moon test --target native` | **107/107**（M2 89 + net 8 + hx 7 + font 3） |
+| 引擎单测 | `cd engine && moon test --target native` | **110/110**（M2 89 + net 8 + hx 7 + font 4） |
 | wasm 构建 | `cd engine && moon build --target wasm --release` | 通过 |
 | M1/M2 回归 | `spikes/window/run_e2e.sh --no-build` | **146/146 + 114/114** |
-| hx/sys 集成 | `spikes/hx/run_e2e.sh --no-build` | **29/29** |
+| hx/sys 集成 | `spikes/hx/run_e2e.sh --no-build` | **37/37**（+ hx-vals/headers、hn-kv、host --sys-policy） |
 | host ABI | `spikes/net/run_e2e.sh` | **252/252**（C + MB host 各 126） |
 | daemon 单页 | `python3 spikes/daemon/run_e2e.py` | **9/9** |
 | daemon 多应用 | `python3 spikes/daemon/run_multi.py` | **21/21** |
-| 纯 wasm 字体 | `demos/font-wasm/run_e2e.sh` | PASS（Arial 文本正立渲染） |
+| 纯 wasm 字体 | `demos/font-wasm/run_e2e.sh` + `gate.py` | PASS（Latin/CJK/fallback）+ **11/11** gate |
 | C99 对等（严格） | `spikes/parity/run_parity.sh --compare-only` | 0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED（`REPORT.md`） |
 | C99 对等（文本感知 10%/25%） | `--pass-threshold 0.10 --partial-threshold 0.25` | 2 PASS / 7 PARTIAL / 1 FAIL（`REPORT-m2-text-aware.md`） |
 

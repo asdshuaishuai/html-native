@@ -2,12 +2,12 @@
 
 > 本文件由 `spikes/parity/run_parity.sh` 自动生成；重跑会覆盖。基线快照见 [`baseline-m1.md`](baseline-m1.md)。
 
-- 生成时间: 2026-12-19 02:24:28 CST
-- 分支/提交: `8f22ace`（工作树有 3 项未提交改动）
+- 生成时间: 2026-12-19 12:01:04 CST
+- 分支/提交: `33a9bd1`（工作树有 2 项未提交改动）
 - 判定口径: 差异像素 = 任一 RGBA 通道差 > **8**；**PASS** ≤ 2.00%，**PARTIAL** ≤ 15.00%，否则 **FAIL**
 - 尺寸: 页面 `<meta name="hn-window">` 或 manifest 显式表；`--app-root` 默认 `examples`（manifest 可覆盖为 `.`）
 - Oracle: `dist/hncore-macos-arm64`（439 KB, sha256 d43ddef1e685…）
-- 新引擎: `host/build/hn-host`（22161 KB, sha256 60c36980ea3e…）+ `engine/_build/wasm/release/build/cmd/engine/engine.wasm`（567 KB, sha256 ed4bb7b9fe63…）
+- 新引擎: `host/build/hn-host`（22162 KB, sha256 f06e932db7e4…）+ `engine/_build/wasm/release/build/cmd/engine/engine.wasm`（584 KB, sha256 4e3f0741f29c…）
 - Golden: `golden/` 共 10 张 / 724 KB（C99 原尺寸；Pillow 无损重压，逐像素一致；每例渲染两次校验可复现，raw sha256 见 `golden/provenance.tsv`）
 - 固定环境: `HN_CLOCK=0`、`HN_RENDER_SCALE=1`（C99 关动画/1x；新引擎仍传入）
 
