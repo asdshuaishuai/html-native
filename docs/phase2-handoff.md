@@ -1,5 +1,7 @@
 # M3+M4 收尾交接报告（2026-12-19，goal round 24/24）
 
+> **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB，`run_e2e.sh` 同时校验 Latin/CJK）；其余未完成项见 §4。
+>
 > **状态：计划未全部完成。** M3 核心链路与 M4 多个切片已落地并推送；完整 C99 daemon/CLI、能力沙箱、非阻塞网络/HTTPS、纯 wasm 文本全栈（CJK/kerning/fallback/默认切换）、Linux/Windows 真宿主、C99 切换门禁、`.hnapp`/签名、冷启动首帧性能仍未完成。目标保持 active（已达 max rounds 24），本文件是后续会话的交接清单。
 
 ## 1. 提交（分支 `feat/moonbit-wasm-engine`，最新 `8f22ace` 之后本文件提交）

@@ -7,4 +7,10 @@ OUT=demos/font-wasm/screenshots/demo.png
   --out "$OUT" --width 620 --height 220 > /tmp/font_wasm_e2e.log 2>&1
 grep -q 'text: wasm font loaded: Arial.ttf' /tmp/font_wasm_e2e.log
 test -s "$OUT"
-echo "PASS: wasm font path (Arial) rendered -> $OUT"
+OUT2=demos/font-wasm/screenshots/cjk.png
+./host/build/hn-host --page demos/font-wasm/cjk.html --app-root /System/Library/Fonts/Supplemental \
+  --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
+  --out "$OUT2" --width 620 --height 220 > /tmp/font_wasm_cjk.log 2>&1
+grep -q 'text: wasm font loaded: Arial Unicode.ttf' /tmp/font_wasm_cjk.log
+test -s "$OUT2"
+echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK) rendered"
