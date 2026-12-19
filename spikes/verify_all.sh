@@ -25,7 +25,7 @@ run window_e2e bash spikes/window/run_e2e.sh --no-build
 run hx_e2e bash spikes/hx/run_e2e.sh --no-build
 run net_e2e bash spikes/net/run_e2e.sh
 echo "== daemon =="
-for t in run_e2e run_multi run_resident run_cli run_auth run_policy run_peer run_window run_capsule; do
+for t in run_e2e run_multi run_resident run_cli run_auth run_policy run_peer run_window run_capsule run_tls; do
   run "daemon_$t" python3 "spikes/daemon/$t.py"
 done
 echo "== wasm font =="

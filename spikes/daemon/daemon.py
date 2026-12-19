@@ -8,7 +8,7 @@ Protocol ops: ping / open / event / shot / close / list.
   are unsupported (see docs/phase1-network-agent.md §5).
 - No auth; intended for local agent/test use (not production).
 """
-import argparse, ctypes, json, os, select, signal, socket, struct, subprocess, sys, threading, time
+import argparse, ctypes, json, os, select, signal, socket, ssl, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -107,7 +107,7 @@ def peer_uid_of(conn):
     return None
 
 class Daemon:
-    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None, peer_uid=None, same_uid=False):
+    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None, peer_uid=None, same_uid=False, tls_cert=None, tls_key=None):
         self.apps = {}
         self.default_app_root = default_app_root
         self.default_allow = default_allow
@@ -115,6 +115,10 @@ class Daemon:
         self.token = token or os.environ.get("HN_DAEMON_TOKEN") or None
         self.peer_uid = peer_uid
         self.same_uid = same_uid
+        self.tls_ctx = None
+        if tls_cert and tls_key:
+            self.tls_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            self.tls_ctx.load_cert_chain(tls_cert, tls_key)
         self.lock = threading.Lock()
         self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
@@ -397,6 +401,13 @@ class Daemon:
                 try: conn.close()
                 except Exception: pass
                 return
+        if self.tls_ctx is not None:
+            try:
+                conn = self.tls_ctx.wrap_socket(conn, server_side=True)
+            except Exception:
+                try: conn.close()
+                except Exception: pass
+                return
         f = conn.makefile("rwb", buffering=0)
         try:
             for raw in f:
@@ -410,6 +421,8 @@ class Daemon:
                 except Exception as e:
                     resp = {"ok": False, "error": "bad request: %s" % e}
                 f.write((json.dumps(resp) + "\n").encode())
+        except Exception:
+            pass
         finally:
             try: f.close()
             except Exception: pass
@@ -478,9 +491,11 @@ def main():
     ap.add_argument("--token", default=None, help="require token on all ops except ping (default $HN_DAEMON_TOKEN)")
     ap.add_argument("--same-uid", action="store_true", help="only accept peers with the daemon's uid (peer credential check)")
     ap.add_argument("--peer-uid", type=int, default=None, help="only accept peers with this uid (peer credential check)")
+    ap.add_argument("--tls-cert", default=None, help="TLS server certificate (PEM) for encrypted Unix socket")
+    ap.add_argument("--tls-key", default=None, help="TLS server private key (PEM)")
     args = ap.parse_args()
     os.makedirs(os.path.dirname(args.socket), exist_ok=True)
-    Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid).serve()
+    Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid, args.tls_cert, args.tls_key).serve()
 
 if __name__ == "__main__":
     main()

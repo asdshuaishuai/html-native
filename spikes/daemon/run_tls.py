@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Daemon encrypted Unix socket (TLS) e2e."""
+import json, os, socket, ssl, subprocess, sys, time
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+OUT = "spikes/daemon/out"; os.makedirs(OUT, exist_ok=True)
+sock = os.path.join(OUT, "tls.sock"); cert = os.path.join(OUT, "tls_cert.pem"); key = os.path.join(OUT, "tls_key.pem")
+for p in (sock, cert, key):
+    try: os.unlink(p)
+    except FileNotFoundError: pass
+subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+                "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"],
+               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples", "--tls-cert", cert, "--tls-key", key], cwd=ROOT)
+for _ in range(60):
+    if os.path.exists(sock): break
+    time.sleep(0.1)
+PASS = FAIL = 0
+def check(name, cond):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name)
+def cli(*args):
+    p = subprocess.run([sys.executable, "spikes/daemon/hn_cli.py", "--socket", sock, *args], cwd=ROOT, capture_output=True, text=True)
+    try: return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception: return p.returncode, {"_raw": p.stdout, "_err": p.stderr}
+try:
+    # 明文连接应失败（服务端 TLS 握手失败/关闭）
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(1.5); s.connect(sock)
+    try:
+        s.sendall(b'{"op":"ping"}\n'); line = s.recv(1024)
+    except Exception:
+        line = b""
+    s.close()
+    check("plaintext client gets no JSON", line == b"")
+    rc, r = cli("--tls-insecure", "ping"); check("TLS insecure ping", rc == 0 and r.get("ok"))
+    rc, r = cli("--tls-ca", cert, "ping"); check("TLS CA-verified ping", rc == 0 and r.get("ok"))
+    rc, r = cli("--tls-insecure", "open", "t", "examples/hx-test-get.html"); check("TLS open", rc == 0 and r.get("ok"))
+    rc, r = cli("--tls-insecure", "text", "t", "out"); check("TLS text", rc == 0 and r.get("ok") and "placeholder" in r.get("text", ""))
+    rc, r = cli("--tls-insecure", "close", "t"); check("TLS close", rc == 0 and r.get("ok"))
+finally:
+    daemon.terminate()
+    try: daemon.wait(timeout=3)
+    except Exception: daemon.kill()
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)

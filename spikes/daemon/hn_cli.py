@@ -19,13 +19,20 @@ Not the C99 `hn` binary; command names/args are a practical subset:
   hn_cli.py update <id> <file>
   hn_cli.py resident <id> <file> [--w W] [--h H]
 """
-import argparse, json, os, socket, sys
+import argparse, json, os, socket, ssl, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_SOCK = os.path.join(ROOT, "spikes/daemon/out/hn-m3.sock")
 
-def call(sock_path, req):
+def call(sock_path, req, tls_ca=None, tls_insecure=False):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock_path)
+    if tls_ca or tls_insecure:
+        if tls_insecure:
+            ctx = ssl._create_unverified_context()
+        else:
+            ctx = ssl.create_default_context(cafile=tls_ca)
+            ctx.check_hostname = False
+        s = ctx.wrap_socket(s, server_hostname="localhost")
     f = s.makefile("rwb", buffering=0)
     f.write((json.dumps(req) + "\n").encode())
     line = f.readline()
@@ -38,6 +45,8 @@ def main():
     ap = argparse.ArgumentParser(description="M3 daemon CLI subset")
     ap.add_argument("--socket", default=os.environ.get("HN_SOCKET", DEFAULT_SOCK))
     ap.add_argument("--token", default=os.environ.get("HN_DAEMON_TOKEN", ""))
+    ap.add_argument("--tls-ca", default=os.environ.get("HN_DAEMON_TLS_CA", ""))
+    ap.add_argument("--tls-insecure", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     sub.add_parser("list")
@@ -102,7 +111,7 @@ def main():
     if a.cmd == "open" and a.id: req["id"] = a.id
     if a.token:
         req["token"] = a.token
-    r = call(a.socket, req)
+    r = call(a.socket, req, a.tls_ca or None, a.tls_insecure)
     print(json.dumps(r, ensure_ascii=False))
     sys.exit(0 if r.get("ok") else 1)
 
