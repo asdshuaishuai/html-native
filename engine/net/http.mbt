@@ -73,27 +73,29 @@ pub fn parse_url(url : String) -> Url? {
   if path == "" {
     path = "/"
   }
-  // port
+  // port（支持 IPv6 字面量 [::1]:port）
   let mut host = hostport
   let mut port = if secure { 443 } else { 80 }
-  // 只有 1 个 ':' 时视为 host:port（IPv6 后置；多冒号拒绝）
-  let mut colon : Int? = None
-  let mut ncolon = 0
-  let mut ci = 0
-  while ci < hostport.length() {
-    if hostport[ci].to_int() == 58 {
-      ncolon += 1
-      colon = Some(ci)
+  if hostport.length() > 0 && hostport[0].to_int() == 91 {
+    let mut close = -1
+    let mut bi = 1
+    while bi < hostport.length() {
+      if hostport[bi].to_int() == 93 {
+        close = bi
+        break
+      }
+      bi += 1
     }
-    ci += 1
-  }
-  if ncolon > 1 {
-    return None
-  }
-  match colon {
-    Some(ci) => {
-      host = hostport[0:ci].to_owned()
-      let ps = hostport[ci + 1:].to_owned()
+    if close < 0 {
+      return None
+    }
+    host = hostport[1:close].to_owned()
+    let after = hostport[close + 1:].to_owned()
+    if after != "" {
+      if after[0].to_int() != 58 {
+        return None
+      }
+      let ps = after[1:].to_owned()
       if ps == "" {
         return None
       }
@@ -113,7 +115,46 @@ pub fn parse_url(url : String) -> Url? {
       }
       port = v
     }
-    None => ()
+  } else {
+    // 只有 1 个 ':' 时视为 host:port（多冒号拒绝；IPv6 必须加方括号）
+    let mut colon : Int? = None
+    let mut ncolon = 0
+    let mut ci = 0
+    while ci < hostport.length() {
+      if hostport[ci].to_int() == 58 {
+        ncolon += 1
+        colon = Some(ci)
+      }
+      ci += 1
+    }
+    if ncolon > 1 {
+      return None
+    }
+    match colon {
+      Some(ci) => {
+        host = hostport[0:ci].to_owned()
+        let ps = hostport[ci + 1:].to_owned()
+        if ps == "" {
+          return None
+        }
+        let mut v = 0
+        for ch in ps {
+          let c = ch.to_int()
+          if !is_digit(c) {
+            return None
+          }
+          v = v * 10 + (c - 48)
+          if v > 65535 {
+            return None
+          }
+        }
+        if v <= 0 {
+          return None
+        }
+        port = v
+      }
+      None => ()
+    }
   }
   if host == "" {
     return None
@@ -147,7 +188,13 @@ pub fn build_request_conn(
   sb.write_string(" ")
   sb.write_string(url.path)
   sb.write_string(" HTTP/1.1\r\nHost: ")
-  sb.write_string(url.host)
+  if url.host.contains(":") {
+    sb.write_string("[")
+    sb.write_string(url.host)
+    sb.write_string("]")
+  } else {
+    sb.write_string(url.host)
+  }
   if url.port != 80 {
     sb.write_string(":")
     sb.write_string(url.port.to_string())

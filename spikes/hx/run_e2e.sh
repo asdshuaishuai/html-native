@@ -106,13 +106,15 @@ if [ ! -f "$OUT/https/cert.pem" ]; then
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$OUT/https/key.pem" -out "$OUT/https/cert.pem" \
     -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1 || true
 fi
+python3 spikes/hx/server6.py 18081 > "$OUT/http6_server.log" 2>&1 &
+S6PID=$!
 if [ -f "$OUT/https/cert.pem" ]; then
   python3 spikes/hx/https_server.py 18443 "$OUT/https/cert.pem" "$OUT/https/key.pem" > "$OUT/https_server.log" 2>&1 &
   HSPID=$!
 else
   HSPID=""
 fi
-trap 'kill $SPID $HSPID 2>/dev/null' EXIT
+trap 'kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
 sleep 0.7
 run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
@@ -121,6 +123,12 @@ check "allow: load ran once (2 requests)" "[ \$(grep -c '\[server\]' '$OUT/http_
 run httpka spikes/hx/http-keepalive.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "keep-alive: second request reuses fd" "grepq httpka 'reuse keep-alive fd='"
 check "keep-alive: two requests on one server conn" "[ \$(grep -c 'ka=' '$OUT/http_server.log') -eq 2 ] && [ \$(grep -o 'conn=[0-9]*' '$OUT/http_server.log' | tail -2 | sort -u | wc -l | tr -d ' ') -eq 1 ]"
+if kill -0 ${S6PID:-0} 2>/dev/null; then
+  run httpipv6 spikes/hx/http-ipv6.html 420 140 "" . --allow-host ::1,localhost
+  check "IPv6 literal URL (::1) GET ok" "grepq httpipv6 'hx: GET http://\[::1\]:18081/get.*ok=true.*hello-get'"
+else
+  echo "  skip IPv6 (server6 failed to start)"
+fi
 run httpredirect spikes/hx/http-redirect.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "redirect 302 followed" "grepq httpredirect 'hx: redirect 302 http://127.0.0.1:18080/redirect -> http://127.0.0.1:18080/get\\?from=redir'"
 check "redirect final body swapped" "grepq httpredirect 'text=\"hello-get path=/get\\?from=redir'"
@@ -143,7 +151,7 @@ check "deny: no hx ok" "! grepq httpdeny 'ok=true'"
 run httpmanifest spikes/hx/http-manifest.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "manifest hn-net denies non-listed host in engine" "grepq httpmanifest 'host not allowed by manifest hn-net: 127.0.0.1'"
 check "manifest deny: no hx ok" "! grepq httpmanifest 'ok=true'"
-kill $SPID ${HSPID:-} 2>/dev/null
+kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null
 trap - EXIT
 
 echo "== RESULT: $PASS passed, $FAIL failed"

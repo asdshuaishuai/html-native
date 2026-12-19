@@ -131,3 +131,18 @@ test "keep-alive flags + response_has_length + build_request_conn" {
   assert_true(build_request_conn("GET", u, "", [], true).contains("Connection: keep-alive\r\n"))
   assert_true(build_request("GET", u, "").contains("Connection: close\r\n"))
 }
+
+///|
+test "parse_url IPv6 literal + Host header brackets" {
+  let u = parse_url("http://[::1]:18081/get").unwrap()
+  assert_eq(u.host, "::1")
+  assert_eq(u.port, 18081)
+  assert_eq(u.path, "/get")
+  let d = parse_url("https://[2001:db8::1]/x").unwrap()
+  assert_eq(d.host, "2001:db8::1")
+  assert_eq(d.port, 443)
+  assert_true(parse_url("http://[::1") is None)
+  assert_true(parse_url("http://::1:80/") is None)
+  let req = build_request("GET", u, "")
+  assert_true(req.contains("Host: [::1]:18081\r\n"))
+}
