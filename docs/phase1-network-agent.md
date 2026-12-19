@@ -52,7 +52,7 @@
 | `python3 spikes/daemon/run_policy.py` | **3/3**（`--sys-policy host`：uptime 被拒 + stats `sys_denied>=1`） |
 | `python3 spikes/daemon/run_window.py` | **14/14**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/外部文件 watcher 自动重启/close） |
 | `python3 spikes/daemon/run_peer.py` | **3/3**（socket 0600；`--same-uid` 接受；`--peer-uid 0` 错 uid 连接关闭） |
-| `python3 spikes/daemon/run_capsule.py` | **8/8**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions、restore 后 text/shot） |
+| `python3 spikes/daemon/run_capsule.py` | **14/14**（persist/restore 最小 `.hnapp` JSON 胶囊：html/css/instructions、headless/window 胶囊 restore 后 text/shot/list） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
 | `spikes/parity/run_parity.sh --compare-only` | 与 M2 最终一致（0 PASS/3 PARTIAL/6 FAIL/1 UNSUPPORTED；body margin 改动仅影响 hx 页） |

@@ -38,6 +38,16 @@ try:
     r = call({"op": "text", "id": rid, "element": "o"}); check("restored text", r and r.get("ok") and r.get("text") == "capsule-hi")
     r = call({"op": "shot", "id": rid, "path": f"{OUT}/capsule_restored.png"}); check("restored shot", r and r.get("ok"))
     r = call({"op": "close", "id": rid}); check("close restored", r and r.get("ok"))
+    # window capsule → restore as window
+    r = call({"op": "open", "id": "wcap", "html": "<div id=\"o\">win-capsule</div>", "w": 320, "h": 140, "window": 1})
+    check("open window app", r and r.get("ok") and r.get("kind") == "window")
+    r = call({"op": "persist", "id": "wcap", "path": cap})
+    check("persist window capsule", r and r.get("ok"))
+    r = call({"op": "close", "id": "wcap"}); check("close window app", r and r.get("ok"))
+    r = call({"op": "restore", "path": cap}); check("restore window capsule", r and r.get("ok") and r.get("kind") == "window")
+    wid = r.get("id")
+    r = call({"op": "list"}); check("restored window in list", r and r.get("ok") and any(a.get("id") == wid and a.get("kind") == "window" for a in r.get("apps", [])))
+    r = call({"op": "close", "id": wid}); check("close restored window", r and r.get("ok"))
 finally:
     try: f.close(); s.close()
     except Exception: pass

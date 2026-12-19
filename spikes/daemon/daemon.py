@@ -332,6 +332,7 @@ class Daemon:
             w = int(cap.get("w", 360)); h = int(cap.get("h", 180))
             app_root = cap.get("app_root") or self.default_app_root
             allow = cap.get("allow_host") or self.default_allow
+            window = cap.get("kind") == "window"
             try:
                 os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
                 page_path = os.path.join(ROOT, "spikes/daemon/out/apps", "restore_" + app_id + ".html")
@@ -340,14 +341,20 @@ class Daemon:
                 if cap.get("css"):
                     with open(os.path.splitext(page_path)[0] + ".css", "w", encoding="utf-8") as f:
                         f.write(cap["css"])
-                a = App(app_id, page_path, w, h, app_root, allow, True, False)
+                a = App(app_id, page_path, w, h, app_root, allow, True, window)
             except Exception as e:
                 return {"ok": False, "error": "restore: spawn failed: %s" % e}
-            r = a.ping()
-            if not r.get("ok"):
-                a.close(); return {"ok": False, "error": "restore: child ping failed: %s" % r.get("error")}
+            if window:
+                time.sleep(0.35)
+                if a.proc.poll() is not None:
+                    return {"ok": False, "error": "restore: window child exited early"}
+            else:
+                r = a.ping()
+                if not r.get("ok"):
+                    a.close(); return {"ok": False, "error": "restore: child ping failed: %s" % r.get("error")}
             self.apps[app_id] = a
-            return {"ok": True, "id": app_id, "restored": True, "kind": "headless", "w": w, "h": h, "pid": a.pid}
+            out = {"ok": True, "id": app_id, "restored": True, "kind": "window" if window else "headless", "w": w, "h": h, "pid": a.pid}
+            return out
         if op == "close":
             app_id = req.get("id")
             a = self.apps.pop(app_id, None)
