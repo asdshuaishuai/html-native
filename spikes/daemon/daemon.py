@@ -23,6 +23,10 @@ class App:
         self.allow = allow_host
         self.inline = inline
         self.window = window
+        try:
+            self.mtime = os.path.getmtime(path)
+        except Exception:
+            self.mtime = 0.0
         if window:
             cmd = [HOST, "--window", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
                    "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
@@ -298,6 +302,31 @@ class Daemon:
             except Exception: pass
             conn.close()
 
+    def _watch_loop(self, stop_evt):
+        """Window hot reload: poll source file mtime; restart window app on change (state lost)."""
+        while not stop_evt.wait(0.4):
+            with self.lock:
+                for app_id, a in list(self.apps.items()):
+                    if not a.window:
+                        continue
+                    try:
+                        mt = os.path.getmtime(a.path)
+                    except Exception:
+                        continue
+                    if mt == a.mtime:
+                        continue
+                    a.mtime = mt
+                    a.close()
+                    try:
+                        na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, True)
+                        time.sleep(0.25)
+                        if na.proc.poll() is not None:
+                            self.apps.pop(app_id, None)
+                        else:
+                            self.apps[app_id] = na
+                    except Exception:
+                        self.apps.pop(app_id, None)
+
     def serve(self):
         try:
             os.unlink(self.sock_path)
@@ -311,6 +340,8 @@ class Daemon:
         # 重开 resident 应用（daemon 启动时）
         for rid, spec in list(self.resident.items()):
             self._spawn_resident(rid, spec)
+        stop_evt = threading.Event()
+        threading.Thread(target=self._watch_loop, args=(stop_evt,), daemon=True).start()
         signal.signal(signal.SIGINT, lambda *a: sys.exit(0))
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
         try:
@@ -318,6 +349,7 @@ class Daemon:
                 conn, _ = srv.accept()
                 threading.Thread(target=self._serve_conn, args=(conn,), daemon=True).start()
         finally:
+            stop_evt.set()
             with self.lock:
                 for a in list(self.apps.values()):
                     a.close()

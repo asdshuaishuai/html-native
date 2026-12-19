@@ -35,6 +35,25 @@ try:
     check("update window (restart)", r and r.get("ok") and r.get("reloaded") is True and r.get("window") is True)
     check("window pid changed after update", r and r.get("pid") and r.get("pid") != pid1)
     r = call({"op": "close", "id": "wi"}); check("close inline window", r and r.get("ok"))
+    # 外部文件修改 → watcher 自动重启 window（热重载近似）
+    r = call({"op": "open", "id": "wf", "html": "<div id=\"o\">watch-old</div>", "w": 320, "h": 140, "window": 1})
+    check("open watch window", r and r.get("ok"))
+    pid_w = r.get("pid")
+    wp = os.path.join(OUT, "apps", "wf.html")
+    time.sleep(0.3)
+    with open(wp, "w", encoding="utf-8") as fh:
+        fh.write("<div id=\"o\">watch-new</div>")
+    pid2 = None
+    for _ in range(20):
+        time.sleep(0.2)
+        rr = call({"op": "list"})
+        for a in (rr or {}).get("apps", []):
+            if a.get("id") == "wf":
+                pid2 = a.get("pid")
+        if pid2 and pid2 != pid_w:
+            break
+    check("external file change restarts window (pid changed)", pid2 is not None and pid2 != pid_w)
+    r = call({"op": "close", "id": "wf"}); check("close watch window", r and r.get("ok"))
     r = call({"op": "close", "id": "w"}); check("close window", r and r.get("ok"))
     r = call({"op": "list"}); check("list empty", r and r.get("ok") and len(r.get("apps", [])) == 0)
 finally:

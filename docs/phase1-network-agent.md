@@ -50,7 +50,7 @@
 | `python3 spikes/daemon/run_cli.py` | **11/11**（`hn_cli.py` agent CLI 子集：ping/open/shot/event/text/dom/list/close） |
 | `python3 spikes/daemon/run_auth.py` | **8/8**（token 鉴权：ping 免 token、无/错 token 拒绝、正确 token open/list/shot/close；双客户端并发） |
 | `python3 spikes/daemon/run_policy.py` | **3/3**（`--sys-policy host`：uptime 被拒 + stats `sys_denied>=1`） |
-| `python3 spikes/daemon/run_window.py` | **11/11**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/close） |
+| `python3 spikes/daemon/run_window.py` | **14/14**（`open window:1` 真 Cocoa 窗 spawn/list kind window/headless ops 拒绝/inline window update 重启/外部文件 watcher 自动重启/close） |
 | `python3 spikes/daemon/run_peer.py` | **3/3**（socket 0600；`--same-uid` 接受；`--peer-uid 0` 错 uid 连接关闭） |
 | `spikes/window/run_e2e.sh --no-build` | 146/146（M1 回归） |
 | `spikes/phase0/run_e2e.sh --no-build` | 114/114（C/MB host PNG 一致） |
