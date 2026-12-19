@@ -230,6 +230,8 @@ fn cursor_kind_of(styles : @style.ComputedStyles, id : Int) -> Int {
 }
 
 // 计算样式 → 布局 → 绘制；返回 (styles, layout) 供命中/光标使用。
+let perf_log : Ref[Bool] = { val: false }
+
 fn compute_and_paint(
   doc : @dom.Document,
   images : Map[String, @render.Image],
@@ -243,11 +245,13 @@ fn compute_and_paint(
   use_cache : Bool,
   external_css : Array[String],
 ) -> (@style.ComputedStyles, @layout.Layout) {
+  let t0 = now_ms()
   let styles = @style.compute_page_styles(
     doc,
     external_css,
     @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
   )
+  let t1 = now_ms()
   let get_layout_style = fn(id : Int) -> @layout.StyleView {
     match styles.get(id) {
       Some(cs) => to_layout_style(cs, w, h)
@@ -255,6 +259,11 @@ fn compute_and_paint(
     }
   }
   let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text_styled)
+  let t2 = now_ms()
   paint_document(doc, styles, layout, canvas, w, h, images, anim_ms, use_cache)
+  if perf_log.val {
+    let t3 = now_ms()
+    log_str("perf: style_ms=" + (t1 - t0).to_string() + " layout_ms=" + (t2 - t1).to_string() + " paint_ms=" + (t3 - t2).to_string())
+  }
   (styles, layout)
 }

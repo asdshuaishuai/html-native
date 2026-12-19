@@ -148,6 +148,7 @@ fn main {
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
+  perf_log.val = bench_n > 1
   let animated = doc_has_animation(doc)
   let mut frames_presented = 0
   let mut events_handled = 0

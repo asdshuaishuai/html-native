@@ -18,6 +18,12 @@
 - **跳过 body 重复整屏背景**：`paint_document` 已用 `canvas.clear(body_bg)` 清屏，若 body 是纯色不透明（无渐变/图片/圆角/透明度）则 `paint_node` 不再重复整屏填充（`skip_body_bg`）。
 - 效果：2000 卡稳态 **81.25 → 19.25 → 13.75 ms/帧（≈73 fps，稳态 60fps 达标）**；无阴影变体 11ms；5 卡 8ms；首帧 453→382–386 ms（冷启动/首帧仍不达标）。对普通页面无回归（`spikes/parity` 10 例数值不变；`spikes/window` 146/114 全绿；native 103/103）。
 
+## 冷启动首帧分解（`hn-bench` 时引擎日志 `perf: style_ms=… layout_ms=… paint_ms=…`）
+- 2000 卡（8009 元素）：**style 66ms / layout 272ms / paint 13ms**（首帧合计 ~351ms）。
+- 同页重复文本变体：style 66 / layout 171 / paint 14（唯一字符串 shape 贡献 ~100ms）。
+- 无文本变体（2011 元素）：style 44 / layout 4 / paint 12 → 文本节点布局（6000 个 text node 的 IFC/token/measure）是首帧主因（~268ms），其中重复文本布局 ~171ms、唯一字符串宿主 shape ~100ms。
+- 优化候选：单行短文本整串 fast path（需处理 token run 语义/测试）、按 text+style+cw 缓存 IFC 结果、布局阶段延迟/批量 shape；`perf_log` 仅在 `hn-bench>1` 时打印。
+
 ## 与 60fps 的差距 / 归因（待做）
 - **稳态**：2000 卡 13.75ms/帧（73fps）达标；5 卡 8ms 说明固定成本主要是整屏 clear + 可见卡绘制。
 - **冷启动首帧**：parse 10–12ms + style/layout/text shape ≈348ms，仍远高于 16.7ms；需缓存/并行/增量布局或预热；交互首帧同口径。
