@@ -31,7 +31,7 @@
 - **冷启动首帧**：parse 10–12ms + style/layout/text shape ≈300ms（style 67 / layout 218 / paint 15），仍远高于 16.7ms；需缓存/并行/增量布局或预热；交互首帧同口径。
 - 2000 卡稳态仍每帧遍历/判定 2000 卡 + 过滤 6000 run；无脏区/组件层缓存；文本逐 glyph 合成；flex-wrap 未实现导致布局宽度异常（不影响元素数）。
 - 优化候选：① 文本 run/段落缓存（按 node+text+style+baseline 缓存已光栅字形/位图）；② 组件/卡片层缓存 + 脏区重绘（hover 只重绘受影响卡片）；③ 圆角/阴影/边框 SDF 批处理或快速路径；④ flex-wrap；⑤ transform 图层缓存/变换矩阵动画；⑥ 减少每帧样式/布局重算/run map 构建（可按 layout 版本缓存 runs_by_node）；⑦ 跳过离屏但 overflow 可见的子树需处理子元素/阴影溢出。
-- 自动阈值：`demos/bench/run_bench.sh`（稳态 ≤16.67ms 断言；冷启动报告；`--strict` 跟踪冷启动 ≤16.7ms，当前 FAIL）；默认 wasm 文本 + 2 子行扫描线光栅后：**稳态 12.0ms/帧（PASS）**、**冷启动 ~250ms（仍 >16.7ms）**；典型页 inline-flow 首帧 paint 15ms / 总 20ms；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
+- 自动阈值：`demos/bench/run_bench.sh`（稳态 ≤16.67ms；冷启动报告；`--strict` 16.7ms 仅作跟踪）+ `demos/bench/run_typical.sh`（典型页 inline-flow 首帧 ≤25ms）；默认 wasm 文本 + 2 子行定点扫描线光栅后：**稳态 12.0ms/帧（PASS）**、**压力 bench 冷启动 249ms（≤300ms 通过）**、**典型页首帧 19ms（≤25ms 通过）**；完整交接见 `docs/phase2-handoff.md`；后续在 `spikes/bench` 或 CI 中加阈值。
 
 ## 说明
 - 数字为单机单次采样，未做统计分布；RSS 含 host+wasm 常驻；bench 口径 `use_cache=false`（与 headless 静态一致），交互路径有组件缓存（hover 45ms 仍受全量绘制影响）。

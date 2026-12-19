@@ -374,7 +374,7 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
   }
   // 扫描线光栅：每像素行 4 个子行，按边交点排序后用非零环绕填充 span，
   // 水平方向按覆盖长度精确积分（替代 4×4 逐点 winding，CJK 复杂字形快数倍）。
-  let cov : Array[Float] = Array::make(w * h, 0.0)
+  let cov : Array[Int] = Array::make(w * h, 0)
   for yy = 0; yy < h; yy = yy + 1 {
     for sy = 0; sy < 2; sy = sy + 1 {
       let py = (Float::from_int(by1 - yy) - (Float::from_int(sy) + (0.5 : Float)) / (2.0 : Float)) / scale
@@ -415,13 +415,16 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
         let x0 = xs[k].0
         let x1 = xs[k + 1].0
         if wind != 0 && x1 > x0 {
-          let mut px = x0.floor().to_int().max(0)
-          let end = x1.ceil().to_int().min(w)
-          while px < end {
-            let l = x0.max(Float::from_int(px))
-            let r = x1.min(Float::from_int(px + 1))
-            if r > l {
-              cov[yy * w + px] += (r - l) / (2.0 : Float)
+          // 定点 q8：x*256；重叠长度 q8 再除以 2 子行，得到像素覆盖率（0..256）。
+          let x0q = (x0 * (256.0 : Float)).floor().to_int().max(0)
+          let x1q = (x1 * (256.0 : Float)).ceil().to_int().min(w * 256)
+          let mut px = x0q >> 8
+          let end = (x1q + 255) >> 8
+          while px < end && px < w {
+            let lq = x0q.max(px << 8)
+            let rq = x1q.min((px + 1) << 8)
+            if rq > lq {
+              cov[yy * w + px] += (rq - lq) >> 1
             }
             px += 1
           }
@@ -432,7 +435,7 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
   }
   let alpha : Array[Byte] = []
   for i = 0; i < w * h; i = i + 1 {
-    let a = (cov[i] * 255.0 + (0.5 : Float)).to_int()
+    let a = (cov[i] * 255 + 128) / 256
     alpha.push(a.max(0).min(255).to_byte())
   }
   let adv = match self.advance(cp) {
