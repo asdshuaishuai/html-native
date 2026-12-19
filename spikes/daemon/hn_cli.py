@@ -30,6 +30,7 @@ def call(sock_path, req):
 def main():
     ap = argparse.ArgumentParser(description="M3 daemon CLI subset")
     ap.add_argument("--socket", default=os.environ.get("HN_SOCKET", DEFAULT_SOCK))
+    ap.add_argument("--token", default=os.environ.get("HN_DAEMON_TOKEN", ""))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     sub.add_parser("list")
@@ -51,6 +52,8 @@ def main():
     elif a.cmd == "close": req = {"op": "close", "id": a.id}
     elif a.cmd == "resident": req = {"op": "resident", "id": a.id, "file": a.file, "w": a.w, "h": a.h}
     if a.cmd == "open" and a.id: req["id"] = a.id
+    if a.token:
+        req["token"] = a.token
     r = call(a.socket, req)
     print(json.dumps(r, ensure_ascii=False))
     sys.exit(0 if r.get("ok") else 1)

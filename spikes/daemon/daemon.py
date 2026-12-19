@@ -8,7 +8,7 @@ Protocol ops: ping / open / event / shot / close / list.
   are unsupported (see docs/phase1-network-agent.md §5).
 - No auth; intended for local agent/test use (not production).
 """
-import argparse, json, os, select, signal, socket, subprocess, sys, time
+import argparse, json, os, select, signal, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -60,11 +60,13 @@ class App:
             self.proc.kill()
 
 class Daemon:
-    def __init__(self, sock_path, default_app_root="examples", default_allow=None):
+    def __init__(self, sock_path, default_app_root="examples", default_allow=None, token=None):
         self.apps = {}
         self.default_app_root = default_app_root
         self.default_allow = default_allow
         self.sock_path = sock_path
+        self.token = token or os.environ.get("HN_DAEMON_TOKEN") or None
+        self.lock = threading.Lock()
         self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
         self._load_resident()
@@ -95,6 +97,8 @@ class Daemon:
 
     def handle(self, req):
         op = req.get("op")
+        if self.token and op != "ping" and req.get("token") != self.token:
+            return {"ok": False, "error": "unauthorized"}
         if op == "ping":
             return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless"], "apps": len(self.apps)}
         if op == "list":
@@ -199,13 +203,32 @@ class Daemon:
             return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
         return {"ok": False, "error": "unknown op"}
 
+    def _serve_conn(self, conn):
+        f = conn.makefile("rwb", buffering=0)
+        try:
+            for raw in f:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    req = json.loads(line)
+                    with self.lock:
+                        resp = self.handle(req)
+                except Exception as e:
+                    resp = {"ok": False, "error": "bad request: %s" % e}
+                f.write((json.dumps(resp) + "\n").encode())
+        finally:
+            try: f.close()
+            except Exception: pass
+            conn.close()
+
     def serve(self):
         try:
             os.unlink(self.sock_path)
         except FileNotFoundError:
             pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(self.sock_path); srv.listen(4)
+        srv.bind(self.sock_path); srv.listen(16)
         # 重开 resident 应用（daemon 启动时）
         for rid, spec in list(self.resident.items()):
             self._spawn_resident(rid, spec)
@@ -214,25 +237,11 @@ class Daemon:
         try:
             while True:
                 conn, _ = srv.accept()
-                f = conn.makefile("rwb", buffering=0)
-                try:
-                    for raw in f:
-                        line = raw.decode("utf-8", "replace").strip()
-                        if not line:
-                            continue
-                        try:
-                            req = json.loads(line)
-                            resp = self.handle(req)
-                        except Exception as e:
-                            resp = {"ok": False, "error": "bad request: %s" % e}
-                        f.write((json.dumps(resp) + "\n").encode())
-                finally:
-                    try: f.close()
-                    except Exception: pass
-                    conn.close()
+                threading.Thread(target=self._serve_conn, args=(conn,), daemon=True).start()
         finally:
-            for a in list(self.apps.values()):
-                a.close()
+            with self.lock:
+                for a in list(self.apps.values()):
+                    a.close()
             srv.close()
             try: os.unlink(self.sock_path)
             except Exception: pass
@@ -242,9 +251,10 @@ def main():
     ap.add_argument("--socket", default=os.path.join(ROOT, "spikes/daemon/out/hn-m3.sock"))
     ap.add_argument("--app-root", default="examples")
     ap.add_argument("--allow-host", default=None)
+    ap.add_argument("--token", default=None, help="require token on all ops except ping (default $HN_DAEMON_TOKEN)")
     args = ap.parse_args()
     os.makedirs(os.path.dirname(args.socket), exist_ok=True)
-    Daemon(args.socket, args.app_root, args.allow_host).serve()
+    Daemon(args.socket, args.app_root, args.allow_host, args.token).serve()
 
 if __name__ == "__main__":
     main()

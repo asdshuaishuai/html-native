@@ -13,7 +13,7 @@
 
 ## 多应用 Unix socket 子集（`daemon.py` + `run_multi.py`，21/21）
 
-`python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples`：Unix socket JSON-lines 监督进程；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。
+`python3 spikes/daemon/daemon.py --socket spikes/daemon/out/hn-m3.sock --app-root examples [--token T]`：Unix socket JSON-lines 监督进程（多客户端线程 + 锁串行处理）；每个 app 一个 `hn-host --daemon --page <path>` 子进程（headless）。`--token`/`HN_DAEMON_TOKEN` 设置后除 `ping` 外所有请求需带 `"token"`，否则 `{"ok":false,"error":"unauthorized"}`；`hn_cli.py --token`/`HN_DAEMON_TOKEN` 自动附带。
 
 - `ping` → `{ok:true,engine:"moonbit",impl:"moonbit-wasm-daemon",surfaces:["headless"],apps:N}`
 - `open {id,path|html,css?,w,h,app_root?,allow_host?}` → spawn 子进程并 ping 确认 → `{ok:true,id,kind:"headless",w,h,pid}`；inline `html`/`css` 写 `out/apps/<id>.html/.css`；`window` 不支持
@@ -23,7 +23,7 @@
 - `update {id,html?,css?}` → **仅 inline html app**：写回文件并**重启子进程**（无热重载/状态丢失）→ `{ok:true,reloaded:true,id,pid}`；非 inline 返回 error
 - `resident {id,file,w,h}` → 启动 headless app 并登记 `out/resident.json`；daemon 重启时自动重开；`close` 同时移除登记；`eval` 仍 unsupported
 
-限制：无 peer 鉴权（本地测试/agent 用）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）。
+限制：token 为共享密钥（非 peer 凭据/未加密 socket）；`update` 为重启式（非热重载/状态保留）；无 window spawn/多客户端并发（顺序 accept）；`text/dom/eval` 未做；不是 C99 daemon 的逐字节完整协议。`run_multi.py` 覆盖 ping/open×2/list/event→hx 换入帧变化/shot×2/inline html open/update 重启帧变化/text a/c/dom/eval unsupported/unknown/close/list empty（**24/24**）；`run_resident.py` 覆盖 resident 创建/截图/daemon 重启自动重开/截图/close/清空（**6/6**）；`run_auth.py` 覆盖 token 鉴权（ping 免 token、list/open 无/错 token 拒绝、正确 token open/list/shot/close）+ 双客户端并发（**8/8**）。
 
 ## Agent CLI 子集（`hn_cli.py` + `run_cli.py`，11/11）
 
