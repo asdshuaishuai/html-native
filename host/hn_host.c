@@ -45,6 +45,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
@@ -591,6 +592,79 @@ static void json_escape_into(const char *in, char *out, size_t cap) {
   if (cap) out[o < cap ? o : cap - 1] = 0;
 }
 
+/* Tiny arithmetic evaluator for daemon eval subset (numbers, + - * / %, parentheses, unary). */
+typedef struct { const char *p; int err; } eval_parser_t;
+
+static void eval_skip(eval_parser_t *e) {
+  while (*e->p == ' ' || *e->p == '\t' || *e->p == '\n' || *e->p == '\r') e->p++;
+}
+
+static double eval_expr(eval_parser_t *e);
+
+static double eval_factor(eval_parser_t *e) {
+  eval_skip(e);
+  if (*e->p == '(') {
+    e->p++;
+    double v = eval_expr(e);
+    eval_skip(e);
+    if (*e->p != ')') { e->err = 1; return 0; }
+    e->p++;
+    return v;
+  }
+  if (*e->p == '-' || *e->p == '+') {
+    char op = *e->p++;
+    double v = eval_factor(e);
+    return op == '-' ? -v : v;
+  }
+  char *end = NULL;
+  errno = 0;
+  double v = strtod(e->p, &end);
+  if (end == e->p || errno) { e->err = 1; return 0; }
+  e->p = end;
+  return v;
+}
+
+static double eval_term(eval_parser_t *e) {
+  double v = eval_factor(e);
+  for (;;) {
+    eval_skip(e);
+    char op = *e->p;
+    if (op != '*' && op != '/' && op != '%') break;
+    e->p++;
+    double r = eval_factor(e);
+    if (op == '*') v *= r;
+    else if (op == '/') { if (r == 0) { e->err = 1; return 0; } v /= r; }
+    else { if (r == 0) { e->err = 1; return 0; } v = fmod(v, r); }
+  }
+  return v;
+}
+
+static double eval_expr(eval_parser_t *e) {
+  double v = eval_term(e);
+  for (;;) {
+    eval_skip(e);
+    char op = *e->p;
+    if (op != '+' && op != '-') break;
+    e->p++;
+    double r = eval_term(e);
+    if (op == '+') v += r; else v -= r;
+  }
+  return v;
+}
+
+static bool eval_arithmetic(const char *src, char *out, size_t cap) {
+  eval_parser_t e = {src, 0};
+  double v = eval_expr(&e);
+  eval_skip(&e);
+  if (e.err || *e.p != 0) return false;
+  if (fabs(v - round(v)) < 1e-9 && fabs(v) < 1e15) {
+    snprintf(out, cap, "%.0f", v);
+  } else {
+    snprintf(out, cap, "%.12g", v);
+  }
+  return true;
+}
+
 static void daemon_handle_line(hn_host_t *st, const char *line) {
   char op[32] = {0};
   if (!json_field_str(line, "op", op, sizeof(op)) || !op[0]) {
@@ -666,6 +740,22 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
     daemon_respond(buf);
+  } else if (strcmp(op, "eval") == 0) {
+    char js[1024] = {0};
+    if (!json_field_str(line, "js", js, sizeof(js)) || !js[0]) {
+      daemon_respond("{\"ok\":false,\"error\":\"eval: missing js\"}");
+      return;
+    }
+    char val[128] = {0};
+    if (!eval_arithmetic(js, val, sizeof(val))) {
+      daemon_respond("{\"ok\":false,\"error\":\"eval: unsupported expression (M3 subset: arithmetic only)\"}");
+      return;
+    }
+    char esc[256];
+    json_escape_into(val, esc, sizeof(esc));
+    char resp[384];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"value\":\"%s\"}", esc);
+    daemon_respond(resp);
   } else if (strcmp(op, "stats") == 0) {
     char buf[512];
     snprintf(buf, sizeof(buf),

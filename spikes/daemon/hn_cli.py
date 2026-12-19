@@ -10,6 +10,7 @@ Not the C99 `hn` binary; command names/args are a practical subset:
   hn_cli.py text <id> [element]
   hn_cli.py dom <id>
   hn_cli.py stats <id>
+  hn_cli.py eval <id> <js>   (M3 subset: arithmetic only)
   hn_cli.py close <id>
   hn_cli.py resident <id> <file> [--w W] [--h H]
 """
@@ -41,6 +42,7 @@ def main():
     p = sub.add_parser("text"); p.add_argument("id"); p.add_argument("element", nargs="?", default="")
     p = sub.add_parser("dom"); p.add_argument("id")
     p = sub.add_parser("stats"); p.add_argument("id")
+    p = sub.add_parser("eval"); p.add_argument("id"); p.add_argument("js")
     p = sub.add_parser("close"); p.add_argument("id")
     p = sub.add_parser("resident"); p.add_argument("id"); p.add_argument("file"); p.add_argument("--w", type=int, default=360); p.add_argument("--h", type=int, default=180)
     a = ap.parse_args()
@@ -54,6 +56,7 @@ def main():
     elif a.cmd == "text": req = {"op": "text", "id": a.id, "element": a.element}
     elif a.cmd == "dom": req = {"op": "dom", "id": a.id}
     elif a.cmd == "stats": req = {"op": "stats", "id": a.id}
+    elif a.cmd == "eval": req = {"op": "eval", "id": a.id, "js": a.js}
     elif a.cmd == "close": req = {"op": "close", "id": a.id}
     elif a.cmd == "resident": req = {"op": "resident", "id": a.id, "file": a.file, "w": a.w, "h": a.h}
     if a.cmd == "open" and a.id: req["id"] = a.id

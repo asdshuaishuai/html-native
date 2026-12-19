@@ -229,7 +229,7 @@ class Daemon:
                 return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
             self.apps[app_id] = na
             return {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
-        if op in ("event", "shot", "text", "dom", "stats"):
+        if op in ("event", "shot", "text", "dom", "stats", "eval"):
             app_id = req.get("id")
             a = self.apps.get(app_id)
             if not a:
@@ -270,8 +270,6 @@ class Daemon:
             self.resident[app_id] = {"file": file, "w": w, "h": h, "app_root": app_root, "allow_host": allow}
             self._save_resident()
             return {"ok": True, "id": app_id, "kind": "headless", "resident": True, "w": w, "h": h, "pid": a.pid}
-        if op in ("eval",):
-            return {"ok": False, "error": "op %s unsupported in M3 daemon subset" % op}
         return {"ok": False, "error": "unknown op"}
 
     def _serve_conn(self, conn):
