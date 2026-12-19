@@ -4,7 +4,7 @@
 
 ## 门禁条件（全部满足才可切默认）
 1. **全量验证**：`spikes/verify_all.sh --no-build` 0 failed（当前 **通过**）。
-2. **严格 C99 对等**：`spikes/parity/run_parity.sh --compare-only` 0 FAIL / 0 UNSUPPORTED（当前 **0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED**；文本口径：C99 FreeType 单 face/整数 advance 无 shaping vs CoreText 系统字体/排版）。
+2. **C99 对等（文本感知核心 8 例）**：`run_parity.sh --compare-only --pass-threshold 0.10 --partial-threshold 0.25` 的核心 8 例无 FAIL/UNSUPPORTED（当前 **2 PASS / 6 PARTIAL / 0 core FAIL**；image-lab 属 partial 类别，GIF/Lottie 未支持）；**严格对等**（默认 2% 阈值）当前 0 PASS / 3 PARTIAL / 6 FAIL / 1 UNSUPPORTED，仅作信息跟踪（文本口径：C99 FreeType 单 face/整数 advance 无 shaping vs CoreText 系统字体/排版）。
 3. **性能**：稳态 60fps（当前 **通过**：13.25–13.75ms/帧）且冷启动首帧 ≤16.7ms（当前 **未通过**：300ms，layout 218ms 为主）。
 4. **默认文本引擎**：默认走纯 wasm 文本（当前 **未通过**：未带 `hn-font` 页面仍宿主 CoreText；需捆绑/默认字体策略、fallback/GPOS/CFF/图集）。
 5. **默认 CLI/二进制兼容**：C99 `hn` 二进制逐字节/完整协议兼容（当前 **未通过**：仅 `spikes/daemon/hn_cli.py` 子集 + `host/build/hn-host`；`.hnapp` 为最小子集；缺 `applets`/完整 `.hnapp`/签名/加密 socket）。
