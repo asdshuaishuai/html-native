@@ -20,8 +20,9 @@
 - **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
 - 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。
 - **transform-origin z**：`TransformOrigin.z`（第三值，px/%）；`css_layer_matrix_z`/`render_css_image_layer_z` 按 origin z 平移；`transform-origin_px` 与命中/深度排序一致使用 oz。
+- **嵌套 preserve-3d**：父/子各自离屏图层合成（`demos/css3d/nested.html`：outer rotateY(25°) + inner translateZ(40px) rotateX(30°)；截图 `screenshots/nested.png`）；无跨层 z-buffer/平面相交。
 - **backface-visibility**：`hidden` 且变换后法线 z（`m[10]`）< 0 时整棵子树不绘制（`demos/backface.html`：front 可见，rotateY(180/120) 背面隐藏）。
-- 未支持：3D 深度缓冲与 z 排序（仅 preserve-3d 子项深度排序）、transform 动画/过渡。
+- 未支持：跨层 3D 深度缓冲/平面相交（仅 preserve-3d 子项深度排序）、transform 动画/过渡。
 
 ## 3. M4 剩余
 - 3D 命中/深度排序/`preserve-3d` 与父级透视传递；性能 60fps；Linux/Windows 宿主；纯 wasm 文本栈；C99 切换门禁/`.hnapp`/签名；M3 剩余见 `docs/phase1-network-agent.md` §5。
