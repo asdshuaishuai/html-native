@@ -64,6 +64,18 @@ fn f2dot14(b : Bytes, o : Int) -> Float {
   Float::from_int(i16s(b, o)) / (16384.0 : Float)
 }
 
+fn point_at(contours : Array[Array[GlyphPoint]], idx : Int) -> (Float, Float)? {
+  if idx < 0 { return None }
+  let mut k = 0
+  for c in contours {
+    for pt in c {
+      if k == idx { return Some((pt.x, pt.y)) }
+      k += 1
+    }
+  }
+  None
+}
+
 fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoint]]? {
   if depth > 8 || gid <= 0 || gid >= self.num_glyphs {
     return None
@@ -91,21 +103,25 @@ fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoi
       p += 4
       let mut dx : Float = 0.0
       let mut dy : Float = 0.0
+      let mut arg1 = 0
+      let mut arg2 = 0
       if (flags & 1) != 0 {
         if p + 4 > b.length() { return None }
-        dx = Float::from_int(i16s(b, p))
-        dy = Float::from_int(i16s(b, p + 2))
+        arg1 = i16s(b, p)
+        arg2 = i16s(b, p + 2)
         p += 4
       } else {
         if p + 2 > b.length() { return None }
         let ax = u8s(b, p)
         let ay = u8s(b, p + 1)
-        dx = Float::from_int(if ax >= 128 { ax - 256 } else { ax })
-        dy = Float::from_int(if ay >= 128 { ay - 256 } else { ay })
+        arg1 = if ax >= 128 { ax - 256 } else { ax }
+        arg2 = if ay >= 128 { ay - 256 } else { ay }
         p += 2
       }
-      if (flags & 2) == 0 {
-        return None // 点对齐复合暂不支持
+      let point_mode = (flags & 2) == 0
+      if !point_mode {
+        dx = Float::from_int(arg1)
+        dy = Float::from_int(arg2)
       }
       let mut a : Float = 1.0
       let mut bb : Float = 0.0
@@ -131,7 +147,8 @@ fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoi
         p += 8
       }
       match self.glyph_points_gid(cgid, depth + 1) {
-        Some(comp) =>
+        Some(comp) => {
+          let tcomp : Array[Array[GlyphPoint]] = []
           for contour in comp {
             let nc : Array[GlyphPoint] = []
             for pt in contour {
@@ -141,8 +158,30 @@ fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoi
                 on: pt.on,
               })
             }
-            out.push(nc)
+            tcomp.push(nc)
           }
+          if point_mode {
+            // 点对齐：父复合点 arg1 对齐到组件（变换后）点 arg2。
+            match (point_at(out, arg1), point_at(tcomp, arg2)) {
+              (Some((px, py)), Some((cx2, cy2))) => {
+                let ox = px - cx2
+                let oy = py - cy2
+                for contour in tcomp {
+                  let mut ci = 0
+                  while ci < contour.length() {
+                    let pt = contour[ci]
+                    contour[ci] = { x: pt.x + ox, y: pt.y + oy, on: pt.on }
+                    ci += 1
+                  }
+                }
+              }
+              _ => return None
+            }
+          }
+          for contour in tcomp {
+            out.push(contour)
+          }
+        }
         None => ()
       }
       more = (flags & 32) != 0

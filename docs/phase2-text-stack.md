@@ -20,7 +20,7 @@
 
 ## 后续（未完成）
 - **CFF/OTF（非 CID）已支持**：`engine/font/cff.mbt` 解析 CFF INDEX/DICT/CharStrings/Private Subrs/Global Subrs，Type2 charstring 常用操作（rmoveto/hmoveto/vmoveto/rlineto/hlineto/vlineto/rrcurveto/rcurveline/rlinecurve/vvcurveto/hhcurveto/vhcurveto/hvcurveto、callsubr/callgsubr、hintmask/cntrmask、flex/hflex/hflex1/flex1、endchar），三次曲线 8 段展平；glyf 优先、glyf 缺失时用 CFF；STIXGeneral.otf 渲染（`demos/font-wasm/stix.html`，截图 `screenshots/stix.png`；font 6/6；gate 27/27）。
-- 未支持：CFF CID（如 PingFang）、复合点对齐、连字/BiDi；字形图集（跨帧每字形缓存已做，wasm/host 缓存上限 8192 条）。`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
+- 复合字形点对齐（`ARGS_ARE_XY_VALUES=0`：父复合点 arg1 对齐到组件变换后点 arg2）已支持（`point_at`）；CFF CID 仍未支持；字形图集（跨帧每字形缓存已做，wasm/host 缓存上限 8192 条）。`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
 - 与宿主 CoreText 的像素/度量差异需单独报告（C99 单 face 整数 advance 口径差异已存在，见 `docs/phase1-text-layout.md` §5）；当前 wasm 路径是 opt-in，不用于对等报告。
 - 复合点对齐、CFF/OTF、kerning/GPOS、fallback、BiDi、hinting、多 face TTC 选择。
 
