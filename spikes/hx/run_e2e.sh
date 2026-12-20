@@ -124,17 +124,7 @@ if [ -f "$OUT/https/cert.pem" ]; then
 else
   HSPID=""
 fi
-trap 'echo "== input typing (key events -> value attr) =="
-run input demos/input.html 420 140 $'down 80 52\nkey down a\nkey down b\nkey down space\nkey down c\nkey down backspace\nwait 80\nclose' demos
-check "input: typed ab" "grepq input 'input: value=ab$'"
-check "input: space appended (ab c)" "grepq input 'input: value=ab c'"
-check "input: backspace removes last char" "grepq input 'input: value=ab $'"
-echo "== select keyboard (Down cycles selected option) =="
-run select demos/select.html 420 140 $'down 80 58\nkey down down\nkey down down\nwait 80\nclose' demos
-check "select: first Down -> index 2" "grepq select 'select: index=2'"
-check "select: second Down -> index 0 (wrap)" "grepq select 'select: index=0'"
-check "select: frame written" "[ -s '$OUT/select.png' ]"
-kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
+trap 'kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
 sleep 0.7
 run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
@@ -193,6 +183,11 @@ run select demos/select.html 420 140 $'down 80 58\nkey down down\nkey down down\
 check "select: first Down -> index 2" "grepq select 'select: index=2'"
 check "select: second Down -> index 0 (wrap)" "grepq select 'select: index=0'"
 check "select: frame written" "[ -s '$OUT/select.png' ]"
+echo "== @keyframes animation (opacity + transform; clock-driven) =="
+run anim demos/animation.html 520 220 $'wait 400\nclose' demos
+check "anim: keyframes sampled/applied" "grepq anim 'anim: name=spin'"
+check "anim: multiple frames rendered" "grepq anim 'interactive=1 .*frames=([2-9]|[0-9][0-9]+)'"
+check "anim: frame written" "[ -s '$OUT/anim.png' ]"
 kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null
 trap - EXIT
 

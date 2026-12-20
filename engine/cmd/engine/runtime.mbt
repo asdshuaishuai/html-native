@@ -110,10 +110,32 @@ fn window_desc(m : @html.Manifest, def_w : Int, def_h : Int) -> (String, Int, In
   (title, w, h, flags, x, y)
 }
 
+fn style_has_animation(doc : @dom.Document, id : Int) -> Bool? {
+  let _ = doc
+  let _ = id
+  None
+}
+
+fn styles_have_animation(styles : @style.ComputedStyles) -> Bool {
+  let mut i = 0
+  while i < styles.node_count {
+    match styles.get(i) {
+      Some(cs) => if cs.animations.length() > 0 { return true }
+      None => ()
+    }
+    i += 1
+  }
+  false
+}
+
 fn doc_has_animation(doc : @dom.Document) -> Bool {
   for id in doc.elements() {
     if doc.has_attr(id, "hn-spin") || doc.has_attr(id, "hn-spin-x") || doc.has_attr(id, "hn-wave-speed") {
       return true
+    }
+    match style_has_animation(doc, id) {
+      Some(true) => return true
+      _ => ()
     }
     if doc.tag(id) == "img" {
       if doc.has_attr(id, "hn-gif") {
@@ -262,6 +284,7 @@ fn compute_and_paint(
     external_css,
     @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
   )
+  apply_style_animations(doc, styles, anim_ms)
   let t1 = now_ms()
   // 布局期 get_style 会被反复调用（盒/子项/度量）；缓存 StyleView 避免重复长度换算。
   let layout_style_cache : Map[Int, @layout.StyleView] = Map([])

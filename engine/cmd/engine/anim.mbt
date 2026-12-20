@@ -1,0 +1,158 @@
+// engine/cmd/engine/anim.mbt — @keyframes 最小采样（opacity + transform 数值插值；linear）。
+// 仅处理 animation 的 name/duration/delay/iteration/direction；timing 以 linear 近似。
+
+fn anim_opacity_of(tokens : Array[@css.Token]) -> Double? {
+  let mut i = 0
+  while i < tokens.length() {
+    match tokens[i] {
+      @css.Token::Number(v) => return Some(v.clamp(min=0.0, max=1.0))
+      @css.Token::Percentage(v) => return Some((v / 100.0).clamp(min=0.0, max=1.0))
+      _ => i += 1
+    }
+  }
+  None
+}
+
+fn anim_transform_of(tokens : Array[@css.Token]) -> Array[@css.TransformFunc]? {
+  let mut has = false
+  for t in tokens {
+    match t {
+      @css.Token::Function(_) => has = true
+      _ => ()
+    }
+  }
+  if !has { return None }
+  Some(@css.parse_transform_tokens(tokens))
+}
+
+fn anim_lerp(a : Double, b : Double, t : Double) -> Double {
+  a + (b - a) * t
+}
+
+fn anim_lerp_transform(a : Array[@css.TransformFunc], b : Array[@css.TransformFunc], t : Double) -> Array[@css.TransformFunc] {
+  if a.length() != b.length() { return b }
+  let out : Array[@css.TransformFunc] = []
+  let mut i = 0
+  while i < a.length() {
+    let x = a[i]
+    let y = b[i]
+    let f = match (x, y) {
+      (@css.TransformFunc::Rotate(p), @css.TransformFunc::Rotate(q)) => @css.TransformFunc::Rotate(anim_lerp(p, q, t))
+      (@css.TransformFunc::RotateX(p), @css.TransformFunc::RotateX(q)) => @css.TransformFunc::RotateX(anim_lerp(p, q, t))
+      (@css.TransformFunc::RotateY(p), @css.TransformFunc::RotateY(q)) => @css.TransformFunc::RotateY(anim_lerp(p, q, t))
+      (@css.TransformFunc::RotateZ(p), @css.TransformFunc::RotateZ(q)) => @css.TransformFunc::RotateZ(anim_lerp(p, q, t))
+      (@css.TransformFunc::Scale(ax, ay), @css.TransformFunc::Scale(bx, by)) => @css.TransformFunc::Scale(anim_lerp(ax, bx, t), anim_lerp(ay, by, t) )
+      (@css.TransformFunc::ScaleX(ax), @css.TransformFunc::ScaleX(bx)) => @css.TransformFunc::ScaleX(anim_lerp(ax, bx, t))
+      (@css.TransformFunc::ScaleY(ay), @css.TransformFunc::ScaleY(by)) => @css.TransformFunc::ScaleY(anim_lerp(ay, by, t))
+      (@css.TransformFunc::Skew(ax, ay), @css.TransformFunc::Skew(bx, by)) => @css.TransformFunc::Skew(anim_lerp(ax, bx, t), anim_lerp(ay, by, t) )
+      (@css.TransformFunc::SkewX(ax), @css.TransformFunc::SkewX(bx)) => @css.TransformFunc::SkewX(anim_lerp(ax, bx, t))
+      (@css.TransformFunc::SkewY(ay), @css.TransformFunc::SkewY(by)) => @css.TransformFunc::SkewY(anim_lerp(ay, by, t))
+      _ => y
+    }
+    out.push(f)
+    i += 1
+  }
+  out
+}
+
+fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.TransformFunc]?) {
+  let steps = kf.steps
+  if steps.length() == 0 { return (None, None) }
+  // 按 offset 排序（简单插入排序；steps 通常很少）
+  let sorted : Array[@css.KeyframeStop] = []
+  for st in steps {
+    let mut at = sorted.length()
+    let mut i = 0
+    while i < sorted.length() {
+      if st.offset < sorted[i].offset { at = i; break }
+      i += 1
+    }
+    sorted.insert(at, st)
+  }
+  let mut a = sorted[0]
+  let mut b = sorted[sorted.length() - 1]
+  let mut i = 0
+  while i + 1 < sorted.length() {
+    if frac >= sorted[i].offset && frac <= sorted[i + 1].offset {
+      a = sorted[i]
+      b = sorted[i + 1]
+      break
+    }
+    i += 1
+  }
+  let span = b.offset - a.offset
+  let local = if span > 0.0 { ((frac - a.offset) / span).clamp(min=0.0, max=1.0) } else { 1.0 }
+  let mut oa : Double? = None
+  let mut ob : Double? = None
+  let mut ta : Array[@css.TransformFunc]? = None
+  let mut tb : Array[@css.TransformFunc]? = None
+  for d in a.declarations {
+    if d.name == "opacity" { oa = anim_opacity_of(d.value) }
+    if d.name == "transform" { ta = anim_transform_of(d.value) }
+  }
+  for d in b.declarations {
+    if d.name == "opacity" { ob = anim_opacity_of(d.value) }
+    if d.name == "transform" { tb = anim_transform_of(d.value) }
+  }
+  let op = match (oa, ob) {
+    (Some(x), Some(y)) => Some(anim_lerp(x, y, local))
+    (Some(x), None) => Some(x)
+    (None, Some(y)) => Some(y)
+    _ => None
+  }
+  let tr = match (ta, tb) {
+    (Some(x), Some(y)) => Some(anim_lerp_transform(x, y, local))
+    (Some(x), None) => Some(x)
+    (None, Some(y)) => Some(y)
+    _ => None
+  }
+  (op, tr)
+}
+
+let anim_logged : Ref[Bool] = { val: false }
+
+fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, anim_ms : Int64) -> Unit {
+  for id in doc.elements() {
+    match styles.get(id) {
+      Some(cs) =>
+        if cs.animations.length() > 0 {
+          let a = cs.animations[0]
+          match styles.get_keyframes(a.name) {
+            Some(kf) => {
+              let dur = if a.duration > 0.0 { a.duration } else { 1.0 }
+              let delay = a.delay
+              let t0 = anim_ms.to_double() - delay
+              if t0 >= 0.0 {
+                let mut iter = t0 / dur
+                if a.iteration_count > 0.0 && iter >= a.iteration_count { iter = a.iteration_count - 0.0001 }
+                let local_iter = iter - iter.floor()
+                let mut frac = local_iter
+                if a.direction == "alternate" || a.direction == "alternate-reverse" {
+                  let k = iter.floor().to_int()
+                  let alt = if a.direction == "alternate" { k % 2 == 1 } else { k % 2 == 0 }
+                  if alt { frac = 1.0 - frac }
+                } else if a.direction == "reverse" || a.direction == "reverse-alternate" {
+                  frac = 1.0 - frac
+                }
+                let (op, tr) = anim_sample(kf, frac)
+                match op {
+                  Some(v) => styles.set_opacity(id, v )
+                  None => ()
+                }
+                match tr {
+                  Some(t) => styles.set_transform(id, t)
+                  None => ()
+                }
+                if !anim_logged.val {
+                  anim_logged.val = true
+                  log_str("anim: name=" + a.name + " opacity=" + op.to_string() + " transform=" + (tr is Some(_)).to_string())
+                }
+              }
+            }
+            None => ()
+          }
+        }
+      None => ()
+    }
+  }
+}

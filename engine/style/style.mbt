@@ -1263,6 +1263,32 @@ pub fn ComputedStyles::get_keyframes(self : ComputedStyles, name : String) -> @c
   self.keyframes.get(name)
 }
 
+pub fn ComputedStyles::set_opacity(self : ComputedStyles, node : Int, v : Double) -> Unit {
+  if node >= 0 && node < self.styles.length() {
+    match self.styles[node] {
+      Some(cs) => {
+        let n = cs
+        n.opacity = v
+        self.styles[node] = Some(n)
+      }
+      None => ()
+    }
+  }
+}
+
+pub fn ComputedStyles::set_transform(self : ComputedStyles, node : Int, t : Array[@css.TransformFunc]) -> Unit {
+  if node >= 0 && node < self.styles.length() {
+    match self.styles[node] {
+      Some(cs) => {
+        let n = cs
+        n.transform = t
+        self.styles[node] = Some(n)
+      }
+      None => ()
+    }
+  }
+}
+
 pub fn ComputedStyles::get(self : ComputedStyles, node : Int) -> ComputedStyle? {
   if node >= 0 && node < self.styles.length() {
     self.styles[node]

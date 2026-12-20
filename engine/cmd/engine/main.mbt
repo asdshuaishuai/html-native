@@ -185,7 +185,7 @@ fn main {
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
   perf_log.val = bench_n > 1
-  let animated = doc_has_animation(doc)
+  let mut animated = doc_has_animation(doc)
   let mut frames_presented = 0
   let mut events_handled = 0
 
@@ -222,6 +222,9 @@ fn main {
   let mut paint_frames = 0
   let tp0 = now_ms()
   let (s0, l0) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, 0, true, external_css)
+  if styles_have_animation(s0) {
+    animated = true
+  }
   let paint_first_ms = now_ms() - tp0
   paint_ms_total += paint_first_ms
   paint_frames += 1

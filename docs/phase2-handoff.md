@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第七十三轮续作更新**：**@keyframes 动画采样**（opacity + transform 数值插值；name/duration/delay/iteration/direction；timing 以 linear 近似；`anim.mbt` + `ComputedStyles::set_opacity/set_transform`；`styles_have_animation` 进入动画循环；`demos/animation.html`；hx 62/62）；transition/独立属性动画/其它属性未做。
+>
 > **2026-12-20 第七十二轮续作更新**：**select 键盘交互**（Up/Down 循环 selected；点击 option 子节点时焦点回退到父 select；`demos/select.html`/`select.events`/`screenshots/select.png`；hx 60/60）。
 >
 > **2026-12-20 第七十一轮续作更新**：**GIF 动画**（全部帧/延迟/disposal 0-3；`GifAnim`；`gif_frame_at` 按 `anim_ms` 取模 + `hn-gif-speed`；`doc_has_animation` 识别 `img[hn-gif]`/`.gif`；anim-demo 8 帧×70ms；render 19/19、native 123；image-lab 交互 6 帧）。
