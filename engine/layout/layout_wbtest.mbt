@@ -92,6 +92,7 @@ fn w_style(doc : @dom.Document, id : Int) -> StyleView {
   let mut margin_top = 0
   let mut margin_bottom = 0
   let mut gap = 0
+  let mut flex_wrap = "nowrap"
   let mut flex_direction = "row"
   let mut justify_content = "flex-start"
   let mut align_items = "stretch"
@@ -176,6 +177,10 @@ fn w_style(doc : @dom.Document, id : Int) -> StyleView {
   if s_dir != "" {
     flex_direction = s_dir
   }
+  let s_wrap = doc.attr(id, "wrap")
+  if s_wrap != "" {
+    flex_wrap = s_wrap
+  }
   let s_fs = doc.attr(id, "fs")
   if s_fs != "" {
     font_size = w_int_prefix(s_fs, font_size)
@@ -200,9 +205,12 @@ fn w_style(doc : @dom.Document, id : Int) -> StyleView {
     display,
     position: "static",
     flex_direction,
+    flex_wrap,
     justify_content,
     align_items,
     gap,
+    row_gap: 0,
+    column_gap: 0,
     width,
     height,
     padding_left,
@@ -795,4 +803,13 @@ test "layout ifc: empty line uses parent line-height" {
   // 空行（仅 <br>）：用容器 style 的 line_height：14*2=28 → 块高 28，无 run。
   assert_eq(layout.text_runs.length(), 0)
   w_assert_box(w_box(layout, w_id(doc, "e")), 0, 0, 100, 28)
+}
+
+///|
+test "layout flex: wrap rows (row wrap)" {
+  let doc = w_doc("<body><div id=\"wrap\" display=\"flex\" w=\"100\" h=\"100\" wrap=\"wrap\" gap=\"0\"><div id=\"a\" w=\"40\" h=\"10\"></div><div id=\"b\" w=\"40\" h=\"10\"></div><div id=\"c\" w=\"40\" h=\"10\"></div></div></body>")
+  let layout = w_layout(doc, 200, 100)
+  w_assert_box(w_box(layout, w_id(doc, "a")), 0, 0, 40, 10)
+  w_assert_box(w_box(layout, w_id(doc, "b")), 40, 0, 40, 10)
+  w_assert_box(w_box(layout, w_id(doc, "c")), 0, 10, 40, 10)
 }

@@ -12,4 +12,4 @@
 
 ## 自动阈值（`run_bench.sh`）
 
-`bash demos/bench/run_bench.sh`：跑 `cards2000.html`（1280×900，`hn-bench=5`），解析 `avg_ms_x100` 与 `paint_ms`；**稳态门 ≤16.67ms/帧**（当前 ~13–13.75ms PASS）；冷启动仅报告（当前 ~300–382ms，目标 ≤16.7ms 未达标）；`--strict` 同时要求冷启动 ≤16.7ms（当前 FAIL，用于跟踪）。已纳入 `spikes/verify_all.sh`（非 strict）。
+`bash demos/bench/run_bench.sh`：跑 `cards2000.html`（1280×900，`hn-bench=5`；`.grid` 为 `flex-wrap: nowrap` 单行压力，保证可见卡数量稳定；flex-wrap 另有 layout 测试），解析 `avg_ms_x100` 与 `paint_ms`；**稳态门 ≤16.67ms/帧**（当前 ~13–13.75ms PASS）；冷启动仅报告（当前 ~300–382ms，目标 ≤16.7ms 未达标）；`--strict` 同时要求冷启动 ≤16.7ms（当前 FAIL，用于跟踪）。已纳入 `spikes/verify_all.sh`（非 strict）。

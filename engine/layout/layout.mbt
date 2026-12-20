@@ -16,9 +16,12 @@ pub(all) struct StyleView {
   display : String
   position : String
   flex_direction : String
+  flex_wrap : String
   justify_content : String
   align_items : String
   gap : Int
+  row_gap : Int
+  column_gap : Int
   width : Int
   height : Int
   padding_left : Int
@@ -54,9 +57,12 @@ pub fn StyleView::default() -> StyleView {
     display: "block",
     position: "static",
     flex_direction: "row",
+    flex_wrap: "nowrap",
     justify_content: "flex-start",
     align_items: "stretch",
     gap: 0,
+    row_gap: 0,
+    column_gap: 0,
     width: AUTO,
     height: AUTO,
     padding_left: 0,
@@ -362,6 +368,88 @@ fn place(
 
 /// 布局一个节点；返回该节点 border-box 尺寸。
 /// `x,y` 是节点 border-box 左上角（若 absolute 由调用者算好）。
+fn layout_flex_wrap_rows(
+  doc : @dom.Document,
+  flow : Array[Int],
+  item_w : Array[Int],
+  item_h : Array[Int],
+  cx : Int,
+  cy : Int,
+  cw : Int,
+  st : StyleView,
+  get_style : (Int) -> StyleView,
+  measure_text : (String, StyleView) -> TextMetrics,
+  ctx : Ctx,
+) -> Int {
+  let n = flow.length()
+  let row_gap = if st.row_gap > 0 { st.row_gap } else { st.gap }
+  let col_gap = if st.column_gap > 0 { st.column_gap } else { st.gap }
+  let lines : Array[Array[Int]] = []
+  let mut cur : Array[Int] = []
+  let mut cur_w = 0
+  let mut wi = 0
+  while wi < n {
+    let iw = item_w[wi]
+    let add = if cur.length() == 0 { iw } else { cur_w + col_gap + iw }
+    if cur.length() > 0 && add > cw {
+      lines.push(cur)
+      cur = []
+      cur_w = 0
+    }
+    if cur.length() > 0 { cur_w += col_gap + iw } else { cur_w = iw }
+    cur.push(wi)
+    wi += 1
+  }
+  if cur.length() > 0 { lines.push(cur) }
+  let mut cur_y = cy
+  for line in lines {
+    let mut line_w = 0
+    for idx in line { line_w += item_w[idx] }
+    line_w += col_gap * (line.length() - 1).max(0)
+    let free = (cw - line_w).max(0)
+    let mut start = 0
+    let mut between = col_gap
+    if st.justify_content == "center" {
+      start = free / 2
+    } else if st.justify_content == "flex-end" || st.justify_content == "end" {
+      start = free
+    } else if st.justify_content == "space-between" && line.length() > 1 {
+      between = col_gap + free / (line.length() - 1)
+    } else if st.justify_content == "space-around" && line.length() > 0 {
+      let extra = free / line.length()
+      start = extra / 2
+      between = col_gap + extra
+    }
+    let mut line_cross = 0
+    for idx in line {
+      if item_h[idx] > line_cross { line_cross = item_h[idx] }
+    }
+    let mut pos = cx + start
+    for idx in line {
+      let k = flow[idx]
+      let iw = item_w[idx]
+      let mut ih = item_h[idx]
+      if st.align_items == "stretch" && doc.is_element(k) && get_style(k).height < 0 && !get_style(k).inline_block {
+        ih = line_cross
+      }
+      let mut yy = cur_y
+      if st.align_items == "center" {
+        yy = cur_y + (line_cross - ih) / 2
+      } else if st.align_items == "flex-end" || st.align_items == "end" {
+        yy = cur_y + line_cross - ih
+      }
+      if doc.is_text(k) {
+        let _ = layout_node(doc, k, pos, yy, iw, ih, st, get_style, measure_text, ctx)
+      } else {
+        let _ = lay_constrained(doc, k, pos, yy, iw, ih, get_style, measure_text, ctx)
+      }
+      pos += iw + between
+    }
+    cur_y += line_cross + row_gap
+  }
+  (cur_y - cy - row_gap).max(0)
+}
+
 fn layout_node(
   doc : @dom.Document,
   node : Int,
@@ -496,6 +584,9 @@ fn layout_node(
       }
       i += 1
     }
+    if row && st.flex_wrap != "nowrap" && n > 0 {
+      content_h = layout_flex_wrap_rows(doc, flow, item_w, item_h, cx, cy, cw, st, get_style, measure_text, ctx)
+    } else {
     let gap_total = if n > 1 { (n - 1) * st.gap } else { 0 }
     let mut main_total = total_main + gap_total
     // 容器主轴/交叉轴尺寸
@@ -627,6 +718,7 @@ fn layout_node(
       i += 1
     }
     content_h = if row { cross_size } else { main_total }
+    }
   } else {
     // 普通 block 流：连续行内内容走 IFC；块级子项纵向堆叠。
     let mut cur_y = cy
@@ -815,6 +907,9 @@ fn layout_contents(
       }
       i += 1
     }
+    if row && st.flex_wrap != "nowrap" && n > 0 {
+      content_h = layout_flex_wrap_rows(doc, flow, item_w, item_h, cx, cy, cw, st, get_style, measure_text, ctx)
+    } else {
     let gap_total = if n > 1 { (n - 1) * st.gap } else { 0 }
     let mut main_total = total_main + gap_total
     let main_size = if row { cw } else { content_height(box_h, st) }
@@ -923,6 +1018,7 @@ fn layout_contents(
       i += 1
     }
     content_h = if row { cross_size } else { main_total }
+    }
   } else {
     let mut cur_y = cy
     let mut i = 0
