@@ -133,6 +133,21 @@ fn draw_alpha_bitmap(
   }
 }
 
+fn is_rtl_cp(cp : Int) -> Bool {
+  (cp >= 0x590 && cp <= 0x5FF) || (cp >= 0x600 && cp <= 0x6FF) || (cp >= 0x750 && cp <= 0x77F) ||
+  (cp >= 0x8A0 && cp <= 0x8FF) || (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF)
+}
+
+fn is_rtl_text(text : String) -> Bool {
+  let mut has = false
+  for ch in text {
+    let cp = ch.to_int()
+    if cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp == 0x200F || cp == 0x200E { continue }
+    if is_rtl_cp(cp) { has = true } else { return false }
+  }
+  has
+}
+
 fn draw_wasm_run(
   canvas : @render.Canvas,
   fonts : Array[@font.Font],
@@ -150,7 +165,16 @@ fn draw_wasm_run(
   let mut pen = x
   let mut prev_fi = -1
   let mut prev_gid = 0
-  let items = wasm_items(text, fonts, weights, weight)
+  let items0 = wasm_items(text, fonts, weights, weight)
+  let rtl = is_rtl_text(text)
+  let items : Array[WasmItem] = if rtl {
+    let rev : Array[WasmItem] = []
+    let mut ri = items0.length() - 1
+    while ri >= 0 { rev.push(items0[ri]); ri -= 1 }
+    rev
+  } else {
+    items0
+  }
   let mut ii = 0
   while ii < items.length() {
     let it = items[ii]
@@ -173,7 +197,7 @@ fn draw_wasm_run(
           a = match f.advance_gid(lg) { Some(v) => v; None => a }
         }
       }
-      if prev_fi == it.fi && prev_gid > 0 && gid > 0 {
+      if !rtl && prev_fi == it.fi && prev_gid > 0 && gid > 0 {
         let k = f.kern(prev_gid, gid)
         if k != 0 {
           pen += (Float::from_int(k) * Float::from_int(fs) / Float::from_int(f.units_per_em())).to_int()
@@ -449,6 +473,7 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let mut asc = f0.ascent_px(size_d).to_int().max(1)
     let mut desc = f0.descent_px(size_d).to_int().max(0)
     let items = wasm_items(text, fonts, wasm_font_weights.val, st.font_weight)
+    let rtl = is_rtl_text(text)
     let mut ii = 0
     while ii < items.length() {
       let it = items[ii]
@@ -471,7 +496,7 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
             a = match f.advance_gid(lg) { Some(v) => v; None => a }
           }
         }
-        if prev_fi == it.fi && prev_gid > 0 && gid > 0 {
+        if !rtl && prev_fi == it.fi && prev_gid > 0 && gid > 0 {
           w += Float::from_int(f.kern(prev_gid, gid)).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
         }
         prev_fi = it.fi
