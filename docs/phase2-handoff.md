@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第七十五轮续作更新**：独立 transform 属性（`translate-x/y/z`、`rotate`、`rotate-x/y`、`scale/scale-x/y`、`skew-x/y`）接入 `transform_matrix_of`（C99 顺序：translate → rotate → scale → transform 列表）；`demos/transforms.html` 截图；未做独立属性 keyframes 动画。
+>
 > **2026-12-20 第七十四轮续作更新**：**CSS transition**（opacity/transform；hover 等目标变化时按 transition duration 线性插值；从当前显示值重新开始；`transition: start from=... to=... dur=...` 日志；`demos/transition.html`；hx 65/65）；timing/延迟/其它属性未做。
 >
 > **2026-12-20 第七十三轮续作更新**：**@keyframes 动画采样**（opacity + transform 数值插值；name/duration/delay/iteration/direction；timing 以 linear 近似；`anim.mbt` + `ComputedStyles::set_opacity/set_transform`；`styles_have_animation` 进入动画循环；`demos/animation.html`；hx 62/62）；transition/独立属性动画/其它属性未做。

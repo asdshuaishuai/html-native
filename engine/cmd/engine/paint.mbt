@@ -986,6 +986,25 @@ fn tf_len(l : @css.Length, vw : Int, vh : Int) -> Float {
 fn transform_matrix_of(cs : @style.ComputedStyle, vw : Int, vh : Int) -> (@scene.Mat4, Float) {
   let mut m = @scene.mat4_identity()
   let mut persp : Float = 0.0
+  // 独立 transform 属性（C99 顺序）：translate → rotate(z/x/y) → scale → transform 列表。
+  if cs.translate_x != 0.0 || cs.translate_y != 0.0 || cs.translate_z != 0.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_translate(Float::from_double(cs.translate_x), Float::from_double(cs.translate_y), Float::from_double(cs.translate_z)))
+  }
+  if cs.rotate != 0.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_rotate_z(Float::from_double(cs.rotate)))
+  }
+  if cs.rotate_x != 0.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_rotate_x(Float::from_double(cs.rotate_x)))
+  }
+  if cs.rotate_y != 0.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_rotate_y(Float::from_double(cs.rotate_y)))
+  }
+  if cs.scale != 1.0 || cs.scale_x != 1.0 || cs.scale_y != 1.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_scale(Float::from_double(cs.scale * cs.scale_x), Float::from_double(cs.scale * cs.scale_y), 1.0))
+  }
+  if cs.skew_x != 0.0 || cs.skew_y != 0.0 {
+    m = @scene.mat4_mul(m, @scene.mat4_skew(Float::from_double(cs.skew_x), Float::from_double(cs.skew_y)))
+  }
   for tf in cs.transform {
     let f = match tf {
       @css.TransformFunc::Translate(x, y) => @scene.mat4_translate(tf_len(x, vw, vh), tf_len(y, vw, vh), 0.0)
