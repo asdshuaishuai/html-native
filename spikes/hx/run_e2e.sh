@@ -124,7 +124,12 @@ if [ -f "$OUT/https/cert.pem" ]; then
 else
   HSPID=""
 fi
-trap 'kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
+trap 'echo "== input typing (key events -> value attr) =="
+run input demos/input.html 420 140 $'down 80 52\nkey down a\nkey down b\nkey down space\nkey down c\nkey down backspace\nwait 80\nclose' demos
+check "input: typed ab" "grepq input 'input: value=ab$'"
+check "input: space appended (ab c)" "grepq input 'input: value=ab c'"
+check "input: backspace removes last char" "grepq input 'input: value=ab $'"
+kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
 sleep 0.7
 run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "allow: GET http ok" "grepq httpallow 'hx: GET http://127.0.0.1:18080/get.*ok=true.*hello-get'"
@@ -173,6 +178,11 @@ check "deny: no hx ok" "! grepq httpdeny 'ok=true'"
 run httpmanifest spikes/hx/http-manifest.html 420 200 "" . --allow-host 127.0.0.1,localhost
 check "manifest hn-net denies non-listed host in engine" "grepq httpmanifest 'host not allowed by manifest hn-net: 127.0.0.1'"
 check "manifest deny: no hx ok" "! grepq httpmanifest 'ok=true'"
+echo "== input typing (key events -> value attr) =="
+run input demos/input.html 420 140 $'down 80 52\nkey down a\nkey down b\nkey down space\nkey down c\nkey down backspace\nwait 80\nclose' demos
+check "input: typed ab" "grepq input 'input: value=ab$'"
+check "input: space appended (ab c)" "grepq input 'input: value=ab c'"
+check "input: backspace removes last char" "grepq input 'input: value=ab $'"
 kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null
 trap - EXIT
 

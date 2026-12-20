@@ -1,0 +1,8 @@
+down 80 52
+key down a
+key down b
+key down space
+key down c
+key down backspace
+wait 80
+close

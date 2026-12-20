@@ -345,6 +345,33 @@ fn main {
   publish_dom_outline(doc)
               }
             }
+          } else if ev.kind == EV_KEY_DOWN || ev.kind == EV_TEXT {
+            // 输入控件键入：可打印键（EV_KEY_DOWN 带 text）/EV_TEXT 追加；Backspace 删末字符。
+            if focused >= 0 && doc.is_attached(focused) {
+              let tag = doc.tag(focused)
+              if tag == "input" || tag == "textarea" {
+                let mut val = if tag == "input" {
+                  attr_str(doc, focused, "value")
+                } else {
+                  doc.text_content(focused)
+                }
+                if ev.kind == EV_TEXT || ev.text != "" {
+                  val = val + ev.text
+                } else if ev.key == 4 && val.length() > 0 {
+                  val = val[0:val.length() - 1].to_string()
+                }
+                if tag == "input" {
+                  doc.set_attr(focused, "value", val)
+                } else {
+                  for k in doc.children(focused) {
+                    doc.remove_subtree(k)
+                  }
+                  doc.append_text(focused, val)
+                }
+                log_str("input: value=" + val)
+                dirty = true
+              }
+            }
           }
         }
         None => ()
