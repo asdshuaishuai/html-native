@@ -15,7 +15,9 @@ pub fn ua_css() -> String {
   "input, button, textarea, img, video, audio, select, canvas, meter, progress { display: inline-block; }\n" +
   "progress { width: 200; height: 14; box-sizing: border-box; }\n" +
   "input[type=range] { width: 160; height: 20; box-sizing: border-box; }\n" +
-  "select { width: 160; height: 26; padding: 3 6; border-radius: 5; cursor: pointer; box-sizing: border-box; }\n" +
+  "select { width: 160; height: 26; padding: 3 6; border: 1 solid rgba(127,127,127,0.4); border-radius: 5; background: rgba(127,127,127,0.10); cursor: pointer; box-sizing: border-box; }\n" +
+  "input { width: 170; height: 24; padding: 3 6; border: 1 solid rgba(127,127,127,0.4); border-radius: 4; background: rgba(127,127,127,0.10); box-sizing: border-box; }\n" +
+  "textarea { width: 200; height: 60; padding: 3 6; border: 1 solid rgba(127,127,127,0.4); border-radius: 4; background: rgba(127,127,127,0.10); box-sizing: border-box; }\n" +
   "b, strong { font-weight: 700; } i, em, var, dfn, cite { font-style: italic; }\n" +
   "blockquote { margin: 12 0; padding: 2 0 2 12; border-left: 3 solid rgba(127,127,127,0.4); }\n" +
   "figure { margin: 12 0; }\n" +

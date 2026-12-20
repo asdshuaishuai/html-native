@@ -1377,6 +1377,31 @@ fn paint_node(
     }
   }
   paint_border(canvas, cs, b, vw, vh)
+  // 表单控件：绘制 value/placeholder/option/textarea 文本（无子节点文本 run）。
+  if tag == "input" || tag == "select" || tag == "textarea" {
+    let mut txt = ""
+    if tag == "input" {
+      txt = attr_str(doc, node, "value")
+      if txt == "" { txt = attr_str(doc, node, "placeholder") }
+    } else if tag == "textarea" {
+      txt = doc.text_content(node)
+      if txt == "" { txt = attr_str(doc, node, "value") }
+    } else {
+      for k in doc.children(node) {
+        if doc.is_element(k) && doc.tag(k) == "option" {
+          txt = doc.text_content(k)
+          break
+        }
+      }
+    }
+    if txt != "" && cs.font_size > 0 {
+      let fs = cs.font_size.to_int().max(1)
+      let baseline = if tag == "textarea" { b.y + 6 + fs } else { b.y + (b.h + fs) / 2 - 1 }
+      canvas.push_clip(b.x, b.y, b.w, b.h)
+      draw_text_run(canvas, txt, b.x + 6, baseline, cs)
+      canvas.pop_clip()
+    }
+  }
   if tag == "li" {
     paint_list_marker(doc, node, b, cs, layout, canvas, vw, vh)
   }
@@ -1386,8 +1411,11 @@ fn paint_node(
     canvas.push_clip(b.x, b.y, b.w, b.h)
   }
   let order = paint_child_order(doc, node, cs, style_map, layout, vw, vh)
-  for k in order {
-    paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
+  let skip_form_children = tag == "select" || tag == "textarea" || tag == "input"
+  if !skip_form_children {
+    for k in order {
+      paint_node(doc, k, Some(cs), style_map, layout, canvas, vw, vh, images, anim_ms, use_cache, runs_by_node, inline_boxes_by_node)
+    }
   }
   if clipped {
     canvas.pop_clip()

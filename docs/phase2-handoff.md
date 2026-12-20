@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第五十二轮续作更新**：表单控件渲染（input value/placeholder、select 首 option、textarea 文本；UA input/textarea 边框/背景/圆角；跳过 select/textarea 子节点重复绘制）；`demos/form.html` + 截图；parity inputs 24.95→24.33%，核心不变。
+>
 > **2026-12-20 第五十一轮续作更新**：flex-wrap（row wrap）实现：`StyleView.flex_wrap/row_gap/column_gap` + 适配；`layout_flex_wrap_rows`（分行、每行 justify/align、row/col gap）；layout 测试 27/27；bench `.grid` 改 `flex-wrap: nowrap`（保持单行压力 60fps：稳态 13.75ms/冷 288ms）；window 146+114、parity 文本感知核心不变。
 >
 > **2026-12-20 第五十轮续作更新**：hx swap 改用 `remove_subtree` 清理 INNER 子节点/OUTER 目标（ghost 子树清空；hx 54/54、window 146+114）。
@@ -150,7 +152,7 @@
 - **P0-文本质量**：GPOS（当前仅 kern format 0）、CFF/OTF 轮廓、连字/BiDi、复合点对齐、字形图集（当前每字形缓存）。
 - **P0-严格对等**：严格 C99 像素对等 0 PASS（C99 FreeType 单 face/整数 advance 无 shaping vs 本引擎 CoreText/Noto；仅信息项，门禁采用文本感知核心）。
 - **P0-协议细节**：`eval` 仅表达式子集（无 JS 运行时）；`.hnapp` 为最小子集（无完整 C99 schema/历史回放/能力图逐字节）；`applets` 无安装/删除外 C99 行为细节。
-- **P1**：3D 嵌套 preserve-3d/z-buffer/动画/skew/backface；DOM 节点真删除/select/input；flex-wrap；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
+- **P1**：3D 嵌套 preserve-3d/z-buffer/动画/backface/transform-origin z；DOM 节点真删除（arena 仍保留）/select/input 交互；flex-wrap column wrap/wrap-reverse；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
 
 ## 5. 复现命令
 ```
