@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第六十三轮续作更新**：最终全量 `verify_all.sh --no-build` **0 failed**（native 118、window 146+114、hx 54、net 252、daemon 13 套、font e2e + gate 27、platform stub PASS、bench steady PASS）；switch gate 仅 6b（Linux/Windows 真窗口/GPU/HiDPI）FAIL。
+>
 > **2026-12-20 第六十二轮续作更新**：全量 `verify_all.sh --no-build` **0 failed**（native 118、window 146+114、hx 54、net 252、daemon 13 套 e2e 21/multi 28/resident 9/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 16/c99cli 15、font e2e + gate 27、platform stub PASS、bench steady PASS）；switch gate 仅 6b 平台 FAIL。
 >
 > **2026-12-20 第六十一轮续作更新**：TrueType 复合字形点对齐（ARGS_ARE_XY_VALUES=0；父点 arg1 ↔ 组件变换后点 arg2；font 6/6、native 118）。
