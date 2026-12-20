@@ -88,11 +88,27 @@ pub fn css_layer_matrix(
   origin_x : Float,
   origin_y : Float,
 ) -> Mat4 {
+  css_layer_matrix_z(x, y, w, h, transform, perspective, persp_origin_x, persp_origin_y, origin_x, origin_y, 0.0)
+}
+
+pub fn css_layer_matrix_z(
+  x : Float,
+  y : Float,
+  w : Float,
+  h : Float,
+  transform : Mat4,
+  perspective : Float,
+  persp_origin_x : Float,
+  persp_origin_y : Float,
+  origin_x : Float,
+  origin_y : Float,
+  origin_z : Float,
+) -> Mat4 {
   let _ = w
   let _ = h
   let placed = mat4_mul(
-    mat4_translate(x + origin_x, y + origin_y, 0.0),
-    mat4_mul(transform, mat4_translate(-origin_x, -origin_y, 0.0)),
+    mat4_translate(x + origin_x, y + origin_y, origin_z),
+    mat4_mul(transform, mat4_translate(-origin_x, -origin_y, -origin_z)),
   )
   if perspective > 0.0 {
     mat4_mul(css_perspective_about(perspective, persp_origin_x, persp_origin_y), placed)
@@ -227,6 +243,25 @@ pub fn render_css_image_layer(
   origin_x : Float,
   origin_y : Float,
 ) -> RenderStats {
+  render_css_image_layer_z(canvas, image, vp, x, y, w, h, transform, perspective, persp_origin_x, persp_origin_y, origin_x, origin_y, 0.0)
+}
+
+pub fn render_css_image_layer_z(
+  canvas : @render.Canvas,
+  image : @render.Image,
+  vp : @render.Viewport,
+  x : Float,
+  y : Float,
+  w : Float,
+  h : Float,
+  transform : Mat4,
+  perspective : Float,
+  persp_origin_x : Float,
+  persp_origin_y : Float,
+  origin_x : Float,
+  origin_y : Float,
+  origin_z : Float,
+) -> RenderStats {
   let empty = {
     tris_submitted: 0,
     tris_culled: 0,
@@ -238,7 +273,7 @@ pub fn render_css_image_layer(
   if vp.w <= 0 || vp.h <= 0 || w <= 0.0 || h <= 0.0 {
     return empty
   }
-  let m = css_layer_matrix(
+  let m = css_layer_matrix_z(
     x,
     y,
     w,
@@ -249,6 +284,7 @@ pub fn render_css_image_layer(
     persp_origin_y,
     origin_x,
     origin_y,
+    origin_z,
   )
   // 四角本地坐标与齐次 w（w 对本地 x,y 是仿射的，用于裁剪）
   let cs : Array[CssVert] = []

@@ -328,8 +328,9 @@ fn apply_transform_origin(
   }
   let mut x : @css.Length? = None
   let mut y : @css.Length? = None
+  let mut z : @css.Length? = None
   let mut i = 0
-  while i < vt.length() && i < 2 {
+  while i < vt.length() && i < 3 {
     let mut v : @css.Length? = None
     match vt[i] {
       Ident("left") => v = Some(@css.Length::percent(0.0))
@@ -342,6 +343,14 @@ fn apply_transform_origin(
           Some(l) => v = Some(resolve_len(l, ctx))
           None => ()
         }
+    }
+    if i == 2 {
+      match @css.parse_length_token(vt[i]) {
+        Some(l) => z = Some(resolve_len(l, ctx))
+        None => ()
+      }
+      i += 1
+      continue
     }
     match v {
       Some(val) =>
@@ -366,6 +375,9 @@ fn apply_transform_origin(
   }
   if y is Some(yv) {
     st.transform_origin.y = yv
+  }
+  if z is Some(zv) {
+    st.transform_origin.z = zv
   }
 }
 

@@ -173,7 +173,8 @@ fn hit_at(
                     }
                   }
                   let (ox, oy) = transform_origin_px(cs, b.w, b.h, vw, vh)
-                  let m = @scene.css_layer_matrix(
+                  let oz = transform_origin_z_px(cs, b.w, b.h)
+                  let m = @scene.css_layer_matrix_z(
                     Float::from_int(b.x),
                     Float::from_int(b.y),
                     Float::from_int(b.w),
@@ -184,6 +185,7 @@ fn hit_at(
                     poy,
                     ox,
                     oy,
+                    oz,
                   )
                   if @scene.css_hit_test(m, Float::from_int(b.w), Float::from_int(b.h), Float::from_int(x), Float::from_int(y)) {
                     return id

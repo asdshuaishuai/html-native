@@ -1003,6 +1003,11 @@ fn transform_origin_px(cs : @style.ComputedStyle, w : Int, h : Int, vw : Int, vh
   (Float::from_double(ox), Float::from_double(oy))
 }
 
+fn transform_origin_z_px(cs : @style.ComputedStyle, w : Int, h : Int) -> Float {
+  let ctx = @css.LengthContext::new(14.0, 16.0, w.to_double(), h.to_double())
+  Float::from_double(cs.transform_origin.z.to_px(ctx))
+}
+
 fn shift_layout_subtree(
   doc : @dom.Document,
   layout : @layout.Layout,
@@ -1092,7 +1097,8 @@ fn paint_child_order(
                     persp = Float::from_double(cs.perspective)
                   }
                   let (ox, oy) = transform_origin_px(ccs, cb.w, cb.h, vw, vh)
-                  let m = @scene.css_layer_matrix(
+                  let oz = transform_origin_z_px(ccs, cb.w, cb.h)
+                  let m = @scene.css_layer_matrix_z(
                     Float::from_int(cb.x),
                     Float::from_int(cb.y),
                     Float::from_int(cb.w),
@@ -1103,6 +1109,7 @@ fn paint_child_order(
                     Float::from_int(cb.y + cb.h / 2),
                     ox,
                     oy,
+                    oz,
                   )
                   d = @scene.css_depth(m, Float::from_int(cb.w / 2), Float::from_int(cb.h / 2))
                 }
@@ -1302,6 +1309,7 @@ fn paint_node(
       }
     }
     let (ox, oy) = transform_origin_px(cs, b.w, b.h, vw, vh)
+    let oz = transform_origin_z_px(cs, b.w, b.h)
     let (sl, sruns, siboxes) = shift_layout_subtree(doc, layout, node, b.x, b.y)
     let tmp = @render.Canvas::new(b.w, b.h)
     let old = transform_guard.val
@@ -1310,7 +1318,7 @@ fn paint_node(
     transform_guard.val = old
     let img = tmp.to_image()
     let vp = @render.Viewport::full(canvas.width, canvas.height)
-    let _ = @scene.render_css_image_layer(
+    let _ = @scene.render_css_image_layer_z(
       canvas,
       img,
       vp,
@@ -1324,6 +1332,7 @@ fn paint_node(
       poy,
       ox,
       oy,
+      oz,
     )
     return
   }

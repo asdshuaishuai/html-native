@@ -28,10 +28,11 @@
 pub(all) struct TransformOrigin {
   mut x : @css.Length
   mut y : @css.Length
+  mut z : @css.Length
 }
 
 pub fn TransformOrigin::center() -> TransformOrigin {
-  { x: @css.Length::percent(50.0), y: @css.Length::percent(50.0) }
+  { x: @css.Length::percent(50.0), y: @css.Length::percent(50.0), z: @css.Length::px(0.0) }
 }
 
 pub(all) struct ComputedStyle {
