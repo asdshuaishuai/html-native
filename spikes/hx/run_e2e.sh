@@ -138,7 +138,7 @@ run httpevery spikes/hx/http-every.html 420 140 $'wait 1400\nclose' . --allow-ho
 check "HTTP every async (nonblocking read_nb) ok" "grepq httpevery 'hx: GET http://127.0.0.1:18080/get\?every=1.*ok=true'"
 run httpka spikes/hx/http-keepalive.html 420 160 "" . --allow-host 127.0.0.1,localhost
 check "keep-alive: second request reuses fd" "grepq httpka 'reuse keep-alive fd='"
-check "keep-alive: two requests on one server conn" "[ \$(grep -c 'ka=' '$OUT/http_server.log') -ge 2 ] && [ \$(grep 'ka=' '$OUT/http_server.log' | tail -2 | grep -o 'conn=[0-9]*' | sort -u | wc -l | tr -d ' ') -eq 1 ]"
+check "keep-alive: two requests on one server conn" "[ \$(grep -ac 'ka=' '$OUT/http_server.log') -ge 2 ] && [ \$(grep -a 'ka=' '$OUT/http_server.log' | tail -2 | grep -o 'conn=[0-9]*' | sort -u | wc -l | tr -d ' ') -eq 1 ]"
 if kill -0 ${S6PID:-0} 2>/dev/null; then
   run httpipv6 spikes/hx/http-ipv6.html 420 140 "" . --allow-host ::1,localhost
   check "IPv6 literal URL (::1) GET ok" "grepq httpipv6 'hx: GET http://\[::1\]:18081/get.*ok=true.*hello-get'"
