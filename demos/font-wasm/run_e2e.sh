@@ -31,4 +31,10 @@ OUT5=demos/font-wasm/screenshots/stix.png
   --out "$OUT5" --width 620 --height 200 > /tmp/font_wasm_stix.log 2>&1
 grep -q 'text: wasm fonts loaded: STIXGeneral.otf' /tmp/font_wasm_stix.log
 test -s "$OUT5"
-echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain + builtin default + CFF/OTF STIX) rendered"
+OUT6=demos/font-wasm/screenshots/cid.png
+./host/build/hn-host --page demos/font-wasm/cid.html --app-root demos/font-wasm \
+  --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
+  --out "$OUT6" --width 620 --height 200 > /tmp/font_wasm_cid.log 2>&1
+grep -q 'text: wasm fonts loaded: NotoSansCJKsc-sub.otf' /tmp/font_wasm_cid.log
+test -s "$OUT6"
+echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain + builtin default + CFF/OTF STIX + CFF CID Noto) rendered"

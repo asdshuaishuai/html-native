@@ -5,6 +5,8 @@ struct CffInfo {
   cs_off : Int
   gsubrs_off : Int
   lsubrs_off : Int
+  fdselect_off : Int
+  fd_lsubrs : Array[Int]
   has : Bool
 }
 
@@ -61,10 +63,13 @@ struct CffDict {
   mut private_size : Int
   mut private_off : Int
   mut subrs : Int
+  mut fdarray : Int
+  mut fdselect : Int
+  mut is_cid : Bool
 }
 
 fn cff_parse_dict(b : Bytes, start : Int, end : Int) -> CffDict {
-  let d : CffDict = { charstrings: 0, private_size: 0, private_off: 0, subrs: 0 }
+  let d : CffDict = { charstrings: 0, private_size: 0, private_off: 0, subrs: 0, fdarray: 0, fdselect: 0, is_cid: false }
   let mut st : Array[Int] = []
   let mut i = start
   while i < end && i < b.length() {
@@ -88,7 +93,16 @@ fn cff_parse_dict(b : Bytes, start : Int, end : Int) -> CffDict {
     } else if b0 >= 251 && b0 <= 254 {
       if i + 1 < end { st.push(-(b0 - 251) * 256 - u8(b, i + 1) - 108); i += 2 } else { break }
     } else if b0 == 12 {
-      if i + 1 < end { i += 2 } else { break }
+      if i + 1 >= end { break }
+      let op = u8(b, i + 1)
+      i += 2
+      if op == 30 {
+        d.is_cid = true
+      } else if op == 36 && st.length() > 0 {
+        d.fdarray = st[st.length() - 1]
+      } else if op == 37 && st.length() > 0 {
+        d.fdselect = st[st.length() - 1]
+      }
       st = []
     } else {
       i += 1
@@ -108,14 +122,16 @@ fn cff_parse_dict(b : Bytes, start : Int, end : Int) -> CffDict {
 }
 
 fn parse_cff_info(b : Bytes, cff_off : Int) -> CffInfo {
+  let empty0 : Array[Int] = []
   if cff_off < 0 || cff_off + 4 > b.length() {
-    return { cs_off: -1, gsubrs_off: -1, lsubrs_off: -1, has: false }
+    return { cs_off: -1, gsubrs_off: -1, lsubrs_off: -1, fdselect_off: -1, fd_lsubrs: empty0, has: false }
   }
   let hdr = cff_off + u8(b, cff_off + 2)
   let name_off = hdr
   let top_off = cff_index_end(b, name_off)
   let (ts, tl) = cff_index_item(b, top_off, 0)
-  if tl <= 0 { return { cs_off: -1, gsubrs_off: -1, lsubrs_off: -1, has: false } }
+  let empty : Array[Int] = []
+  if tl <= 0 { return { cs_off: -1, gsubrs_off: -1, lsubrs_off: -1, fdselect_off: -1, fd_lsubrs: empty, has: false } }
   let dict = cff_parse_dict(b, ts, ts + tl)
   let string_off = cff_index_end(b, top_off)
   let gsubrs_off = cff_index_end(b, string_off)
@@ -126,7 +142,33 @@ fn parse_cff_info(b : Bytes, cff_off : Int) -> CffInfo {
     let pd = cff_parse_dict(b, pbase, pbase + dict.private_size)
     if pd.subrs > 0 { lsubrs_off = pbase + pd.subrs }
   }
-  { cs_off, gsubrs_off, lsubrs_off, has: cs_off >= 0 }
+  let fd_lsubrs : Array[Int] = []
+  let mut fdselect_off = -1
+  if dict.is_cid {
+    if dict.fdarray > 0 {
+      let fa = cff_off + dict.fdarray
+      let nfd = cff_index_count(b, fa)
+      let mut fi = 0
+      while fi < nfd {
+        let (fs, fl) = cff_index_item(b, fa, fi)
+        let mut ls = -1
+        if fl > 0 {
+          let fdict = cff_parse_dict(b, fs, fs + fl)
+          if fdict.private_size > 0 && fdict.private_off > 0 {
+            let pbase = cff_off + fdict.private_off
+            let pd = cff_parse_dict(b, pbase, pbase + fdict.private_size)
+            if pd.subrs > 0 { ls = pbase + pd.subrs }
+          }
+        }
+        fd_lsubrs.push(ls)
+        fi += 1
+      }
+    }
+    if dict.fdselect > 0 {
+      fdselect_off = cff_off + dict.fdselect
+    }
+  }
+  { cs_off, gsubrs_off, lsubrs_off, fdselect_off, fd_lsubrs, has: cs_off >= 0 }
 }
 
 struct CffState {
@@ -137,6 +179,7 @@ struct CffState {
   mut stack : Array[Int]
   mut nstems : Int
   mut depth : Int
+  lsubrs_off : Int
 }
 
 fn cff_move(st : CffState, nx : Float, ny : Float) -> Unit {
@@ -324,7 +367,7 @@ fn cff_run(f : Font, st : CffState, start : Int, end : Int) -> Unit {
           let mut jj = 0
           while jj < n - 1 { ns.push(st.stack[jj]); jj += 1 }
           st.stack = ns
-          let off = if b0 == 10 { f.cff_lsubrs_off } else { f.cff_gsubrs_off }
+          let off = if b0 == 10 { st.lsubrs_off } else { f.cff_gsubrs_off }
           if off >= 0 {
             let cnt = cff_index_count(b, off)
             let si = idx + cff_bias(cnt)
@@ -366,6 +409,30 @@ fn cff_escape(st : CffState, op : Int) -> Unit {
   st.stack = []
 }
 
+fn cff_fd_for_gid(f : Font, gid : Int) -> Int {
+  let b = f.bytes
+  let off = f.cff_fdselect_off
+  if off < 0 || off + 1 >= b.length() { return -1 }
+  let fmt = u8(b, off)
+  if fmt == 0 {
+    if off + 1 + gid < b.length() { return u8(b, off + 1 + gid) }
+    return -1
+  }
+  if fmt == 3 {
+    if off + 3 > b.length() { return -1 }
+    let nr = u16(b, off + 1)
+    let mut i = 0
+    while i < nr && off + 3 + i * 3 + 4 <= b.length() {
+      let first = u16(b, off + 3 + i * 3)
+      let fd = u8(b, off + 3 + i * 3 + 2)
+      let next = if i + 1 < nr { u16(b, off + 3 + (i + 1) * 3) } else { u16(b, off + 3 + nr * 3) }
+      if gid >= first && gid < next { return fd }
+      i += 1
+    }
+  }
+  -1
+}
+
 fn cff_glyph_points(f : Font, gid : Int) -> Array[Array[GlyphPoint]]? {
   if !f.cff_has || f.cff_cs_off < 0 {
     return None
@@ -374,7 +441,14 @@ fn cff_glyph_points(f : Font, gid : Int) -> Array[Array[GlyphPoint]]? {
   if l <= 0 {
     return None
   }
-  let st : CffState = { x: 0.0, y: 0.0, contours: [], cur: [], stack: [], nstems: 0, depth: 0 }
+  let mut lsubrs = f.cff_lsubrs_off
+  if f.cff_fdselect_off >= 0 && f.cff_fd_lsubrs.length() > 0 {
+    let fd = cff_fd_for_gid(f, gid)
+    if fd >= 0 && fd < f.cff_fd_lsubrs.length() {
+      lsubrs = f.cff_fd_lsubrs[fd]
+    }
+  }
+  let st : CffState = { x: 0.0, y: 0.0, contours: [], cur: [], stack: [], nstems: 0, depth: 0, lsubrs_off: lsubrs }
   cff_run(f, st, s, s + l)
   if st.cur.length() > 0 {
     st.cur.push(st.cur[0])

@@ -161,3 +161,21 @@ test "CFF/OTF STIXGeneral: parse + raster A" {
   }
   assert_true(ink > 30)
 }
+
+///|
+test "CFF CID: Noto CJK subset parse + raster 你" {
+  let b = font_test_read_file("../demos/font-wasm/NotoSansCJKsc-sub.otf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  assert_true(f.cff_has)
+  assert_true(f.cff_fdselect_off >= 0)
+  let g = f.raster_glyph('你'.to_int(), 32.0).unwrap()
+  assert_true(g.width > 0 && g.height > 0)
+  let mut ink = 0
+  for i = 0; i < g.alpha.length(); i = i + 1 {
+    if g.alpha[i].to_int() > 0 { ink += 1 }
+  }
+  assert_true(ink > 30)
+}

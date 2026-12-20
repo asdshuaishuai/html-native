@@ -23,8 +23,8 @@ def check(name, cond):
     global PASS, FAIL
     if cond: PASS += 1; print("  ok  ", name)
     else: FAIL += 1; print("  FAIL", name)
-def render(page, out, log):
-    r = subprocess.run([HOST, "--page", page, "--app-root", APP_ROOT, "--wasm", ENGINE,
+def render(page, out, log, app_root=APP_ROOT):
+    r = subprocess.run([HOST, "--page", page, "--app-root", app_root, "--wasm", ENGINE,
                         "--out", out, "--width", "620", "--height", "220", "--timeout-ms", "60000"],
                        capture_output=True, text=True)
     open(log, "w").write(r.stderr + r.stdout)
@@ -77,6 +77,13 @@ check("rare: builtin wasm fonts loaded", "text: wasm fonts loaded: default-400" 
 check("rare: glyph ink (host fallback for missing glyph)", ink(f"{OUT}/gate_rare.png") > 200)
 sx = hashlib.sha256(open(f"{OUT}/gate_stix.png", "rb").read()).hexdigest()
 check("stix: render differs from host", sx != h)
+# CFF CID: Noto Sans CJK SC 子集（FDArray/FDSelect）
+cid_html = base.replace('Arial.ttf, Arial Unicode.ttf', 'NotoSansCJKsc-sub.otf')
+open("/tmp/fontgate/cid.html", "w", encoding="utf-8").write(cid_html)
+ok, log = render("/tmp/fontgate/cid.html", f"{OUT}/gate_cid.png", "/tmp/fontgate/cid.log", "demos/font-wasm")
+check("cid: render ok", ok and os.path.getsize(f"{OUT}/gate_cid.png") > 0)
+check("cid: CFF CID wasm font loaded", "text: wasm fonts loaded: NotoSansCJKsc-sub.otf" in log)
+check("cid: glyph ink", ink(f"{OUT}/gate_cid.png") > 200)
 ad = hashlib.sha256(open(f"{OUT}/gate_auto_default.png", "rb").read()).hexdigest()
 check("auto_default == default (no hn-font -> builtin wasm)", ad == d)
 check("auto_default differs from host (default wasm)", ad != h)

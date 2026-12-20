@@ -25,6 +25,8 @@ pub(all) struct Font {
   cff_cs_off : Int
   cff_gsubrs_off : Int
   cff_lsubrs_off : Int
+  cff_fdselect_off : Int
+  cff_fd_lsubrs : Array[Int]
   cff_has : Bool
 }
 
@@ -436,6 +438,8 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     cff_cs_off: cff.cs_off,
     cff_gsubrs_off: cff.gsubrs_off,
     cff_lsubrs_off: cff.lsubrs_off,
+    cff_fdselect_off: cff.fdselect_off,
+    cff_fd_lsubrs: cff.fd_lsubrs,
     cff_has: cff.has,
   })
 }
