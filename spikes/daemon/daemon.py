@@ -438,7 +438,10 @@ class Daemon:
                     break
             capsule = {
                 "format": "hnapp-m3-subset",
+                "formatVersion": 2,
                 "version": 1,
+                "createdAt": int(time.time()),
+                "source": "wasm-daemon",
                 "id": app_id,
                 "kind": "window" if a.window else "headless",
                 "w": a.w, "h": a.h,
@@ -473,6 +476,8 @@ class Daemon:
                 return {"ok": False, "error": "restore: read failed: %s" % e}
             if not isinstance(cap, dict) or "html" not in cap:
                 return {"ok": False, "error": "restore: not an hnapp capsule"}
+            if int(cap.get("formatVersion", 1)) > 2:
+                return {"ok": False, "error": "restore: unsupported formatVersion"}
             if self.capsule_key:
                 sig = cap.get("sig")
                 if not sig:

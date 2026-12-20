@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第八十轮续作更新**：`.hnapp` schema 增补 `formatVersion:2`/`createdAt`/`source`；restore 拒绝 formatVersion>2；capsule 24/24。
+>
 > **2026-12-20 第七十九轮续作更新**：`@keyframes` 支持独立 transform 属性（translate-x/y/z、rotate/x/y、scale/x/y、skew-x/y；`ComputedStyles::set_independent`；`demos/animation2.html`；hx 68/68）。
 >
 > **2026-12-20 第七十八轮续作更新**：混合 LTR/RTL 片段反转（LTR 基序下连续 RTL 片段逆序；`demos/rtl-mixed.html`；gate 34/34）；完整 UAX#9/阿拉伯 contextual shaping 仍未做。

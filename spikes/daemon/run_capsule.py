@@ -37,6 +37,7 @@ try:
     check("persist ok", r and r.get("ok") and os.path.getsize(cap) > 0)
     try:
         data = json.load(open(cap, encoding="utf-8"))
+        check("capsule has formatVersion/createdAt/source", data.get("formatVersion") == 2 and isinstance(data.get("createdAt"), int) and data.get("source") == "wasm-daemon")
         check("capsule has html/css/instructions/kv", data.get("html") and "capsule-hi" in data["html"] and data.get("css") and data.get("instructions") == "capsule test" and data.get("kv", {}).get("capsule_k") == "kv-value")
         caps = data.get("capabilities", {})
         check("capsule has capabilities/history", any(i.get("id") == "o" for i in caps.get("ids", [])) and any(h.get("op") == "open" for h in data.get("history", [])))
