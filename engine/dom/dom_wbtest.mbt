@@ -19,3 +19,26 @@ test "dom basic" {
   assert_true(has_class_token("a b  c", "b"))
   assert_true(!has_class_token("a b  c", "bc"))
 }
+
+///|
+test "dom remove_subtree detaches whole subtree + reindexes siblings" {
+  let doc = Document::new()
+  let html = doc.create_element("html", [])
+  doc.append_child(doc.root, html)
+  let body = doc.create_element("body", [])
+  doc.append_child(html, body)
+  let a = doc.create_element("div", [attr("id", "a")])
+  doc.append_child(body, a)
+  let b = doc.create_element("div", [attr("id", "b")])
+  doc.append_child(body, b)
+  let span = doc.create_element("span", [attr("id", "s")])
+  doc.append_child(a, span)
+  doc.append_text(span, "x")
+  doc.remove_subtree(a)
+  assert_true(!doc.is_attached(a))
+  assert_true(!doc.is_attached(span))
+  assert_eq(doc.by_id("a"), None)
+  assert_eq(doc.child_count(body), 1)
+  assert_eq(doc.nodes[b].elem_index, 1)
+  assert_eq(doc.text_content(body), "")
+}

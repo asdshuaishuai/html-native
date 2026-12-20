@@ -287,6 +287,29 @@ pub fn Document::detach(self : Document, child : Int) -> Unit {
   reindex_element_children(self, parent)
 }
 
+/// 从文档树中移除节点及其整棵子树（arena 节点 id 稳定、不复用；从树中脱离并清空子树链接）。
+pub fn Document::remove_subtree(self : Document, id : Int) -> Unit {
+  if id <= 0 || id >= self.nodes.length() || self.nodes[id].parent == NO_NODE {
+    return
+  }
+  let kids : Array[Int] = []
+  let mut c = self.nodes[id].first_child
+  while c != NO_NODE {
+    kids.push(c)
+    c = self.nodes[c].next_sibling
+  }
+  for k in kids {
+    self.remove_subtree(k)
+  }
+  self.detach(id)
+  self.nodes[id].first_child = NO_NODE
+  self.nodes[id].last_child = NO_NODE
+  self.nodes[id].child_count = 0
+  self.nodes[id].elem_count = 0
+  self.nodes[id].attrs = []
+  self.nodes[id].text = ""
+}
+
 // 追加文本；若父节点最后一个孩子已是文本节点则合并（减少碎片节点）。
 pub fn Document::append_text(self : Document, parent : Int, text : String) -> Unit {
   if text.is_empty() {
