@@ -292,6 +292,23 @@ fn form_walk(doc : @dom.Document, node : Int, parts : Array[String]) -> Unit {
           match doc.get_attr(node, "value") { Some(v) => v; None => "" }
         }
         parts.push(url_encode(name) + "=" + url_encode(value))
+      } else if tag == "select" {
+        let mut chosen = -1
+        let mut first = -1
+        for k in doc.children(node) {
+          if doc.is_element(k) && doc.tag(k) == "option" {
+            if first < 0 { first = k }
+            if doc.has_attr(k, "selected") { chosen = k; break }
+          }
+        }
+        let opt = if chosen >= 0 { chosen } else { first }
+        if opt >= 0 {
+          let value = match doc.get_attr(opt, "value") {
+            Some(v) => v
+            None => doc.text_content(opt)
+          }
+          parts.push(url_encode(name) + "=" + url_encode(value))
+        }
       }
     }
   }

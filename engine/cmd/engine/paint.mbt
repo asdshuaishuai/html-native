@@ -1391,11 +1391,15 @@ fn paint_node(
       txt = doc.text_content(node)
       if txt == "" { txt = attr_str(doc, node, "value") }
     } else {
+      let mut first_opt = -1
       for k in doc.children(node) {
         if doc.is_element(k) && doc.tag(k) == "option" {
-          txt = doc.text_content(k)
-          break
+          if first_opt < 0 { first_opt = k }
+          if doc.has_attr(k, "selected") { first_opt = k; break }
         }
+      }
+      if first_opt >= 0 {
+        txt = doc.text_content(first_opt)
       }
     }
     if txt != "" && cs.font_size > 0 {

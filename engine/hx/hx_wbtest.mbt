@@ -131,3 +131,11 @@ test "parse_json_object basic/escapes/bad" {
   assert_true(parse_json_object("not json") is None)
   assert_true(parse_json_object("{}").unwrap().length() == 0)
 }
+
+///|
+test "form_encode select uses selected/first option value" {
+  let doc = @html.parse("<body><select name=\"s\"><option value=\"a\">A</option><option value=\"b\" selected>B</option></select><select name=\"t\"><option>C</option></select></body>")
+  let q = form_encode(doc)
+  assert_true(q.contains("s=b"))
+  assert_true(q.contains("t=C"))
+}
