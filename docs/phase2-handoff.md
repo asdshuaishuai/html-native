@@ -162,17 +162,18 @@
 1. **daemon/CLI**：`text`/`dom`（数组）/`dump`/`stats`/`eval` 表达式子集/`applets` 槽位（含 C99 appId/lastSeen、reopen 几何、remove）/`persist`/`restore` 最小 `.hnapp`（html/css/kv/capabilities/history/applet + HMAC 签名）/window spawn/update/watcher 热重载（重启式）/resident（headless+window）/token 鉴权/多客户端/peer uid/TLS 加密 socket；**C99 `dist/hn` 二进制实测通过**（ping/open/list/text/event/update/shot/dump/close/--window，15/15）；`hn_cli.py` 扩展子集。
 2. **能力沙箱**：host 基策略 `--sys-policy` + `--sys-policy-locked` + `--sys-policy-token` 能力令牌；guest set_policy 只能收窄/需令牌；manifest `hn-kv`/`hn-clipboard`/`hn-notify` 独立开关；`stats` 审计计数。
 3. **网络**：HTTP/1.1（CL/chunked/严格状态行/重定向/超时/≤10MiB）、gzip（host zlib）、HTTPS/TLS（OpenSSL；系统 CA/`--tls-ca`/`--tls-insecure`；默认校验）、keep-alive 连接池（HTTPS 复用实测）、IPv6 字面量、`hx-vals`/`hx-headers`；**交互模式 hx load/click/every 非阻塞 job 队列**（`read_nb`）；`hx-include/confirm/push-url` 按 C99 口径忽略。
-4. **纯 wasm 文本**：TTF/TTC 度量/glyf 简单+复合、kern format 0、fallback 链、CJK、扫描线光栅（2 子行 + 水平精确覆盖）、**默认 wasm 文本**（内置 Noto Sans SC Regular/Bold OFL 子集，按字重选择）、`hn-text=host` 回宿主、gate 20/20。
+4. **纯 wasm 文本**：TTF/TTC 度量/glyf 简单+复合（XY/scale/2x2/点对齐）、**CFF/OTF（非 CID）Type2**、kern format 0 + **GPOS PairPos 1/2**、fallback 链（缺字回退宿主单字符）、CJK、扫描线光栅（2 子行 + 水平精确覆盖）、**默认 wasm 文本**（内置 Noto Sans SC Regular/Bold OFL 子集，按字重选择）、`hn-text=host` 回宿主、字形缓存上限 8192、gate **27/27**（含 STIX CFF / rare 缺字）。
 5. **性能**：稳态 12.0ms/帧；典型页首帧 19–21ms（≤25ms）；压力 bench 冷启动 249–256ms（≤300ms）；`demos/bench/run_bench.sh` + `run_typical.sh` 自动阈值。
 6. **平台**：macOS 真宿主 + 可移植 stub headless 构建/渲染（`spikes/platform/run_stub.sh`）。
-7. **C99 切换门禁**：文本感知核心 2 PASS/6 PARTIAL/0 core FAIL；严格对等 0 PASS（信息项）；C99 CLI 二进制通过。
+7. **3D/布局/DOM P1**：transform skew/matrix/rotate3d、backface-visibility、transform-origin z、嵌套 preserve-3d demo；flex row wrap；表单控件渲染/select 编码；DOM remove_subtree + hx ghost 清理；eval DOM 查询。
+8. **C99 切换门禁**：文本感知核心 2 PASS/6 PARTIAL/0 core FAIL；严格对等 0 PASS（信息项）；C99 CLI 二进制通过。
 
 ### 仍未完成
 - **P0-平台 6b**：Linux/Windows 真窗口/文本后端、GPU（Metal/GL/D3D）、HiDPI；当前仅 macOS 真宿主 + 可移植 stub（需外部平台环境验证）。
-- **P0-文本质量**：GPOS（当前仅 kern format 0）、CFF/OTF 轮廓、连字/BiDi、复合点对齐、字形图集（当前每字形缓存）。
+- **P0-文本质量**：CFF CID（PingFang 等）、连字/BiDi、字形图集（当前每字形缓存 + 上限）。
 - **P0-严格对等**：严格 C99 像素对等 0 PASS（C99 FreeType 单 face/整数 advance 无 shaping vs 本引擎 CoreText/Noto；仅信息项，门禁采用文本感知核心）。
 - **P0-协议细节**：`eval` 仅表达式子集（无 JS 运行时）；`.hnapp` 为最小子集（无完整 C99 schema/历史回放/能力图逐字节）；`applets` 无安装/删除外 C99 行为细节。
-- **P1**：3D 嵌套 preserve-3d/z-buffer/动画/backface/transform-origin z；DOM 节点真删除（arena 仍保留）/select/input 交互；flex-wrap column wrap/wrap-reverse；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
+- **P1**：3D 跨层 z-buffer/平面相交、transform 动画/过渡（嵌套 preserve-3d/backface/transform-origin z/skew/matrix/rotate3d 已做）；DOM 节点真删除（arena 仍保留）、input 交互/键入；flex-wrap column/wrap-reverse（row wrap 已做）；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
 
 ## 5. 复现命令
 ```
