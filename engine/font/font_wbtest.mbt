@@ -144,3 +144,20 @@ test "GPOS kern: Noto format2 AV (-18) + format1 slash/igrave (12)" {
   let with_kern = f.measure("AV", 16.0)
   assert_true(with_kern < no_kern - 0.01)
 }
+
+///|
+test "CFF/OTF STIXGeneral: parse + raster A" {
+  let b = font_test_read_file("/System/Library/Fonts/Supplemental/STIXGeneral.otf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  assert_true(f.cff_has)
+  let g = f.raster_glyph('A'.to_int(), 32.0).unwrap()
+  assert_true(g.width > 0 && g.height > 0)
+  let mut ink = 0
+  for i = 0; i < g.alpha.length(); i = i + 1 {
+    if g.alpha[i].to_int() > 0 { ink += 1 }
+  }
+  assert_true(ink > 30)
+}

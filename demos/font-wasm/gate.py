@@ -48,6 +48,7 @@ pages = {
     "default": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">',
                             '<meta name="hn-text" content="wasm">'),
     "auto_default": base.replace('<meta name="hn-font" content="Arial.ttf, Arial Unicode.ttf">', ''),
+    "stix": base.replace('Arial.ttf, Arial Unicode.ttf', 'STIXGeneral.otf'),
 }
 for name, html in pages.items():
     open(f"/tmp/fontgate/{name}.html", "w", encoding="utf-8").write(html)
@@ -57,6 +58,8 @@ for name, html in pages.items():
         check("host: no wasm fonts loaded", "wasm fonts loaded" not in log)
     elif name in ("default", "auto_default"):
         check(f"{name}: builtin wasm fonts loaded", "text: wasm fonts loaded: default-400" in log)
+    elif name == "stix":
+        check("stix: CFF/OTF wasm fonts loaded", "text: wasm fonts loaded: STIXGeneral.otf" in log)
     else:
         check(f"{name}: wasm fonts loaded", "text: wasm fonts loaded:" in log)
     check(f"{name}: text ink present", ink(f"{OUT}/gate_{name}.png") > 200)
@@ -72,6 +75,8 @@ ok, log = render("demos/font-wasm/rare.html", f"{OUT}/gate_rare.png", "/tmp/font
 check("rare: render ok", ok and os.path.getsize(f"{OUT}/gate_rare.png") > 0)
 check("rare: builtin wasm fonts loaded", "text: wasm fonts loaded: default-400" in log)
 check("rare: glyph ink (host fallback for missing glyph)", ink(f"{OUT}/gate_rare.png") > 200)
+sx = hashlib.sha256(open(f"{OUT}/gate_stix.png", "rb").read()).hexdigest()
+check("stix: render differs from host", sx != h)
 ad = hashlib.sha256(open(f"{OUT}/gate_auto_default.png", "rb").read()).hexdigest()
 check("auto_default == default (no hn-font -> builtin wasm)", ad == d)
 check("auto_default differs from host (default wasm)", ad != h)

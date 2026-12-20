@@ -25,4 +25,10 @@ OUT4=demos/font-wasm/screenshots/default.png
   --out "$OUT4" --width 620 --height 200 > /tmp/font_wasm_default.log 2>&1
 grep -q 'text: wasm fonts loaded: default-400' /tmp/font_wasm_default.log
 test -s "$OUT4"
-echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain + builtin default) rendered"
+OUT5=demos/font-wasm/screenshots/stix.png
+./host/build/hn-host --page demos/font-wasm/stix.html --app-root /System/Library/Fonts/Supplemental \
+  --wasm engine/_build/wasm/release/build/cmd/engine/engine.wasm \
+  --out "$OUT5" --width 620 --height 200 > /tmp/font_wasm_stix.log 2>&1
+grep -q 'text: wasm fonts loaded: STIXGeneral.otf' /tmp/font_wasm_stix.log
+test -s "$OUT5"
+echo "PASS: wasm font path (Arial Latin + Arial Unicode CJK + fallback chain + builtin default + CFF/OTF STIX) rendered"

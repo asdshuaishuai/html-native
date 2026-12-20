@@ -22,6 +22,10 @@ pub(all) struct Font {
   gpos_c2 : Map[Int, Int]
   gpos_mat : Map[Int, Int]
   gpos_on : Bool
+  cff_cs_off : Int
+  cff_gsubrs_off : Int
+  cff_lsubrs_off : Int
+  cff_has : Bool
 }
 
 fn u8(b : Bytes, o : Int) -> Int {
@@ -378,6 +382,8 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let loca = find_table(bytes, base, tag('l', 'o', 'c', 'a'))
   let kern = find_table(bytes, base, tag('k', 'e', 'r', 'n'))
   let gpos = parse_gpos(bytes, find_table(bytes, base, tag('G', 'P', 'O', 'S')))
+  let cff_off = find_table(bytes, base, tag('C', 'F', 'F', ' '))
+  let cff = parse_cff_info(bytes, cff_off)
   let kern_pairs = parse_kern(bytes, kern)
   for (k, v) in gpos.pairs {
     match kern_pairs.get(k) {
@@ -427,6 +433,10 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     gpos_c2: gpos.c2,
     gpos_mat: gpos.mat,
     gpos_on: gpos.on,
+    cff_cs_off: cff.cs_off,
+    cff_gsubrs_off: cff.gsubrs_off,
+    cff_lsubrs_off: cff.lsubrs_off,
+    cff_has: cff.has,
   })
 }
 

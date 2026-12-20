@@ -68,6 +68,9 @@ fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoi
   if depth > 8 || gid <= 0 || gid >= self.num_glyphs {
     return None
   }
+  if self.cff_has && self.glyf_off < 0 {
+    return cff_glyph_points(self, gid)
+  }
   let b = self.bytes
   let off = glyph_offset(self, gid)
   if off < 0 {
