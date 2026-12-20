@@ -209,8 +209,11 @@ fn get_image(
             bytes[1].to_int() == 0x50 &&
             bytes[2].to_int() == 0x4E &&
             bytes[3].to_int() == 0x47
+          let is_gif = bytes.length() >= 6 && bytes[0].to_int() == 0x47 && bytes[1].to_int() == 0x49 && bytes[2].to_int() == 0x46
           let decoded = if is_png {
             @render.Image::from_png(bytes)
+          } else if is_gif {
+            @render.Image::from_gif(bytes)
           } else {
             @render.Image::from_ppm(bytes)
           }
