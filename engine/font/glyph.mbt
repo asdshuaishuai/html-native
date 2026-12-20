@@ -370,7 +370,13 @@ fn winding(edges : Array[(Float, Float, Float, Float)], x : Float, y : Float) ->
 
 /// 光栅化：4×4 超采样非零环绕；返回 alpha 位图与 bearing。
 pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyph? {
-  let contours = match self.glyph_points(cp) {
+  let gid = self.glyph_id(cp)
+  if gid <= 0 { return None }
+  self.raster_glyph_gid(gid, size_px)
+}
+
+pub fn Font::raster_glyph_gid(self : Font, gid : Int, size_px : Double) -> RasterGlyph? {
+  let contours = match self.glyph_points_gid(gid, 0) {
     Some(c) => c
     None => return None
   }
@@ -480,7 +486,7 @@ pub fn Font::raster_glyph(self : Font, cp : Int, size_px : Double) -> RasterGlyp
     let a = (cov[i] * 255 + 128) / 256
     alpha.push(a.max(0).min(255).to_byte())
   }
-  let adv = match self.advance(cp) {
+  let adv = match self.advance_gid(gid) {
     Some(a) => (Float::from_int(a) * scale + (0.5 : Float)).to_int()
     None => (size_px * 0.55).to_int()
   }

@@ -28,6 +28,7 @@ pub(all) struct Font {
   cff_fdselect_off : Int
   cff_fd_lsubrs : Array[Int]
   cff_has : Bool
+  gsub_lig : Map[Int, Array[Ligature]]
 }
 
 fn u8(b : Bytes, o : Int) -> Int {
@@ -386,6 +387,7 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let gpos = parse_gpos(bytes, find_table(bytes, base, tag('G', 'P', 'O', 'S')))
   let cff_off = find_table(bytes, base, tag('C', 'F', 'F', ' '))
   let cff = parse_cff_info(bytes, cff_off)
+  let gsub_lig = gsub_ligature_table(bytes, find_table(bytes, base, tag('G', 'S', 'U', 'B')))
   let kern_pairs = parse_kern(bytes, kern)
   for (k, v) in gpos.pairs {
     match kern_pairs.get(k) {
@@ -441,6 +443,7 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     cff_fdselect_off: cff.fdselect_off,
     cff_fd_lsubrs: cff.fd_lsubrs,
     cff_has: cff.has,
+    gsub_lig,
   })
 }
 
@@ -537,8 +540,7 @@ pub fn Font::glyph_id(self : Font, cp : Int) -> Int {
 }
 
 /// codepoint 的 advance（字体单位）；缺失返回 None。
-pub fn Font::advance(self : Font, cp : Int) -> Int? {
-  let gid = self.glyph_id(cp)
+pub fn Font::advance_gid(self : Font, gid : Int) -> Int? {
   if gid <= 0 || gid >= self.num_glyphs {
     return None
   }
@@ -549,6 +551,10 @@ pub fn Font::advance(self : Font, cp : Int) -> Int? {
     return None
   }
   Some(u16(b, o))
+}
+
+pub fn Font::advance(self : Font, cp : Int) -> Int? {
+  self.advance_gid(self.glyph_id(cp))
 }
 
 /// 字形对 kerning（kern format 0，字体单位）；无对返回 0。

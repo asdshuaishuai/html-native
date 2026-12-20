@@ -179,3 +179,18 @@ test "CFF CID: Noto CJK subset parse + raster 你" {
   }
   assert_true(ink > 30)
 }
+
+///|
+test "GSUB liga: STIX f+i -> fi" {
+  let b = font_test_read_file("/System/Library/Fonts/Supplemental/STIXGeneral.otf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  let fg = f.glyph_id('f'.to_int())
+  let ig = f.glyph_id('i'.to_int())
+  let (lg, n) = f.ligature(fg, [ig])
+  assert_eq(n, 2)
+  assert_true(lg > 0 && lg != fg && lg != ig)
+  assert_true(f.advance_gid(lg) is Some(_))
+}

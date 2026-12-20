@@ -68,6 +68,26 @@ fn wasm_char_info(fonts : Array[@font.Font], weights : Array[Int], cp : Int, wei
   }
 }
 
+struct WasmItem {
+  fi : Int
+  f : @font.Font
+  a : Int
+  gid : Int
+  cp : Int
+}
+
+fn wasm_items(text : String, fonts : Array[@font.Font], weights : Array[Int], weight : Int) -> Array[WasmItem] {
+  let items : Array[WasmItem] = []
+  for ch in text {
+    let cp = ch.to_int()
+    match wasm_char_info(fonts, weights, cp, weight) {
+      Some((fi, f, a, gid)) => items.push({ fi, f, a, gid, cp })
+      None => items.push({ fi: -1, f: fonts[0], a: 0, gid: 0, cp })
+    }
+  }
+  items
+}
+
 fn draw_alpha_bitmap(
   canvas : @render.Canvas,
   alpha : Bytes,
@@ -120,56 +140,73 @@ fn draw_wasm_run(
   let mut pen = x
   let mut prev_fi = -1
   let mut prev_gid = 0
-  for ch in text {
-    let cp = ch.to_int()
-    // fallback：链中第一个有 advance 的字体；有轮廓则绘制，无轮廓（空格）只推进。
-    match wasm_char_info(fonts, weights, cp, weight) {
-      Some((fi, f, a, gid)) => {
-        if prev_fi == fi && prev_gid > 0 && gid > 0 {
-          let k = f.kern(prev_gid, gid)
-          if k != 0 {
-            pen += (Float::from_int(k) * Float::from_int(fs) / Float::from_int(f.units_per_em())).to_int()
-          }
+  let items = wasm_items(text, fonts, weights, weight)
+  let mut ii = 0
+  while ii < items.length() {
+    let it = items[ii]
+    if it.fi >= 0 {
+      let f = it.f
+      let mut gid = it.gid
+      let mut a = it.a
+      let mut consume = 1
+      if gid > 0 {
+        let next : Array[Int] = []
+        let mut jj = ii + 1
+        while jj < items.length() && items[jj].fi == it.fi && next.length() < 8 {
+          next.push(items[jj].gid)
+          jj += 1
         }
-        prev_fi = fi
-        prev_gid = gid
-        let key = cp.to_string() + "|" + fs.to_string() + "|" + fi.to_string()
-        let mut gopt : @font.RasterGlyph? = wasm_glyph_cache.get(key)
-        if gopt is None {
-          gopt = f.raster_glyph(cp, size_d)
-          match gopt {
-            Some(g) => if wasm_glyph_cache.length() < 8192 { wasm_glyph_cache.set(key, g) }
-            None => ()
-          }
+        let (lg, n) = f.ligature(gid, next)
+        if n > 0 {
+          gid = lg
+          consume = n
+          a = match f.advance_gid(lg) { Some(v) => v; None => a }
         }
+      }
+      if prev_fi == it.fi && prev_gid > 0 && gid > 0 {
+        let k = f.kern(prev_gid, gid)
+        if k != 0 {
+          pen += (Float::from_int(k) * Float::from_int(fs) / Float::from_int(f.units_per_em())).to_int()
+        }
+      }
+      prev_fi = it.fi
+      prev_gid = gid
+      let key = gid.to_string() + "|" + fs.to_string() + "|" + it.fi.to_string()
+      let mut gopt : @font.RasterGlyph? = wasm_glyph_cache.get(key)
+      if gopt is None {
+        gopt = f.raster_glyph_gid(gid, size_d)
         match gopt {
-          Some(g) => {
-            draw_alpha_bitmap(canvas, g.alpha, g.width, g.height, pen + g.bearing_x, baseline - g.bearing_y, color)
-            pen += g.advance
-          }
-          None => {
-            let adv = (Float::from_int(a) * Float::from_int(fs) / Float::from_int(f.units_per_em()) + (0.5 : Float)).to_int()
-            pen += adv.max(0)
-          }
+          Some(g) => if wasm_glyph_cache.length() < 8192 { wasm_glyph_cache.set(key, g) }
+          None => ()
         }
       }
-      None => {
-        // 字体子集缺字形：回退宿主 CoreText 单字符（同 run 内混排）。
-        match shape_host_text(ch.to_string(), family, fs, weight, italic) {
-          Some(run) => {
-            let mut hpen = pen
-            for g in run.glyphs {
-              match glyph_host(g.font_id, g.glyph_id, fs * 256) {
-                Some(bm) => draw_glyph_bitmap(canvas, bm, hpen + bm.bearing_x + g.x_offset_q8 / 256, baseline - bm.bearing_y, color)
-                None => ()
-              }
-              hpen += g.advance_q8 / 256
+      match gopt {
+        Some(g) => {
+          draw_alpha_bitmap(canvas, g.alpha, g.width, g.height, pen + g.bearing_x, baseline - g.bearing_y, color)
+          pen += g.advance
+        }
+        None => {
+          let adv = (Float::from_int(a) * Float::from_int(fs) / Float::from_int(f.units_per_em()) + (0.5 : Float)).to_int()
+          pen += adv.max(0)
+        }
+      }
+      ii += consume
+    } else {
+      match shape_host_text(it.cp.unsafe_to_char().to_string(), family, fs, weight, italic) {
+        Some(run) => {
+          let mut hpen = pen
+          for g in run.glyphs {
+            match glyph_host(g.font_id, g.glyph_id, fs * 256) {
+              Some(bm) => draw_glyph_bitmap(canvas, bm, hpen + bm.bearing_x + g.x_offset_q8 / 256, baseline - bm.bearing_y, color)
+              None => ()
             }
-            pen = hpen
+            hpen += g.advance_q8 / 256
           }
-          None => pen += (Float::from_int(fs) * (0.55 : Float)).to_int().max(0)
+          pen = hpen
         }
+        None => pen += (Float::from_int(fs) * (0.55 : Float)).to_int().max(0)
       }
+      ii += 1
     }
   }
 }
@@ -401,30 +438,48 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let mut prev_gid = 0
     let mut asc = f0.ascent_px(size_d).to_int().max(1)
     let mut desc = f0.descent_px(size_d).to_int().max(0)
-    for ch in text {
-      let cp = ch.to_int()
-      match wasm_char_info(fonts, wasm_font_weights.val, cp, st.font_weight) {
-        Some((fi, f, a, gid)) => {
-          if prev_fi == fi && prev_gid > 0 && gid > 0 {
-            w += Float::from_int(f.kern(prev_gid, gid)).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+    let items = wasm_items(text, fonts, wasm_font_weights.val, st.font_weight)
+    let mut ii = 0
+    while ii < items.length() {
+      let it = items[ii]
+      if it.fi >= 0 {
+        let f = it.f
+        let mut gid = it.gid
+        let mut a = it.a
+        let mut consume = 1
+        if gid > 0 {
+          let next : Array[Int] = []
+          let mut jj = ii + 1
+          while jj < items.length() && items[jj].fi == it.fi && next.length() < 8 {
+            next.push(items[jj].gid)
+            jj += 1
           }
-          prev_fi = fi
-          prev_gid = gid
-          w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
-        }
-        None => {
-          // 字体子集缺字形：用宿主单字符度量（与绘制回退一致）。
-          match shape_host_text(ch.to_string(), st.font_family, fs, st.font_weight, st.font_italic) {
-            Some(run) => {
-              w += Float::from_int((run.total_advance_q8 + 128) / 256).to_double()
-              let ha = (run.ascent_q8 + 128) / 256
-              let hd = (run.descent_q8 + 128) / 256
-              if ha > asc { asc = ha }
-              if hd > desc { desc = hd }
-            }
-            None => w += size_d * 0.55
+          let (lg, n) = f.ligature(gid, next)
+          if n > 0 {
+            gid = lg
+            consume = n
+            a = match f.advance_gid(lg) { Some(v) => v; None => a }
           }
         }
+        if prev_fi == it.fi && prev_gid > 0 && gid > 0 {
+          w += Float::from_int(f.kern(prev_gid, gid)).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+        }
+        prev_fi = it.fi
+        prev_gid = gid
+        w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
+        ii += consume
+      } else {
+        match shape_host_text(it.cp.unsafe_to_char().to_string(), st.font_family, fs, st.font_weight, st.font_italic) {
+          Some(run) => {
+            w += Float::from_int((run.total_advance_q8 + 128) / 256).to_double()
+            let ha = (run.ascent_q8 + 128) / 256
+            let hd = (run.descent_q8 + 128) / 256
+            if ha > asc { asc = ha }
+            if hd > desc { desc = hd }
+          }
+          None => w += size_d * 0.55
+        }
+        ii += 1
       }
     }
     return { width: w.to_int().max(0), height: (asc + desc).max(1), ascent: asc, descent: desc }
