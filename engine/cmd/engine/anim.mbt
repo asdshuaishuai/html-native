@@ -149,6 +149,36 @@ fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.Trans
   (op, tr, indep)
 }
 
+fn bezier_axis(p1 : Double, p2 : Double, t : Double) -> Double {
+  let u = 1.0 - t
+  3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
+}
+
+fn cubic_bezier(x1 : Double, y1 : Double, x2 : Double, y2 : Double, t : Double) -> Double {
+  if t <= 0.0 { return 0.0 }
+  if t >= 1.0 { return 1.0 }
+  let mut lo = 0.0
+  let mut hi = 1.0
+  let mut s = t
+  let mut i = 0
+  while i < 20 {
+    let x = bezier_axis(x1, x2, s)
+    if x < t { lo = s } else { hi = s }
+    s = (lo + hi) * 0.5
+    i += 1
+  }
+  bezier_axis(y1, y2, s)
+}
+
+fn ease(t : Double, timing : String) -> Double {
+  let v = t.clamp(min=0.0, max=1.0)
+  if timing == "ease" { cubic_bezier(0.25, 0.1, 0.25, 1.0, v) }
+  else if timing == "ease-in" { cubic_bezier(0.42, 0.0, 1.0, 1.0, v) }
+  else if timing == "ease-out" { cubic_bezier(0.0, 0.0, 0.58, 1.0, v) }
+  else if timing == "ease-in-out" { cubic_bezier(0.42, 0.0, 0.58, 1.0, v) }
+  else { v }
+}
+
 let anim_logged : Ref[Bool] = { val: false }
 
 fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, anim_ms : Int64) -> Unit {
@@ -174,7 +204,7 @@ fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, a
                 } else if a.direction == "reverse" || a.direction == "reverse-alternate" {
                   frac = 1.0 - frac
                 }
-                let (op, tr, indep) = anim_sample(kf, frac)
+                let (op, tr, indep) = anim_sample(kf, ease(frac, a.timing))
                 match op {
                   Some(v) => styles.set_opacity(id, v )
                   None => ()
@@ -211,6 +241,7 @@ struct TransState {
   mut active : Bool
   mut last_op : Double
   mut last_tr : Array[@css.TransformFunc]
+  mut timing : String
 }
 
 let trans_states : Map[Int, TransState] = Map([])
@@ -224,6 +255,15 @@ fn trans_dur_for(cs : @style.ComputedStyle, prop : String) -> Double {
     }
   }
   d
+}
+
+fn trans_timing_for(cs : @style.ComputedStyle) -> String {
+  for t in cs.transitions {
+    if t.property == "opacity" || t.property == "transform" || t.property == "all" {
+      return t.timing
+    }
+  }
+  "linear"
 }
 
 fn apply_style_transitions(doc : @dom.Document, styles : @style.ComputedStyles, anim_ms : Int64) -> Unit {
@@ -265,12 +305,13 @@ fn apply_style_transitions(doc : @dom.Document, styles : @style.ComputedStyles, 
               st.last_tr = cur_tr
               st.start = anim_ms
               st.dur = trans_dur_for(cs, "opacity").max(trans_dur_for(cs, "transform"))
+              st.timing = trans_timing_for(cs)
               st.has_tr = cur_tr.length() > 0
               st.active = st.dur > 0.0
               log_str("transition: start from=" + cur_op.to_string() + " to=" + cs.opacity.to_string() + " dur=" + st.dur.to_string())
             }
             if st.active {
-              let t = ((anim_ms - st.start).to_double() / st.dur.max(1.0)).clamp(min=0.0, max=1.0)
+              let t = ease((anim_ms - st.start).to_double() / st.dur.max(1.0), st.timing)
               let op = anim_lerp(st.from_op, st.to_op, t)
               styles.set_opacity(id, op)
               if st.has_tr {
@@ -297,6 +338,7 @@ fn apply_style_transitions(doc : @dom.Document, styles : @style.ComputedStyles, 
               active: false,
               last_op: cs.opacity,
               last_tr: cur_tr,
+              timing: "linear",
             }
             trans_states.set(id, st)
           }
