@@ -1289,6 +1289,29 @@ pub fn ComputedStyles::set_transform(self : ComputedStyles, node : Int, t : Arra
   }
 }
 
+pub fn ComputedStyles::set_independent(self : ComputedStyles, node : Int, name : String, v : Double) -> Unit {
+  if node >= 0 && node < self.styles.length() {
+    match self.styles[node] {
+      Some(cs) => {
+        let n = cs
+        if name == "translate-x" { n.translate_x = v }
+        else if name == "translate-y" { n.translate_y = v }
+        else if name == "translate-z" { n.translate_z = v }
+        else if name == "rotate" { n.rotate = v }
+        else if name == "rotate-x" { n.rotate_x = v }
+        else if name == "rotate-y" { n.rotate_y = v }
+        else if name == "scale" { n.scale = v }
+        else if name == "scale-x" { n.scale_x = v }
+        else if name == "scale-y" { n.scale_y = v }
+        else if name == "skew-x" { n.skew_x = v }
+        else if name == "skew-y" { n.skew_y = v }
+        self.styles[node] = Some(n)
+      }
+      None => ()
+    }
+  }
+}
+
 pub fn ComputedStyles::get(self : ComputedStyles, node : Int) -> ComputedStyle? {
   if node >= 0 && node < self.styles.length() {
     self.styles[node]

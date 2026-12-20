@@ -25,6 +25,23 @@ fn anim_transform_of(tokens : Array[@css.Token]) -> Array[@css.TransformFunc]? {
   Some(@css.parse_transform_tokens(tokens))
 }
 
+fn anim_indep_of(tokens : Array[@css.Token]) -> Double? {
+  let mut i = 0
+  while i < tokens.length() {
+    match tokens[i] {
+      @css.Token::Number(v) => return Some(v)
+      @css.Token::Dimension(v, _) => return Some(v)
+      @css.Token::Percentage(v) => return Some(v / 100.0)
+      _ => i += 1
+    }
+  }
+  None
+}
+
+fn anim_indep_names() -> Array[String] {
+  ["translate-x", "translate-y", "translate-z", "rotate", "rotate-x", "rotate-y", "scale", "scale-x", "scale-y", "skew-x", "skew-y"]
+}
+
 fn anim_lerp(a : Double, b : Double, t : Double) -> Double {
   a + (b - a) * t
 }
@@ -55,9 +72,10 @@ fn anim_lerp_transform(a : Array[@css.TransformFunc], b : Array[@css.TransformFu
   out
 }
 
-fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.TransformFunc]?) {
+fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.TransformFunc]?, Map[String, Double]) {
   let steps = kf.steps
-  if steps.length() == 0 { return (None, None) }
+  let empty_map : Map[String, Double] = Map([])
+  if steps.length() == 0 { return (None, None, empty_map) }
   // 按 offset 排序（简单插入排序；steps 通常很少）
   let sorted : Array[@css.KeyframeStop] = []
   for st in steps {
@@ -86,13 +104,26 @@ fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.Trans
   let mut ob : Double? = None
   let mut ta : Array[@css.TransformFunc]? = None
   let mut tb : Array[@css.TransformFunc]? = None
+  let ia : Map[String, Double] = Map([])
+  let ib : Map[String, Double] = Map([])
+  let names = anim_indep_names()
   for d in a.declarations {
     if d.name == "opacity" { oa = anim_opacity_of(d.value) }
     if d.name == "transform" { ta = anim_transform_of(d.value) }
+    for nm in names {
+      if d.name == nm {
+        match anim_indep_of(d.value) { Some(v) => ia.set(nm, v); None => () }
+      }
+    }
   }
   for d in b.declarations {
     if d.name == "opacity" { ob = anim_opacity_of(d.value) }
     if d.name == "transform" { tb = anim_transform_of(d.value) }
+    for nm in names {
+      if d.name == nm {
+        match anim_indep_of(d.value) { Some(v) => ib.set(nm, v); None => () }
+      }
+    }
   }
   let op = match (oa, ob) {
     (Some(x), Some(y)) => Some(anim_lerp(x, y, local))
@@ -106,7 +137,16 @@ fn anim_sample(kf : @css.Keyframes, frac : Double) -> (Double?, Array[@css.Trans
     (None, Some(y)) => Some(y)
     _ => None
   }
-  (op, tr)
+  let indep : Map[String, Double] = Map([])
+  for nm in names {
+    match (ia.get(nm), ib.get(nm)) {
+      (Some(x), Some(y)) => indep.set(nm, anim_lerp(x, y, local))
+      (Some(x), None) => indep.set(nm, x)
+      (None, Some(y)) => indep.set(nm, y)
+      _ => ()
+    }
+  }
+  (op, tr, indep)
 }
 
 let anim_logged : Ref[Bool] = { val: false }
@@ -134,7 +174,7 @@ fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, a
                 } else if a.direction == "reverse" || a.direction == "reverse-alternate" {
                   frac = 1.0 - frac
                 }
-                let (op, tr) = anim_sample(kf, frac)
+                let (op, tr, indep) = anim_sample(kf, frac)
                 match op {
                   Some(v) => styles.set_opacity(id, v )
                   None => ()
@@ -142,6 +182,9 @@ fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, a
                 match tr {
                   Some(t) => styles.set_transform(id, t)
                   None => ()
+                }
+                for (nm, v) in indep {
+                  styles.set_independent(id, nm, v)
                 }
                 if !anim_logged.val {
                   anim_logged.val = true

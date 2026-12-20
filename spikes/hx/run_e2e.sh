@@ -196,5 +196,10 @@ run transition demos/transition.html 520 200 $'move 120 90\nwait 160\nclose' dem
 check "transition: start from 0.3 to 1" "grepq transition 'transition: start from=0.3 to=1 dur=300'"
 check "transition: multiple frames" "grepq transition 'interactive=1 .*frames=([2-9]|[0-9][0-9]+)'"
 check "transition: frame written" "[ -s '$OUT/transition.png' ]"
+echo "== independent transform @keyframes (translate-x/scale) =="
+run anim2 demos/animation2.html 520 200 $'wait 400\nclose' demos
+check "anim2: keyframes sampled" "grepq anim2 'anim: name=move'"
+check "anim2: multiple frames" "grepq anim2 'interactive=1 .*frames=([2-9]|[0-9][0-9]+)'"
+check "anim2: frame written" "[ -s '$OUT/anim2.png' ]"
 echo "== RESULT: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
