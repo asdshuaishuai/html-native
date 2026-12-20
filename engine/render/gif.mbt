@@ -105,8 +105,23 @@ fn gif_lzw(data : Array[Byte], min_code : Int, expected : Int) -> Array[Int] {
   out
 }
 
+pub(all) struct GifAnim {
+  width : Int
+  height : Int
+  frames : Array[Image]
+  delays : Array[Int]
+}
+
 /// GIF 首帧 → Image；失败返回 None。
 pub fn Image::from_gif(bytes : Bytes) -> Image? {
+  match gif_anim(bytes) {
+    Some(a) => if a.frames.length() > 0 { Some(a.frames[0]) } else { None }
+    None => None
+  }
+}
+
+/// GIF 全部帧（disposal 0/1/2/3、透明色、延迟；循环由调用方按时钟取模）。
+pub fn gif_anim(bytes : Bytes) -> GifAnim? {
   if bytes.length() < 13 { return None }
   if bytes[0].to_int() != 0x47 || bytes[1].to_int() != 0x49 || bytes[2].to_int() != 0x46 { return None }
   if bytes[3].to_int() != 0x38 || (bytes[4].to_int() != 0x37 && bytes[4].to_int() != 0x39) || bytes[5].to_int() != 0x61 { return None }
@@ -126,9 +141,17 @@ pub fn Image::from_gif(bytes : Bytes) -> Image? {
     }
   }
   let mut transparent = -1
-  let canvas : FixedArray[Byte] = FixedArray::make(sw * sh * 4, b'\x00')
-  let mut got_frame = false
-  while pos < bytes.length() && !got_frame {
+  let mut canvas : FixedArray[Byte] = FixedArray::make(sw * sh * 4, b'\x00')
+  let mut prev_canvas : FixedArray[Byte] = FixedArray::make(sw * sh * 4, b'\x00')
+  let frames : Array[Image] = []
+  let delays : Array[Int] = []
+  let mut delay = 100
+  let mut disposal = 0
+  let mut fx0 = 0
+  let mut fy0 = 0
+  let mut fx1 = 0
+  let mut fy1 = 0
+  while pos < bytes.length() {
     let intro = gif_u8(bytes, pos)
     pos += 1
     if intro == 0x3B { break }
@@ -140,6 +163,9 @@ pub fn Image::from_gif(bytes : Bytes) -> Image? {
         let blk = gif_u8(bytes, pos)
         if blk >= 4 {
           let flags = gif_u8(bytes, pos + 1)
+          disposal = (flags >> 2) & 7
+          delay = gif_u16(bytes, pos + 2) * 10
+          if delay <= 0 { delay = 100 }
           if (flags & 1) != 0 { transparent = gif_u8(bytes, pos + 4) } else { transparent = -1 }
         }
       }
@@ -152,6 +178,8 @@ pub fn Image::from_gif(bytes : Bytes) -> Image? {
       let fw = gif_u16(bytes, pos + 4)
       let fh = gif_u16(bytes, pos + 6)
       let ipacked = gif_u8(bytes, pos + 8)
+      fx0 = left; fy0 = top; fx1 = left + fw; fy1 = top + fh
+      prev_canvas = canvas.copy()
       pos += 9
       let mut table = gct
       if (ipacked & 0x80) != 0 {
@@ -204,11 +232,31 @@ pub fn Image::from_gif(bytes : Bytes) -> Image? {
           col += 1
         }
       }
-      got_frame = true
+      // 记录本帧（当前 canvas 快照）
+      frames.push({ width: sw, height: sh, pixels: canvas.copy() })
+      delays.push(delay)
+      // disposal：2 = 清空帧矩形；3 = 恢复上一帧；0/1 保留
+      if disposal == 2 {
+        let mut yy = fy0.max(0)
+        while yy < fy1.min(sh) {
+          let mut xx = fx0.max(0)
+          while xx < fx1.min(sw) {
+            let o = (yy * sw + xx) * 4
+            canvas[o] = b'\x00'
+            canvas[o + 1] = b'\x00'
+            canvas[o + 2] = b'\x00'
+            canvas[o + 3] = b'\x00'
+            xx += 1
+          }
+          yy += 1
+        }
+      } else if disposal == 3 {
+        canvas = prev_canvas.copy()
+      }
     } else {
       break
     }
   }
-  if !got_frame { return None }
-  Some({ width: sw, height: sh, pixels: canvas })
+  if frames.length() == 0 { return None }
+  Some({ width: sw, height: sh, frames, delays })
 }

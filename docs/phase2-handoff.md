@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第七十一轮续作更新**：**GIF 动画**（全部帧/延迟/disposal 0-3；`GifAnim`；`gif_frame_at` 按 `anim_ms` 取模 + `hn-gif-speed`；`doc_has_animation` 识别 `img[hn-gif]`/`.gif`；anim-demo 8 帧×70ms；render 19/19、native 123；image-lab 交互 6 帧）。
+>
 > **2026-12-20 第七十轮续作更新**：**GIF 首帧解码**（`engine/render/gif.mbt`：GIF87a/89a、全局/局部色表、LZW、透明色、interlace；`Image::from_gif` 接入 `get_image`；render 18/18；image-lab full 21.87→21.82%）；动画帧/时钟循环未做。
 >
 > **2026-12-20 第六十九轮续作更新**：纯 RTL 文本逆序绘制（希伯来/阿拉伯区间；宿主回退字形；`demos/rtl.html`；gate 32/32）；混合 BiDi/阿拉伯 contextual shaping 未做。

@@ -195,6 +195,27 @@ fn find_first_class(doc : @dom.Document, node : Int, cls : String) -> Int {
   -1
 }
 
+let gif_anim_cache : Map[String, @render.GifAnim] = Map([])
+let gif_clock_ms : Ref[Int64] = { val: 0 }
+let gif_speed : Ref[Int] = { val: 1 }
+
+fn gif_frame_at(anim : @render.GifAnim, t_ms : Int64) -> @render.Image {
+  if anim.frames.length() <= 1 { return anim.frames[0] }
+  let mut total = 0
+  for d in anim.delays { total += d }
+  if total <= 0 { return anim.frames[0] }
+  let mut t = (t_ms % total.to_int64()).to_int()
+  if t < 0 { t = 0 }
+  let mut acc = 0
+  let mut i = 0
+  while i < anim.frames.length() {
+    acc += anim.delays[i]
+    if t < acc { return anim.frames[i] }
+    i += 1
+  }
+  anim.frames[0]
+}
+
 fn get_image(
   images : Map[String, @render.Image],
   src : String,
@@ -210,10 +231,18 @@ fn get_image(
             bytes[2].to_int() == 0x4E &&
             bytes[3].to_int() == 0x47
           let is_gif = bytes.length() >= 6 && bytes[0].to_int() == 0x47 && bytes[1].to_int() == 0x49 && bytes[2].to_int() == 0x46
+          if is_gif {
+            let anim = match gif_anim_cache.get(src) {
+              Some(a) => a
+              None => match @render.gif_anim(bytes) {
+                Some(a) => { gif_anim_cache.set(src, a); a }
+                None => return None
+              }
+            }
+            return Some(gif_frame_at(anim, gif_clock_ms.val * gif_speed.val.to_int64()))
+          }
           let decoded = if is_png {
             @render.Image::from_png(bytes)
-          } else if is_gif {
-            @render.Image::from_gif(bytes)
           } else {
             @render.Image::from_ppm(bytes)
           }
@@ -511,11 +540,13 @@ fn paint_bg_url(
   images : Map[String, @render.Image],
 ) -> Unit {
   match cs.background_image {
-    @css.BackgroundImage::Url(url) =>
+    @css.BackgroundImage::Url(url) => {
+      gif_speed.val = 1
       match get_image(images, url) {
         Some(img) => canvas.blit_image_cover(img, b.x, b.y, b.w, b.h, @render.Filter::Bilinear)
         None => ()
       }
+    }
     _ => ()
   }
 }
@@ -1252,6 +1283,8 @@ fn paint_node(
       let (rx, ry, rz, _tz) = transform_rotations(card_cs)
       let img_node = find_first_tag(doc, card, "img")
       let src = if img_node >= 0 { attr_str(doc, img_node, "src") } else { "" }
+      let sp = attr_str(doc, node, "hn-gif-speed")
+      gif_speed.val = if sp == "2" { 2 } else if sp == "3" { 3 } else { 1 }
       let img_opt = get_image(images, src)
       let persp = Float::from_double(cs.perspective)
       let key = "tilt|" + box_key(b) + "|" + src + "|" + rx.to_string() + "," + ry.to_string() + "," + rz.to_string() + "|" + persp.to_string()
@@ -1453,6 +1486,7 @@ fn paint_document(
   anim_ms : Int64,
   use_cache : Bool,
 ) -> Unit {
+  gif_clock_ms.val = anim_ms
   // 整页底色：用 body 背景；若首个 body 子元素已整屏不透明铺底（典型 .page），跳过清屏（省一次全屏写）。
   let body_bg = match style_map.get(doc.body) {
     Some(cs) => {

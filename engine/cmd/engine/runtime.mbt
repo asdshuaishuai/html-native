@@ -115,6 +115,15 @@ fn doc_has_animation(doc : @dom.Document) -> Bool {
     if doc.has_attr(id, "hn-spin") || doc.has_attr(id, "hn-spin-x") || doc.has_attr(id, "hn-wave-speed") {
       return true
     }
+    if doc.tag(id) == "img" {
+      if doc.has_attr(id, "hn-gif") {
+        return true
+      }
+      match doc.get_attr(id, "src") {
+        Some(v) => if v.to_lower().ends_with(".gif") { return true }
+        None => ()
+      }
+    }
   }
   false
 }
