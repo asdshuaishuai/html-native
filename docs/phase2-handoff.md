@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第五十九轮续作更新**：全量 `verify_all.sh --no-build` **0 failed**（native 117、window 146+114、hx 54、net 252、daemon e2e 21/multi 28/resident 9/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 16/c99cli 15、font e2e + gate 23、platform stub PASS、bench steady PASS）；switch gate 仅 6b 平台 FAIL。
+>
 > **2026-12-20 第五十八轮续作更新**：嵌套 preserve-3d 演示（父 rotateY + 子 translateZ/rotateX 各自离屏图层合成；demos/css3d/nested.html 截图；跨层 z-buffer 仍未做）。
 >
 > **2026-12-20 第五十七轮续作更新**：字形缓存上限（wasm glyph 8192、host glyph 8192，避免 CJK/大字号页面无限增长）。
