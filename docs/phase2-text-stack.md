@@ -19,7 +19,7 @@
   - 限制：单字体无 fallback（Arial 无 CJK 时缺字形按 0.55×size 前进留空；CJK 需换 Arial Unicode 字体）；无 kerning/整形/hinting；仅 TTF glyf（CFF/OTF 未支持）；每帧按 run 逐字形查缓存/光栅（首帧慢）；字体字节从 app.asset 读取（demo 依赖 macOS 系统 Arial 路径，字体不入库）。
 
 ## 后续（未完成）
-- CFF 轮廓/复合点对齐；连字/BiDi；字形图集（跨帧缓存已做）；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
+- CFF 轮廓/复合点对齐；连字/BiDi；字形图集（跨帧每字形缓存已做，wasm/host 缓存上限 8192 条）；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
 - 与宿主 CoreText 的像素/度量差异需单独报告（C99 单 face 整数 advance 口径差异已存在，见 `docs/phase1-text-layout.md` §5）；当前 wasm 路径是 opt-in，不用于对等报告。
 - 复合点对齐、CFF/OTF、kerning/GPOS、fallback、BiDi、hinting、多 face TTC 选择。
 

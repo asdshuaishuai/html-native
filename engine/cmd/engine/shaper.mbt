@@ -138,7 +138,7 @@ fn draw_wasm_run(
         if gopt is None {
           gopt = f.raster_glyph(cp, size_d)
           match gopt {
-            Some(g) => wasm_glyph_cache.set(key, g)
+            Some(g) => if wasm_glyph_cache.length() < 8192 { wasm_glyph_cache.set(key, g) }
             None => ()
           }
         }
@@ -249,7 +249,7 @@ fn glyph_host(font_id : Int, glyph_id : Int, size_q8 : Int) -> @text.GlyphBitmap
     }
   }
   match res {
-    Some(bm) => glyph_cache.set(key, bm)
+    Some(bm) => if glyph_cache.length() < 8192 { glyph_cache.set(key, bm) }
     None => ()
   }
   res
