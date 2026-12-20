@@ -1276,6 +1276,10 @@ fn paint_node(
   // M4：通用 CSS transform（translate/scale/rotate/perspective）→ 离屏图层 + 透视四边形合成。
   if cs.transform.length() > 0 && transform_guard.val != node && tag != "hn-mesh" && tag != "hn-scene" && b.w > 0 && b.h > 0 {
     let (m, own_persp) = transform_matrix_of(cs, vw, vh)
+    // backface-visibility: hidden → 变换后法线（z 轴）背向观察者时整棵子树不绘制。
+    if cs.backface_visibility.to_string() == "hidden" && m.m[10] < 0.0 {
+      return
+    }
     let mut persp = own_persp
     let mut pox = Float::from_int(b.x + b.w / 2)
     let mut poy = Float::from_int(b.y + b.h / 2)

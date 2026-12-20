@@ -19,7 +19,8 @@
 - **深度排序**：仅对 `transform-style: preserve-3d` 父元素的直接子元素按中心 depth 排序；无 z-buffer/平面相交拆分、无嵌套 preserve-3d 层级合成、`backface-visibility` 忽略；非 preserve-3d 仍按 DOM 顺序；命中/悬停不按深度排序（逆 DOM 序）。
 - **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
 - 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。
-- 未支持：`transform-origin` 的 z、`backface-visibility`、3D 深度缓冲与 z 排序、transform 动画/过渡。
+- **backface-visibility**：`hidden` 且变换后法线 z（`m[10]`）< 0 时整棵子树不绘制（`demos/backface.html`：front 可见，rotateY(180/120) 背面隐藏）。
+- 未支持：`transform-origin` 的 z、3D 深度缓冲与 z 排序、transform 动画/过渡。
 
 ## 3. M4 剩余
 - 3D 命中/深度排序/`preserve-3d` 与父级透视传递；性能 60fps；Linux/Windows 宿主；纯 wasm 文本栈；C99 切换门禁/`.hnapp`/签名；M3 剩余见 `docs/phase1-network-agent.md` §5。
