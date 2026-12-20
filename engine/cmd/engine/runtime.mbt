@@ -120,7 +120,7 @@ fn styles_have_animation(styles : @style.ComputedStyles) -> Bool {
   let mut i = 0
   while i < styles.node_count {
     match styles.get(i) {
-      Some(cs) => if cs.animations.length() > 0 { return true }
+      Some(cs) => if cs.animations.length() > 0 || cs.transitions.length() > 0 { return true }
       None => ()
     }
     i += 1
@@ -285,6 +285,7 @@ fn compute_and_paint(
     @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
   )
   apply_style_animations(doc, styles, anim_ms)
+  apply_style_transitions(doc, styles, anim_ms)
   let t1 = now_ms()
   // 布局期 get_style 会被反复调用（盒/子项/度量）；缓存 StyleView 避免重复长度换算。
   let layout_style_cache : Map[Int, @layout.StyleView] = Map([])
