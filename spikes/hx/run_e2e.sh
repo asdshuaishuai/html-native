@@ -191,5 +191,10 @@ check "anim: frame written" "[ -s '$OUT/anim.png' ]"
 kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null
 trap - EXIT
 
+echo "== CSS transition (hover opacity 0.3 -> 1 over 300ms) =="
+run transition demos/transition.html 520 200 $'move 120 90\nwait 160\nclose' demos
+check "transition: start from 0.3 to 1" "grepq transition 'transition: start from=0.3 to=1 dur=300'"
+check "transition: multiple frames" "grepq transition 'interactive=1 .*frames=([2-9]|[0-9][0-9]+)'"
+check "transition: frame written" "[ -s '$OUT/transition.png' ]"
 echo "== RESULT: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

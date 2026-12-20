@@ -156,3 +156,110 @@ fn apply_style_animations(doc : @dom.Document, styles : @style.ComputedStyles, a
     }
   }
 }
+
+struct TransState {
+  mut from_op : Double
+  mut to_op : Double
+  mut from_tr : Array[@css.TransformFunc]
+  mut to_tr : Array[@css.TransformFunc]
+  mut has_tr : Bool
+  mut start : Int64
+  mut dur : Double
+  mut active : Bool
+  mut last_op : Double
+  mut last_tr : Array[@css.TransformFunc]
+}
+
+let trans_states : Map[Int, TransState] = Map([])
+let trans_logged : Ref[Bool] = { val: false }
+
+fn trans_dur_for(cs : @style.ComputedStyle, prop : String) -> Double {
+  let mut d = 0.0
+  for t in cs.transitions {
+    if t.property == prop || t.property == "all" {
+      if t.duration > d { d = t.duration }
+    }
+  }
+  d
+}
+
+fn apply_style_transitions(doc : @dom.Document, styles : @style.ComputedStyles, anim_ms : Int64) -> Unit {
+  for id in doc.elements() {
+    match styles.get(id) {
+      Some(cs) => {
+        if cs.animations.length() > 0 { continue }
+        if cs.transitions.length() == 0 {
+          trans_states.remove(id)
+          continue
+        }
+        let cur_tr = cs.transform
+        match trans_states.get(id) {
+          Some(st) => {
+            // 目标是否变化（hover/class 改变导致 recompute 后的目标值）
+            let op_changed = (cs.opacity - st.last_op).abs() > 0.0001
+            let mut tr_changed = cur_tr.length() != st.last_tr.length()
+            if !tr_changed {
+              let mut i = 0
+              while i < cur_tr.length() {
+                if cur_tr[i].to_string() != st.last_tr[i].to_string() { tr_changed = true; break }
+                i += 1
+              }
+            }
+            if op_changed || tr_changed {
+              // 从当前显示值重新开始
+              let mut cur_op = st.to_op
+              let mut cur_tr2 = st.to_tr
+              if st.active {
+                let t = ((anim_ms - st.start).to_double() / st.dur.max(1.0)).clamp(min=0.0, max=1.0)
+                cur_op = anim_lerp(st.from_op, st.to_op, t)
+                cur_tr2 = anim_lerp_transform(st.from_tr, st.to_tr, t)
+              }
+              st.from_op = cur_op
+              st.from_tr = cur_tr2
+              st.to_op = cs.opacity
+              st.to_tr = cur_tr
+              st.last_op = cs.opacity
+              st.last_tr = cur_tr
+              st.start = anim_ms
+              st.dur = trans_dur_for(cs, "opacity").max(trans_dur_for(cs, "transform"))
+              st.has_tr = cur_tr.length() > 0
+              st.active = st.dur > 0.0
+              log_str("transition: start from=" + cur_op.to_string() + " to=" + cs.opacity.to_string() + " dur=" + st.dur.to_string())
+            }
+            if st.active {
+              let t = ((anim_ms - st.start).to_double() / st.dur.max(1.0)).clamp(min=0.0, max=1.0)
+              let op = anim_lerp(st.from_op, st.to_op, t)
+              styles.set_opacity(id, op)
+              if st.has_tr {
+                styles.set_transform(id, anim_lerp_transform(st.from_tr, st.to_tr, t))
+              }
+              if !trans_logged.val {
+                trans_logged.val = true
+                log_str("transition: id=" + id.to_string() + " opacity=" + op.to_string() + " dur=" + st.dur.to_string())
+              }
+              if t >= 1.0 {
+                st.active = false
+              }
+            }
+          }
+          None => {
+            let st : TransState = {
+              from_op: cs.opacity,
+              to_op: cs.opacity,
+              from_tr: cur_tr,
+              to_tr: cur_tr,
+              has_tr: cur_tr.length() > 0,
+              start: anim_ms,
+              dur: 0.0,
+              active: false,
+              last_op: cs.opacity,
+              last_tr: cur_tr,
+            }
+            trans_states.set(id, st)
+          }
+        }
+      }
+      None => ()
+    }
+  }
+}
