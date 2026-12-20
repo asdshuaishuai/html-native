@@ -76,7 +76,14 @@ struct WasmItem {
   cp : Int
 }
 
+let wasm_items_cache : Map[String, Array[WasmItem]] = Map([])
+
 fn wasm_items(text : String, fonts : Array[@font.Font], weights : Array[Int], weight : Int) -> Array[WasmItem] {
+  let ckey = text + "|" + weight.to_string()
+  match wasm_items_cache.get(ckey) {
+    Some(v) => return v
+    None => ()
+  }
   let items : Array[WasmItem] = []
   for ch in text {
     let cp = ch.to_int()
@@ -84,6 +91,9 @@ fn wasm_items(text : String, fonts : Array[@font.Font], weights : Array[Int], we
       Some((fi, f, a, gid)) => items.push({ fi, f, a, gid, cp })
       None => items.push({ fi: -1, f: fonts[0], a: 0, gid: 0, cp })
     }
+  }
+  if wasm_items_cache.length() < 4096 {
+    wasm_items_cache.set(ckey, items)
   }
   items
 }

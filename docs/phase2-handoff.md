@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第六十六轮续作更新**：wasm shaped-item 缓存（text|weight → items，上限 4096；连字/字重/字体选择复用；native 120、bench 稳态 12.75ms）。
+>
 > **2026-12-20 第六十五轮续作更新**：**GSUB 连字**（liga/rlig LookupType 4；`Font::ligature` 最长匹配；wasm measure/draw 同字体连续字形替换；STIX fi/fl/ffi；font 8/8、native 120、run_e2e 7 例）；BiDi/复杂 shaping 仍未做。
 >
 > **2026-12-20 第六十四轮续作更新**：**CFF CID 支持**（FDArray/FDSelect + 每 FD Private Subrs；Noto Sans CJK SC 子集 `NotoSansCJKsc-sub.otf` OFL；cid demo；font 7/7、native 119、gate 30/30、run_e2e 6 例）。
