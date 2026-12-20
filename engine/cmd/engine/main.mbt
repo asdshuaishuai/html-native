@@ -325,7 +325,11 @@ fn main {
                 active = hit
                 dirty = true
               }
-              let f = if is_focusable(doc, hit) { hit } else { -1 }
+              let mut f = if is_focusable(doc, hit) { hit } else { -1 }
+              if f < 0 && hit >= 0 {
+                let hp = doc.parent(hit)
+                if hp >= 0 && is_focusable(doc, hp) { f = hp }
+              }
               if f != focused {
                 focused = f
                 dirty = true
@@ -370,6 +374,32 @@ fn main {
                 }
                 log_str("input: value=" + val)
                 dirty = true
+              } else if tag == "select" && ev.kind == EV_KEY_DOWN && (ev.key == 8 || ev.key == 9) {
+                // select：Up(8)/Down(9) 循环切换 option selected。
+                let opts : Array[Int] = []
+                for k in doc.children(focused) {
+                  if doc.is_element(k) && doc.tag(k) == "option" { opts.push(k) }
+                }
+                if opts.length() > 0 {
+                  let mut cur = 0
+                  let mut i = 0
+                  while i < opts.length() {
+                    if doc.has_attr(opts[i], "selected") { cur = i; break }
+                    i += 1
+                  }
+                  let next = if ev.key == 9 { (cur + 1) % opts.length() } else { (cur + opts.length() - 1) % opts.length() }
+                  let mut j = 0
+                  while j < opts.length() {
+                    if j == next {
+                      doc.set_attr(opts[j], "selected", "")
+                    } else {
+                      doc.remove_attr(opts[j], "selected")
+                    }
+                    j += 1
+                  }
+                  log_str("select: index=" + next.to_string())
+                  dirty = true
+                }
               }
             }
           }

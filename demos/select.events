@@ -1,0 +1,5 @@
+down 80 58
+key down down
+key down down
+wait 80
+close

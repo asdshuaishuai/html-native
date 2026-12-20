@@ -129,6 +129,11 @@ run input demos/input.html 420 140 $'down 80 52\nkey down a\nkey down b\nkey dow
 check "input: typed ab" "grepq input 'input: value=ab$'"
 check "input: space appended (ab c)" "grepq input 'input: value=ab c'"
 check "input: backspace removes last char" "grepq input 'input: value=ab $'"
+echo "== select keyboard (Down cycles selected option) =="
+run select demos/select.html 420 140 $'down 80 58\nkey down down\nkey down down\nwait 80\nclose' demos
+check "select: first Down -> index 2" "grepq select 'select: index=2'"
+check "select: second Down -> index 0 (wrap)" "grepq select 'select: index=0'"
+check "select: frame written" "[ -s '$OUT/select.png' ]"
 kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null' EXIT
 sleep 0.7
 run httpallow spikes/hx/http.html 420 200 "" . --allow-host 127.0.0.1,localhost
@@ -183,6 +188,11 @@ run input demos/input.html 420 140 $'down 80 52\nkey down a\nkey down b\nkey dow
 check "input: typed ab" "grepq input 'input: value=ab$'"
 check "input: space appended (ab c)" "grepq input 'input: value=ab c'"
 check "input: backspace removes last char" "grepq input 'input: value=ab $'"
+echo "== select keyboard (Down cycles selected option) =="
+run select demos/select.html 420 140 $'down 80 58\nkey down down\nkey down down\nwait 80\nclose' demos
+check "select: first Down -> index 2" "grepq select 'select: index=2'"
+check "select: second Down -> index 0 (wrap)" "grepq select 'select: index=0'"
+check "select: frame written" "[ -s '$OUT/select.png' ]"
 kill $SPID ${S6PID:-} ${HSPID:-} 2>/dev/null
 trap - EXIT
 
