@@ -351,7 +351,7 @@ fn import_children(doc : @dom.Document, parent : Int, src : @dom.Document, src_p
 
 fn detach_children(doc : @dom.Document, node : Int) -> Unit {
   for k in doc.children(node) {
-    doc.detach(k)
+    doc.remove_subtree(k)
   }
 }
 
@@ -380,7 +380,7 @@ pub fn apply_swap(doc : @dom.Document, target : Int, mode : Int, fragment_html :
       return false
     }
     let after = doc.next_sibling(target)
-    doc.detach(target)
+    doc.remove_subtree(target)
     import_children_before(doc, parent, src, src_body, after)
     true
   }
