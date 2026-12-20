@@ -968,6 +968,20 @@ fn transform_matrix_of(cs : @style.ComputedStyle, vw : Int, vh : Int) -> (@scene
       @css.TransformFunc::RotateX(a) => @scene.mat4_rotate_x(Float::from_double(a))
       @css.TransformFunc::RotateY(a) => @scene.mat4_rotate_y(Float::from_double(a))
       @css.TransformFunc::RotateZ(a) => @scene.mat4_rotate_z(Float::from_double(a))
+      @css.TransformFunc::Skew(x, y) => @scene.mat4_skew(Float::from_double(x), Float::from_double(y))
+      @css.TransformFunc::SkewX(x) => @scene.mat4_skew(Float::from_double(x), 0.0)
+      @css.TransformFunc::SkewY(y) => @scene.mat4_skew(0.0, Float::from_double(y))
+      @css.TransformFunc::Rotate3d(x, y, z, a) => @scene.mat4_rotate_axis(@scene.vec3(Float::from_double(x), Float::from_double(y), Float::from_double(z)), Float::from_double(a))
+      @css.TransformFunc::Matrix(v) => {
+        if v.length() >= 6 {
+          @scene.mat4_from_cols_pub([v[0], v[1], 0.0, 0.0, v[2], v[3], 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, v[4], v[5], 0.0, 1.0])
+        } else {
+          @scene.mat4_identity()
+        }
+      }
+      @css.TransformFunc::Matrix3d(v) => {
+        if v.length() >= 16 { @scene.mat4_from_cols_pub(v) } else { @scene.mat4_identity() }
+      }
       @css.TransformFunc::Perspective(d) => {
         let v = tf_len(d, vw, vh)
         if v > 0.0 { persp = v }

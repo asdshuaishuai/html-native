@@ -393,3 +393,13 @@ test "obj minimal subset parser" {
   let empty = Mesh::from_obj("o nothing\n# only comments\n")
   assert_eq(empty.triangle_count(), 0)
 }
+
+///|
+test "skew/matrix transform helpers" {
+  let sk = mat4_skew(45.0, 0.0)
+  let p = sk.transform_point(vec3(0.0, 1.0, 0.0))
+  assert_true(near(p.x, 1.0, 0.001) && near(p.y, 1.0, 0.001))
+  let m = mat4_from_cols_pub([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 0.0, 1.0])
+  let q = m.transform_point(vec3(1.0, 2.0, 0.0))
+  assert_true(near(q.x, 11.0, 0.001) && near(q.y, 22.0, 0.001))
+}

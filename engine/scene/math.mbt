@@ -201,6 +201,24 @@ pub fn mat4_rotate_z(deg : Float) -> Mat4 {
   )
 }
 
+/// 2D 斜切（skewX/skewY，角度制）：x' = x + tan(ax)*y，y' = tan(ay)*x + y。
+pub fn mat4_skew(x_deg : Float, y_deg : Float) -> Mat4 {
+  let tx = @math.tanf(x_deg * 0.017453292519943295)
+  let ty = @math.tanf(y_deg * 0.017453292519943295)
+  mat4_from_cols(1.0, ty, 0.0, 0.0, tx, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+}
+
+/// 从列主序 16 值构造矩阵（CSS matrix3d 顺序；matrix(a,b,c,d,e,f) 由调用方展开）。
+pub fn mat4_from_cols_pub(vals : Array[Double]) -> Mat4 {
+  let m : FixedArray[Float] = FixedArray::make(16, 0.0)
+  let mut i = 0
+  while i < 16 && i < vals.length() {
+    m[i] = Float::from_double(vals[i])
+    i += 1
+  }
+  { m }
+}
+
 /// 绕任意轴旋转（度；轴自动归一化）。
 pub fn mat4_rotate_axis(axis : Vec3, deg : Float) -> Mat4 {
   let a = axis.normalize()

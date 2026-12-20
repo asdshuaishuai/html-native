@@ -4,7 +4,7 @@
 
 ## 1. 已实现
 - `paint_node` 在普通元素绘制前检测 `cs.transform` 非空（排除 `hn-mesh`/`hn-scene`；`.tilt-card` 特例在更早分支保持）：
-  - `transform_matrix_of`：`translate/X/Y/Z/3d`、`scale/X/Y/Z/3d`、`rotate/X/Y/Z`、`perspective()`（设置透视距离）；按 CSS 列表左乘组合；`transform-origin`（px/%）按盒尺寸解析；`skew`/`rotate3d`/`matrix`/`matrix3d` 暂忽略。
+  - `transform_matrix_of`：`translate/X/Y/Z/3d`、`scale/X/Y/Z/3d`、`rotate/X/Y/Z`、`rotate3d(axis,angle)`、`skew/skewX/skewY`、`matrix(a,b,c,d,e,f)`、`matrix3d(16)`、`perspective()`（设置透视距离）；按 CSS 列表左乘组合；`transform-origin`（px/%）按盒尺寸解析；`mat4_skew`/`mat4_from_cols_pub` 在 scene 数学层。
   - `shift_layout_subtree`：遍历元素子树，把 `boxes`/`text_runs`/`inline_boxes` 平移到局部坐标（0,0）并重建 `runs_by_node`/`inline_boxes_by_node`；子节点内容（文本/渐变/边框/阴影/圆角/图片/嵌套元素）在临时 Canvas（b.w×b.h）内用原绘制管线光栅化。
   - `render_css_image_layer`（`engine/scene/css3d.mbt`）：把离屏图层按 `css_layer_matrix`（透视 + 变换 + origin）投影为透视校正四边形合成回主画布；perspective origin 取元素盒中心；`transform_guard` 防止对同一节点递归。
   - 嵌套变换：临时绘制期间子元素若也有 transform 会各自走图层；`use_cache=false` 避免临时画布污染缓存。
@@ -19,7 +19,7 @@
 - **深度排序**：仅对 `transform-style: preserve-3d` 父元素的直接子元素按中心 depth 排序；无 z-buffer/平面相交拆分、无嵌套 preserve-3d 层级合成、`backface-visibility` 忽略；非 preserve-3d 仍按 DOM 顺序；命中/悬停不按深度排序（逆 DOM 序）。
 - **离屏裁剪**：临时画布大小 = 元素盒，元素溢出（阴影/子元素超出盒）会被裁剪；动画/过渡不自动驱动 transform（静态计算；`@keyframes` 变换未接入图层）；`filter`/`opacity` 仍按元素层处理。
 - 性能：每个 transform 元素每帧临时 Canvas + 透视合成；未缓存；大页面需后续缓存/脏区（性能门未过）。
-- 未支持：`skew`/`rotate3d`/`matrix*`、`transform-origin` 的 z、`backface-visibility`、3D 深度缓冲与 z 排序、transform 动画/过渡。
+- 未支持：`transform-origin` 的 z、`backface-visibility`、3D 深度缓冲与 z 排序、transform 动画/过渡。
 
 ## 3. M4 剩余
 - 3D 命中/深度排序/`preserve-3d` 与父级透视传递；性能 60fps；Linux/Windows 宿主；纯 wasm 文本栈；C99 切换门禁/`.hnapp`/签名；M3 剩余见 `docs/phase1-network-agent.md` §5。
