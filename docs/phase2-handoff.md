@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第七十八轮续作更新**：混合 LTR/RTL 片段反转（LTR 基序下连续 RTL 片段逆序；`demos/rtl-mixed.html`；gate 34/34）；完整 UAX#9/阿拉伯 contextual shaping 仍未做。
+>
 > **2026-12-20 第七十七轮续作更新**：daemon `eval` 增加 `.value`（引擎 `publish_values` 快照：input value/textarea 文本/select 选中项；`document.getElementById("q").value`；e2e 23/23、hx 65/65；hx-test-get 页面增加 `#q` input）。
 >
 > **2026-12-20 第七十六轮续作更新**：全量验证（native 123、hx 65、font gate 32、daemon 13 套、window 146+114、net 252、bench PASS）；修复 hx keep-alive 检查在二进制 server.log 下用 `grep -a`（全量稳定 0 failed）。

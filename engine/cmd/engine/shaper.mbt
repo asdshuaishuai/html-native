@@ -148,6 +148,39 @@ fn is_rtl_text(text : String) -> Bool {
   has
 }
 
+fn has_rtl_text(text : String) -> Bool {
+  for ch in text {
+    if is_rtl_cp(ch.to_int()) { return true }
+  }
+  false
+}
+
+/// 简化 BiDi：纯 RTL 整段逆序；混合文本按 LTR 基序，反转连续 RTL 片段（不含中性空格）。
+fn visual_items(items : Array[WasmItem], text : String) -> Array[WasmItem] {
+  if items.length() <= 1 { return items }
+  if is_rtl_text(text) {
+    let rev : Array[WasmItem] = []
+    let mut i = items.length() - 1
+    while i >= 0 { rev.push(items[i]); i -= 1 }
+    return rev
+  }
+  let out : Array[WasmItem] = []
+  let mut i = 0
+  while i < items.length() {
+    if is_rtl_cp(items[i].cp) {
+      let mut j = i
+      while j < items.length() && is_rtl_cp(items[j].cp) { j += 1 }
+      let mut k = j - 1
+      while k >= i { out.push(items[k]); k -= 1 }
+      i = j
+    } else {
+      out.push(items[i])
+      i += 1
+    }
+  }
+  out
+}
+
 fn draw_wasm_run(
   canvas : @render.Canvas,
   fonts : Array[@font.Font],
@@ -166,15 +199,8 @@ fn draw_wasm_run(
   let mut prev_fi = -1
   let mut prev_gid = 0
   let items0 = wasm_items(text, fonts, weights, weight)
-  let rtl = is_rtl_text(text)
-  let items : Array[WasmItem] = if rtl {
-    let rev : Array[WasmItem] = []
-    let mut ri = items0.length() - 1
-    while ri >= 0 { rev.push(items0[ri]); ri -= 1 }
-    rev
-  } else {
-    items0
-  }
+  let rtl = has_rtl_text(text)
+  let items = visual_items(items0, text)
   let mut ii = 0
   while ii < items.length() {
     let it = items[ii]
@@ -472,8 +498,8 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let mut prev_gid = 0
     let mut asc = f0.ascent_px(size_d).to_int().max(1)
     let mut desc = f0.descent_px(size_d).to_int().max(0)
-    let items = wasm_items(text, fonts, wasm_font_weights.val, st.font_weight)
-    let rtl = is_rtl_text(text)
+    let items = visual_items(wasm_items(text, fonts, wasm_font_weights.val, st.font_weight), text)
+    let rtl = has_rtl_text(text)
     let mut ii = 0
     while ii < items.length() {
       let it = items[ii]
