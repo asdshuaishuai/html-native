@@ -44,7 +44,7 @@
 | `cd engine && moon test --target native` | **104/104**（M2 89 + net 8 + hx 7） |
 | `spikes/hx/run_e2e.sh --no-build` | **54/54**（sys:// hx 6 场景 + http allow/deny/manifest/redirect/gzip/keep-alive/IPv6 + **https/TLS**（自签 `--tls-insecure` 与默认校验拒绝）+ hx-vals/hx-headers + hn-system deny/路由白名单 + hn-kv deny + 跨进程 store 持久化 + host `--sys-policy` 基线与不可放宽 + `--sys-policy-locked` 仅宿主能力策略 + `--sys-policy-token` 能力令牌） |
 | `bash spikes/net/run_e2e.sh` | **252/252**（C host + MB host 各 126：sys 路由/非法参数/allowlist/HTTP GET/POST/大响应/部分读写/fd 上限/DNS/拒绝；`spikes/net/verify.py`） |
-| `python3 spikes/daemon/run_e2e.py` | **18/18**（`--daemon` stdin JSON-lines：ping/event(坐标/target id)/shot/text/dom/dump/applets/stats/eval 表达式/close + 点击后 hx 换入帧变化） |
+| `python3 spikes/daemon/run_e2e.py` | **21/21**（`--daemon` stdin JSON-lines：ping/event(坐标/target id)/shot/text/dom/dump/applets/stats/eval（表达式 + document.title/body.textContent/getElementById().textContent）/close + 点击后 hx 换入帧变化） |
 | `python3 spikes/daemon/run_multi.py` | **28/28**（`daemon.py` Unix socket 多应用子集：ping/open×2/list/event→hx 换入/event target-id/shot/inline html open+update 重启帧变化/text/dom/dump/stats/eval 表达式/close） |
 | `python3 spikes/daemon/run_resident.py` | **9/9**（resident 登记/截图/daemon 重启自动重开/close 移除 + window resident 创建/重启重开/close） |
 | `python3 spikes/daemon/run_cli.py` | **26/26**（`spikes/daemon/hn` wrapper + `hn_cli.py` agent CLI 子集：默认 socket `~/.html-native/hn-daemon.sock`；C99 风格 open id file、open - stdin HTML、--css 额外 CSS、event --kind/--target、text --element、dump/applets/applet-remove、update path 重启、shot/dom/list/close） |

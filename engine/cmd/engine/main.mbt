@@ -171,6 +171,10 @@ fn main {
   }
   let win_open_ms = if interactive { now_ms() - t_win0 } else { 0 }
   // hx-trigger="load"：装载即执行（在首次样式/布局/绘制之前；换入的 DOM 会参与首帧）。
+  // 发布标题（daemon eval document.title）
+  let title_s = match manifest.get("hn-title") { Some(v) => v; None => "" }
+  let title_b = to_byte_array(title_s)
+  let _ = app_publish_title(title_b, title_b.length())
   let hx_load_changed = hx_run_load(doc)
   if hx_load_changed {
     log_str("hx: load applied")

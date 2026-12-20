@@ -12,7 +12,7 @@
 7. **安全/沙箱**：host 基策略 + `--sys-policy-locked` + `--sys-policy-token` 能力令牌；TLS 加密 socket；capsule HMAC；peer uid + 0600（**通过**；无独立能力句柄对象）。
 
 ## 当前已具备
-- M2/M3/M4 功能切片与测试：native 112、window 146+114、hx 54、net 252、daemon 13 套（e2e 18/multi 28/resident 9/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 16/c99cli 15）、platform stub PASS、bench steady PASS、font e2e + gate 11、bench steady PASS。
+- M2/M3/M4 功能切片与测试：native 112、window 146+114、hx 54、net 252、daemon 13 套（e2e 21/multi 28/resident 9/cli 26/auth 8/policy 3/peer 3/window 14/capsule 23/sign 8/tls 6/applet 16/c99cli 15）、platform stub PASS、bench steady PASS、font e2e + gate 11、bench steady PASS。
 - 纯 wasm 文本默认：内置 Noto Sans SC 子集（Regular/Bold，OFL）、扫描线光栅、kern format 0、fallback 链、CJK、`hn-text=host` 回宿主、gate 20/20。
 - 性能：稳态 12.0ms/帧；典型页首帧 19ms；2000 卡 bench 冷启动 249ms（style 64 / layout 169 / paint 13 + 字体加载）。
 

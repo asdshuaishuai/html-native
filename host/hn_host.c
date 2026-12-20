@@ -233,6 +233,7 @@ typedef struct {
   size_t dom_text_len;
   char *dom_outline;
   size_t dom_outline_len;
+  char *dom_title;
 
   /* M3 audit counters */
   int sys_requests;
@@ -563,6 +564,26 @@ static wasm_trap_t *cb_app_publish_text(void *env, wasmtime_caller_t *caller,
   free(st->dom_text);
   st->dom_text = nt;
   st->dom_text_len = (size_t)len;
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
+static wasm_trap_t *cb_app_publish_title(void *env, wasmtime_caller_t *caller,
+                                         const wasmtime_val_t *args, size_t nargs,
+                                         wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL; size_t mem_size = 0;
+  results[0].kind = WASM_I32; results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size)) return NULL;
+  if (len < 0 || len > 4096 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) return NULL;
+  char *nt = (char *)malloc((size_t)len + 1);
+  if (!nt) return NULL;
+  if (len > 0) memcpy(nt, base + (size_t)ptr, (size_t)len);
+  nt[len] = 0;
+  free(st->dom_title);
+  st->dom_title = nt;
   results[0].of.i32 = 0;
   return NULL;
 }
@@ -910,14 +931,65 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       daemon_respond("{\"ok\":false,\"error\":\"eval: missing js\"}");
       return;
     }
-    char val[128] = {0};
-    if (!eval_expression(js, val, sizeof(val))) {
+    char val[512] = {0};
+    bool handled = true;
+    if (strcmp(js, "document.title") == 0) {
+      snprintf(val, sizeof(val), "%s", st->dom_title ? st->dom_title : "");
+    } else if (strcmp(js, "document.body.textContent") == 0) {
+      if (st->dom_text && strncmp(st->dom_text, "body\t", 5) == 0) {
+        const char *nl = strchr(st->dom_text, '\n');
+        size_t ll = nl ? (size_t)(nl - st->dom_text) : strlen(st->dom_text);
+        if (ll > 5) ll -= 5;
+        if (ll >= sizeof(val)) ll = sizeof(val) - 1;
+        memcpy(val, st->dom_text + 5, ll);
+        val[ll] = 0;
+      }
+    } else if (strncmp(js, "document.getElementById(", 24) == 0) {
+      const char *q = js + 24;
+      char quote = *q;
+      if (quote == '"' || quote == '\'') {
+        q++;
+        const char *endq = strchr(q, quote);
+        char id[128] = {0};
+        if (endq) {
+          size_t il = (size_t)(endq - q);
+          if (il >= sizeof(id)) il = sizeof(id) - 1;
+          memcpy(id, q, il);
+          id[il] = 0;
+        }
+        const char *suffix = endq ? strstr(endq, ".textContent") : NULL;
+        if (id[0] && suffix && st->dom_text) {
+          size_t el = strlen(id);
+          const char *p = st->dom_text;
+          while (*p) {
+            const char *nl = strchr(p, '\n');
+            size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+            if (ll > el + 1 && strncmp(p, id, el) == 0 && p[el] == '\t') {
+              size_t tl = ll - el - 1;
+              if (tl >= sizeof(val)) tl = sizeof(val) - 1;
+              memcpy(val, p + el + 1, tl);
+              val[tl] = 0;
+              break;
+            }
+            if (!nl) break;
+            p = nl + 1;
+          }
+        } else {
+          handled = false;
+        }
+      } else {
+        handled = false;
+      }
+    } else {
+      handled = false;
+    }
+    if (!handled && !eval_expression(js, val, sizeof(val))) {
       daemon_respond("{\"ok\":false,\"error\":\"eval: unsupported expression (M3 subset: arithmetic/strings/comparisons)\"}");
       return;
     }
-    char esc[256];
+    char esc[1024];
     json_escape_into(val, esc, sizeof(esc));
-    char resp[384];
+    char resp[1200];
     snprintf(resp, sizeof(resp), "{\"ok\":true,\"value\":\"%s\"}", esc);
     daemon_respond(resp);
   } else if (strcmp(op, "stats") == 0) {
@@ -3896,6 +3968,8 @@ static int run_guest(hn_host_t *st) {
        true, cb_app_publish_text},
       {"hn:os/app", "publish_dom", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_dom},
+      {"hn:os/app", "publish_title", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
+       cb_app_publish_title},
       {"hn:os/app", "publish_dump", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_dump},
       {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,

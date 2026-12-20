@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第五十四轮续作更新**：daemon `eval` 增加 DOM 查询（`document.title`/`document.body.textContent`/`document.getElementById("id").textContent`；引擎 `publish_title` + text 快照；e2e 21/21、multi 28/28）。
+>
 > **2026-12-20 第五十三轮续作更新**：`backface-visibility: hidden`（变换后法线 z<0 跳过子树；demos/backface.html 截图）。
 >
 > **2026-12-20 第五十二轮续作更新**：表单控件渲染（input value/placeholder、select 首 option、textarea 文本；UA input/textarea 边框/背景/圆角；跳过 select/textarea 子节点重复绘制）；`demos/form.html` + 截图；parity inputs 24.95→24.33%，核心不变。
