@@ -108,6 +108,8 @@ fn draw_wasm_run(
   fonts : Array[@font.Font],
   weights : Array[Int],
   weight : Int,
+  family : String,
+  italic : Bool,
   text : String,
   x : Int,
   baseline : Int,
@@ -151,7 +153,23 @@ fn draw_wasm_run(
           }
         }
       }
-      None => pen += (Float::from_int(fs) * (0.55 : Float)).to_int().max(0)
+      None => {
+        // 字体子集缺字形：回退宿主 CoreText 单字符（同 run 内混排）。
+        match shape_host_text(ch.to_string(), family, fs, weight, italic) {
+          Some(run) => {
+            let mut hpen = pen
+            for g in run.glyphs {
+              match glyph_host(g.font_id, g.glyph_id, fs * 256) {
+                Some(bm) => draw_glyph_bitmap(canvas, bm, hpen + bm.bearing_x + g.x_offset_q8 / 256, baseline - bm.bearing_y, color)
+                None => ()
+              }
+              hpen += g.advance_q8 / 256
+            }
+            pen = hpen
+          }
+          None => pen += (Float::from_int(fs) * (0.55 : Float)).to_int().max(0)
+        }
+      }
     }
   }
 }
@@ -337,7 +355,7 @@ pub fn draw_text_run(
     return
   }
   if wasm_fonts.val.length() > 0 {
-    draw_wasm_run(canvas, wasm_fonts.val, wasm_font_weights.val, cs.font_weight, text, x, baseline, color, fs)
+    draw_wasm_run(canvas, wasm_fonts.val, wasm_font_weights.val, cs.font_weight, cs.font_family, font_italic_of(cs), text, x, baseline, color, fs)
     return
   }
   let mut drew = false
@@ -381,6 +399,8 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
     let mut w = 0.0
     let mut prev_fi = -1
     let mut prev_gid = 0
+    let mut asc = f0.ascent_px(size_d).to_int().max(1)
+    let mut desc = f0.descent_px(size_d).to_int().max(0)
     for ch in text {
       let cp = ch.to_int()
       match wasm_char_info(fonts, wasm_font_weights.val, cp, st.font_weight) {
@@ -392,11 +412,21 @@ pub fn measure_text_styled(text : String, st : @layout.StyleView) -> @layout.Tex
           prev_gid = gid
           w += Float::from_int(a).to_double() * size_d / Float::from_int(f.units_per_em()).to_double()
         }
-        None => w += size_d * 0.55
+        None => {
+          // 字体子集缺字形：用宿主单字符度量（与绘制回退一致）。
+          match shape_host_text(ch.to_string(), st.font_family, fs, st.font_weight, st.font_italic) {
+            Some(run) => {
+              w += Float::from_int((run.total_advance_q8 + 128) / 256).to_double()
+              let ha = (run.ascent_q8 + 128) / 256
+              let hd = (run.descent_q8 + 128) / 256
+              if ha > asc { asc = ha }
+              if hd > desc { desc = hd }
+            }
+            None => w += size_d * 0.55
+          }
+        }
       }
     }
-    let asc = f0.ascent_px(size_d).to_int().max(1)
-    let desc = f0.descent_px(size_d).to_int().max(0)
     return { width: w.to_int().max(0), height: (asc + desc).max(1), ascent: asc, descent: desc }
   }
   if host_text_available() {

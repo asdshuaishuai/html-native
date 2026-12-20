@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第四十七轮续作更新**：默认 Noto 子集缺字回退宿主 CoreText（同 run 混排；`rare.html` 龘；gate 23/23）。
+>
 > **2026-12-20 第四十六轮续作更新**：GPOS kerning（PairPos format 1 显式对 + format 2 class 矩阵；Noto AV -18、slash/igrave 12 测试；engine/font 5/5；native 113）；gate 20/20、bench 稳态 12.25ms/冷启动 278ms、parity 文本感知核心不变。
 >
 > **2026-12-19 第四十五轮续作更新**：全量 `verify_all.sh --no-build` **0 failed**（native 112、window 146+114、hx 54、net 252、daemon 13 套、font e2e + gate 20、platform stub PASS、bench steady PASS）；switch gate 仅 6b（Linux/Windows 真窗口/GPU/HiDPI）FAIL；非门禁剩余：严格对等 0 PASS（信息项）、GPOS/CFF/图集、完整 JS eval、`.hnapp` 最小子集。
