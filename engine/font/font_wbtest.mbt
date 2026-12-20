@@ -128,3 +128,19 @@ test "kern table pair AV negative + measure shorter" {
   let with_kern = f.measure("AV", 16.0)
   assert_true(with_kern < no_kern - 0.01)
 }
+
+///|
+test "GPOS kern: Noto format2 AV (-18) + format1 slash/igrave (12)" {
+  let b = font_test_read_file("../assets/fonts/NotoSansSC-Regular.ttf")
+  if b.length() == 0 {
+    return
+  }
+  let f = Font::parse(b).unwrap()
+  assert_eq(f.kern_cp('A'.to_int(), 'V'.to_int()), -18)
+  assert_eq(f.kern_cp('/'.to_int(), 0xEC), 12)
+  let a = f.advance('A'.to_int()).unwrap()
+  let v = f.advance('V'.to_int()).unwrap()
+  let no_kern = (a + v).to_double() * 16.0 / f.units_per_em().to_double()
+  let with_kern = f.measure("AV", 16.0)
+  assert_true(with_kern < no_kern - 0.01)
+}

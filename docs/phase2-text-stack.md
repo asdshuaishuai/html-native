@@ -14,12 +14,12 @@
 - **开关与门禁**：`<meta name="hn-text" content="wasm|host">`：`wasm` 用 `hn-font` 或内置默认字体（缺则日志并回退 host）；`host` 忽略 `hn-font` 走宿主；未声明时有 `hn-font` 即 wasm，否则 host。`demos/font-wasm/gate.py` 门禁（11/11）：auto/wasm 加载字体、host 不加载；三者文本墨迹存在；wasm vs host 渲染不同（预期栅格/度量差异）；auto == wasm。默认仍是宿主（未带 hn-font 的页面不变）。
 - **已接入引擎（opt-in）**：`<meta name="hn-font" content="Arial.ttf">` → `main` 经 `load_asset` 读字体字节并 `@font.Font::parse` → `shaper.mbt` 的 `wasm_font` 路径：`measure_text_styled` 用字体度量；`draw_text_run` 用 `raster_glyph`（字形缓存 `cp|size`）+ alpha 合成，**不调用宿主 `hn:os/text`**；无 `hn-font` 时默认仍走 CoreText。demo：`demos/font-wasm/demo.html`（app-root `/System/Library/Fonts/Supplemental`，Arial），截图文本正立可读（Hello, Arial — Éé 123 + 两行）；`demos/font-wasm/run_e2e.sh` 校验日志 `text: wasm font loaded: Arial.ttf` + PNG 非空。
   - **CJK**：`demos/font-wasm/cjk.html` 用 `Arial Unicode.ttf`（22MB，app-root `/System/Library/Fonts/Supplemental`）渲染「你好，Arial Unicode — 中文 123」+ 中文说明；`demos/font-wasm/run_e2e.sh` 同时校验 Latin（Arial）与 CJK（Arial Unicode）两例（截图 `screenshots/cjk.png`）；RSS ~127MB（字体 22MB 在 wasm 内存中）。
-  - **kerning（kern format 0）**：`Font::parse` 解析 TrueType `kern` 表（format 0 pair）；`Font::kern/kern_cp` 提供字形对偏移；`measure` 与引擎 wasm 绘制（同字体相邻字符）累加 kerning（px 取整）；测试 Arial `AV` 负值且 `measure("AV",16) < advance(A)+advance(V)`；`engine/font` 4/4。
+  - **kerning（kern format 0 + GPOS PairPos）**：`Font::parse` 解析 TrueType `kern` 表（format 0 pair）与 GPOS `kern` feature（PairPos format 1 显式对 + format 2 class 矩阵；`gpos_c1/gpos_c2/gpos_mat`；kern 表优先，GPOS 补齐）；`Font::kern/kern_cp` 提供字形对偏移；`measure` 与引擎 wasm 绘制（同字体相邻字符）累加 kerning（px 取整）；测试 Arial `AV`、Noto `AV`（-18，format 2）与 `/`+`ì`（12，format 1）；`engine/font` 5/5。
   - **fallback 链**：`hn-font="Arial.ttf, Arial Unicode.ttf"`（`demos/font-wasm/fallback.html`）逐字符选第一个有 advance 的字体：Latin 用 Arial、CJK 用 Arial Unicode；度量/绘制/字形缓存 key 含字体索引；截图 `screenshots/fallback.png`（Hello 世界 — Éé 123）；`run_e2e.sh` 校验三例。
   - 限制：单字体无 fallback（Arial 无 CJK 时缺字形按 0.55×size 前进留空；CJK 需换 Arial Unicode 字体）；无 kerning/整形/hinting；仅 TTF glyf（CFF/OTF 未支持）；每帧按 run 逐字形查缓存/光栅（首帧慢）；字体字节从 app.asset 读取（demo 依赖 macOS 系统 Arial 路径，字体不入库）。
 
 ## 后续（未完成）
-- CFF 轮廓/复合点对齐；GPOS（当前仅 kern format 0）；字形图集（跨帧缓存已做）；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
+- CFF 轮廓/复合点对齐；连字/BiDi；字形图集（跨帧缓存已做）；`GPOS`/kerning/连字/双向；多字体 fallback 与 TTC face 选择；从 `hn:os/app.asset` 加载字体字节；在 wasm 内替换 host text（默认切换 + 对等门禁）。
 - 与宿主 CoreText 的像素/度量差异需单独报告（C99 单 face 整数 advance 口径差异已存在，见 `docs/phase1-text-layout.md` §5）；当前 wasm 路径是 opt-in，不用于对等报告。
 - 复合点对齐、CFF/OTF、kerning/GPOS、fallback、BiDi、hinting、多 face TTC 选择。
 

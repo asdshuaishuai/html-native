@@ -18,6 +18,10 @@ pub(all) struct Font {
   loca_off : Int
   loca_long : Bool
   kern_pairs : Map[Int, Int]
+  gpos_c1 : Map[Int, Int]
+  gpos_c2 : Map[Int, Int]
+  gpos_mat : Map[Int, Int]
+  gpos_on : Bool
 }
 
 fn u8(b : Bytes, o : Int) -> Int {
@@ -95,6 +99,224 @@ fn parse_kern(b : Bytes, off : Int) -> Map[Int, Int] {
   pairs
 }
 
+
+struct GposData {
+  pairs : Map[Int, Int]
+  c1 : Map[Int, Int]
+  c2 : Map[Int, Int]
+  mat : Map[Int, Int]
+  on : Bool
+}
+
+fn parse_coverage(b : Bytes, off : Int) -> Array[Int] {
+  let out : Array[Int] = []
+  if off < 0 || off + 4 > b.length() {
+    return out
+  }
+  let fmt = u16(b, off)
+  if fmt == 1 {
+    let n = u16(b, off + 2)
+    let mut i = 0
+    while i < n && off + 4 + i * 2 + 2 <= b.length() {
+      out.push(u16(b, off + 4 + i * 2))
+      i += 1
+    }
+  } else if fmt == 2 {
+    let n = u16(b, off + 2)
+    let mut i = 0
+    while i < n && off + 4 + i * 6 + 6 <= b.length() {
+      let start = u16(b, off + 4 + i * 6)
+      let end = u16(b, off + 4 + i * 6 + 2)
+      let idx = u16(b, off + 4 + i * 6 + 4)
+      let mut g = start
+      while g <= end && g - start + idx == out.length() {
+        out.push(g)
+        g += 1
+      }
+      i += 1
+    }
+  }
+  out
+}
+
+fn parse_classdef(b : Bytes, off : Int) -> Map[Int, Int] {
+  let m : Map[Int, Int] = Map([])
+  if off < 0 || off + 4 > b.length() {
+    return m
+  }
+  let fmt = u16(b, off)
+  if fmt == 1 {
+    let start = u16(b, off + 2)
+    let n = u16(b, off + 4)
+    let mut i = 0
+    while i < n && off + 6 + i * 2 + 2 <= b.length() {
+      m.set(start + i, u16(b, off + 6 + i * 2))
+      i += 1
+    }
+  } else if fmt == 2 {
+    let n = u16(b, off + 2)
+    let mut i = 0
+    while i < n && off + 4 + i * 6 + 6 <= b.length() {
+      let start = u16(b, off + 4 + i * 6)
+      let end = u16(b, off + 4 + i * 6 + 2)
+      let cl = u16(b, off + 4 + i * 6 + 4)
+      let mut g = start
+      while g <= end {
+        m.set(g, cl)
+        g += 1
+      }
+      i += 1
+    }
+  }
+  m
+}
+
+fn gpos_value_size(fmt : Int) -> Int {
+  let mut n = 0
+  let mut i = 0
+  while i < 8 {
+    if (fmt & (1 << i)) != 0 { n += 1 }
+    i += 1
+  }
+  n * 2
+}
+
+fn gpos_xadvance(b : Bytes, pos : Int, fmt : Int) -> Int {
+  if (fmt & 4) == 0 {
+    return 0
+  }
+  let mut off = 0
+  if (fmt & 1) != 0 { off += 2 }
+  if (fmt & 2) != 0 { off += 2 }
+  i16(b, pos + off)
+}
+
+fn parse_gpos(b : Bytes, gpos_off : Int) -> GposData {
+  let pairs : Map[Int, Int] = Map([])
+  let c1 : Map[Int, Int] = Map([])
+  let c2 : Map[Int, Int] = Map([])
+  let mat : Map[Int, Int] = Map([])
+  let mut on = false
+  if gpos_off < 0 || gpos_off + 10 > b.length() {
+    return { pairs, c1, c2, mat, on }
+  }
+  let feat_list = gpos_off + u16(b, gpos_off + 6)
+  let lookup_list = gpos_off + u16(b, gpos_off + 8)
+  if feat_list + 2 > b.length() || lookup_list + 2 > b.length() {
+    return { pairs, c1, c2, mat, on }
+  }
+  let fcount = u16(b, feat_list)
+  let kern_tag = tag('k', 'e', 'r', 'n')
+  let lookup_indices : Array[Int] = []
+  let mut fi = 0
+  while fi < fcount && feat_list + 2 + fi * 6 + 6 <= b.length() {
+    let rec = feat_list + 2 + fi * 6
+    if tag_at(b, rec) == kern_tag {
+      let foff = feat_list + u16(b, rec + 4)
+      if foff + 4 <= b.length() {
+        let lcount = u16(b, foff + 2)
+        let mut li = 0
+        while li < lcount && foff + 4 + li * 2 + 2 <= b.length() {
+          lookup_indices.push(u16(b, foff + 4 + li * 2))
+          li += 1
+        }
+      }
+    }
+    fi += 1
+  }
+  let lcount = u16(b, lookup_list)
+  for idx in lookup_indices {
+    if idx >= lcount {
+      continue
+    }
+    let loff = lookup_list + u16(b, lookup_list + 2 + idx * 2)
+    if loff + 6 > b.length() {
+      continue
+    }
+    let ltype = u16(b, loff)
+    if ltype != 2 {
+      continue
+    }
+    let scount = u16(b, loff + 4)
+    let mut si = 0
+    while si < scount && loff + 6 + si * 2 + 2 <= b.length() {
+      let soff = loff + u16(b, loff + 6 + si * 2)
+      if soff + 8 > b.length() {
+        si += 1
+        continue
+      }
+      let fmt = u16(b, soff)
+      let cov_off = soff + u16(b, soff + 2)
+      let vf1 = u16(b, soff + 4)
+      let vf2 = u16(b, soff + 6)
+      let sz1 = gpos_value_size(vf1)
+      let sz2 = gpos_value_size(vf2)
+      if fmt == 1 && soff + 10 <= b.length() {
+        let psc = u16(b, soff + 8)
+        let cov = parse_coverage(b, cov_off)
+        let mut pi = 0
+        while pi < psc && pi < cov.length() && soff + 10 + pi * 2 + 2 <= b.length() {
+          let poff = soff + u16(b, soff + 10 + pi * 2)
+          if poff + 2 <= b.length() {
+            let np = u16(b, poff)
+            let mut pos = poff + 2
+            let mut j = 0
+            while j < np && pos + 2 + sz1 + sz2 <= b.length() {
+              let g2 = u16(b, pos)
+              let v1 = gpos_xadvance(b, pos + 2, vf1)
+              if v1 != 0 {
+                let key = (cov[pi] << 16) | g2
+                match pairs.get(key) {
+                  Some(_) => ()
+                  None => pairs.set(key, v1)
+                }
+              }
+              pos += 2 + sz1 + sz2
+              j += 1
+            }
+          }
+          pi += 1
+        }
+        on = true
+      } else if fmt == 2 && soff + 16 <= b.length() {
+        let cd1 = soff + u16(b, soff + 8)
+        let cd2 = soff + u16(b, soff + 10)
+        let c1n = u16(b, soff + 12)
+        let c2n = u16(b, soff + 14)
+        let cov = parse_coverage(b, cov_off)
+        let m1 = parse_classdef(b, cd1)
+        let m2 = parse_classdef(b, cd2)
+        for g in cov {
+          match m1.get(g) {
+            Some(cl) => c1.set(g, cl)
+            None => c1.set(g, 0)
+          }
+        }
+        for (g, cl) in m2 {
+          c2.set(g, cl)
+        }
+        let mut pos = soff + 16
+        let mut i = 0
+        while i < c1n {
+          let mut j = 0
+          while j < c2n && pos + sz1 + sz2 <= b.length() {
+            let v1 = gpos_xadvance(b, pos, vf1)
+            if v1 != 0 {
+              mat.set((i << 16) | j, v1)
+            }
+            pos += sz1 + sz2
+            j += 1
+          }
+          i += 1
+        }
+        on = true
+      }
+      si += 1
+    }
+  }
+  { pairs, c1, c2, mat, on }
+}
+
 fn pick_cmap(b : Bytes, off : Int) -> (Int, Int) {
   // 返回 (subtable offset, format)；优先 format 12，其次 format 4，再次 format 0。
   let n = u16(b, off + 2)
@@ -155,6 +377,14 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
   let glyf = find_table(bytes, base, tag('g', 'l', 'y', 'f'))
   let loca = find_table(bytes, base, tag('l', 'o', 'c', 'a'))
   let kern = find_table(bytes, base, tag('k', 'e', 'r', 'n'))
+  let gpos = parse_gpos(bytes, find_table(bytes, base, tag('G', 'P', 'O', 'S')))
+  let kern_pairs = parse_kern(bytes, kern)
+  for (k, v) in gpos.pairs {
+    match kern_pairs.get(k) {
+      Some(_) => ()
+      None => kern_pairs.set(k, v)
+    }
+  }
   if head < 0 || hhea < 0 || maxp < 0 || hmtx < 0 || cmap < 0 {
     return None
   }
@@ -192,7 +422,11 @@ pub fn Font::parse(bytes : Bytes) -> Font? {
     glyf_off: glyf,
     loca_off: loca,
     loca_long,
-    kern_pairs: parse_kern(bytes, kern),
+    kern_pairs,
+    gpos_c1: gpos.c1,
+    gpos_c2: gpos.c2,
+    gpos_mat: gpos.mat,
+    gpos_on: gpos.on,
   })
 }
 
@@ -307,7 +541,25 @@ pub fn Font::advance(self : Font, cp : Int) -> Int? {
 pub fn Font::kern(self : Font, g1 : Int, g2 : Int) -> Int {
   match self.kern_pairs.get((g1 << 16) | g2) {
     Some(v) => v
-    None => 0
+    None => {
+      if self.gpos_on {
+        match self.gpos_c1.get(g1) {
+          Some(c1) => {
+            let c2 = match self.gpos_c2.get(g2) {
+              Some(v) => v
+              None => 0
+            }
+            match self.gpos_mat.get((c1 << 16) | c2) {
+              Some(v) => v
+              None => 0
+            }
+          }
+          None => 0
+        }
+      } else {
+        0
+      }
+    }
   }
 }
 
