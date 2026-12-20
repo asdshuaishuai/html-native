@@ -180,6 +180,7 @@ fn main {
     log_str("hx: load applied")
   }
   publish_dom_text(doc)
+  publish_dom_values(doc)
   publish_dom_outline(doc)
   let canvas = @render.Canvas::new(w, h)
   let images : Map[String, @render.Image] = Map([])
@@ -257,6 +258,7 @@ fn main {
       active = -1
       focused = -1
       publish_dom_text(doc)
+  publish_dom_values(doc)
   publish_dom_outline(doc)
     }
     next_hx_due = hx_next
@@ -349,6 +351,7 @@ fn main {
                 active = -1
                 focused = -1
                 publish_dom_text(doc)
+  publish_dom_values(doc)
   publish_dom_outline(doc)
               }
             }

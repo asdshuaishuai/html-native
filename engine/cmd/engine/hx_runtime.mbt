@@ -756,6 +756,47 @@ pub fn publish_dom_text(doc : @dom.Document) -> Unit {
   let _ = app_publish_text(b, b.length())
 }
 
+pub fn publish_dom_values(doc : @dom.Document) -> Unit {
+  let sb = StringBuilder()
+  for id in doc.elements() {
+    match doc.get_attr(id, "id") {
+      Some(v) =>
+        if v != "" {
+          let tag = doc.tag(id)
+          if tag == "input" || tag == "textarea" || tag == "select" {
+            let mut val = ""
+            if tag == "input" {
+              val = attr_str(doc, id, "value")
+            } else if tag == "textarea" {
+              let t = doc.text_content(id)
+              val = if t != "" { t } else { attr_str(doc, id, "value") }
+            } else {
+              let mut opt = -1
+              for k in doc.children(id) {
+                if doc.is_element(k) && doc.tag(k) == "option" {
+                  if opt < 0 { opt = k }
+                  if doc.has_attr(k, "selected") { opt = k; break }
+                }
+              }
+              if opt >= 0 {
+                val = match doc.get_attr(opt, "value") { Some(x) => x; None => doc.text_content(opt) }
+              }
+            }
+            sb.write_string(v)
+            sb.write_string("\t")
+            sb.write_string(sanitize_text(val))
+            sb.write_string("\n")
+          }
+        }
+      None => ()
+    }
+  }
+  let s = sb.to_string()
+  if s.length() > 200000 { return }
+  let b = to_byte_array(s)
+  let _ = app_publish_values(b, b.length())
+}
+
 fn sanitize_text(s : String) -> String {
   let sb = StringBuilder()
   for ch in s {

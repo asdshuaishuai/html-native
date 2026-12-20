@@ -234,6 +234,7 @@ typedef struct {
   char *dom_outline;
   size_t dom_outline_len;
   char *dom_title;
+  char *dom_values;
 
   /* M3 audit counters */
   int sys_requests;
@@ -583,7 +584,28 @@ static wasm_trap_t *cb_app_publish_title(void *env, wasmtime_caller_t *caller,
   if (len > 0) memcpy(nt, base + (size_t)ptr, (size_t)len);
   nt[len] = 0;
   free(st->dom_title);
+  free(st->dom_values);
   st->dom_title = nt;
+  results[0].of.i32 = 0;
+  return NULL;
+}
+
+static wasm_trap_t *cb_app_publish_values(void *env, wasmtime_caller_t *caller,
+                                         const wasmtime_val_t *args, size_t nargs,
+                                         wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t ptr = args[0].of.i32, len = args[1].of.i32;
+  uint8_t *base = NULL; size_t mem_size = 0;
+  results[0].kind = WASM_I32; results[0].of.i32 = HN_ERR_BAD_BUF;
+  if (!caller_memory(caller, &base, &mem_size)) return NULL;
+  if (len < 0 || len > 262144 || ptr < 0 || (len > 0 && !range_ok(mem_size, ptr, len))) return NULL;
+  char *nv = (char *)malloc((size_t)len + 1);
+  if (!nv) return NULL;
+  if (len > 0) memcpy(nv, base + (size_t)ptr, (size_t)len);
+  nv[len] = 0;
+  free(st->dom_values);
+  st->dom_values = nv;
   results[0].of.i32 = 0;
   return NULL;
 }
@@ -957,10 +979,12 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
           memcpy(id, q, il);
           id[il] = 0;
         }
-        const char *suffix = endq ? strstr(endq, ".textContent") : NULL;
-        if (id[0] && suffix && st->dom_text) {
+        const char *tc = endq ? strstr(endq, ".textContent") : NULL;
+        const char *vl = endq ? strstr(endq, ".value") : NULL;
+        const char *snap = tc ? st->dom_text : (vl ? st->dom_values : NULL);
+        if (id[0] && (tc || vl) && snap) {
           size_t el = strlen(id);
-          const char *p = st->dom_text;
+          const char *p = snap;
           while (*p) {
             const char *nl = strchr(p, '\n');
             size_t ll = nl ? (size_t)(nl - p) : strlen(p);
@@ -3970,6 +3994,8 @@ static int run_guest(hn_host_t *st) {
        cb_app_publish_dom},
       {"hn:os/app", "publish_title", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_title},
+      {"hn:os/app", "publish_values", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
+       cb_app_publish_values},
       {"hn:os/app", "publish_dump", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_dump},
       {"hn:os/text", "available", {0, 0, 0, 0}, 0, WASM_I32, true,

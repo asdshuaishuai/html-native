@@ -128,6 +128,7 @@
 
 | import | 签名（wasm） | 说明 |
 |---|---|---|
+| `hn:os/app` `publish_values` | `(ptr, len) -> i32` | 引擎发布表单值快照（id\tvalue；daemon `eval .value`；≤256KiB） |
 | `hn:os/app` `publish_title` | `(ptr, len) -> i32` | 引擎发布文档标题（daemon `eval document.title`；≤4KiB） |
 | `hn:os/app` `publish_text` | `(ptr, len) -> i32` | 引擎发布 DOM 文本快照（首行 `body\t...`，随后每个带 id 元素 `id\ttext`；供 daemon `text` op；≤256KiB） |
 | `hn:os/app` `publish_dom` | `(ptr, len) -> i32` | 引擎发布 DOM 轮廓（每行 `tag#id`，无 id 仅 tag；≤1000 元素；供 daemon `dom` op） |

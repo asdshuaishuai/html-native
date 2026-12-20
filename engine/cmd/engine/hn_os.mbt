@@ -162,3 +162,7 @@ pub fn net_gunzip(data : FixedArray[Byte], len : Int32, out : FixedArray[Byte], 
 #unsafe_skip_stub_check
 #borrow(data)
 pub fn app_publish_title(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_title"
+
+#unsafe_skip_stub_check
+#borrow(data)
+pub fn app_publish_values(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_values"
