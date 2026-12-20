@@ -2,6 +2,8 @@
 
 > **2026-12-19 续作更新**：纯 wasm 文本已增加 CJK demo（`demos/font-wasm/cjk.html`，Arial Unicode 22MB）与 fallback 链（`fallback.html`，Arial → Arial Unicode；`run_e2e.sh` 校验三例）；纯 wasm 文本支持 kern format 0、`hn-text=wasm|host` 开关与 gate.py 门禁（11/11）；daemon 已支持 `text`/`dom`/`stats`/`resident`、token 鉴权与多客户端、`hn_cli.py`；host `--sys-policy` 基策略 + guest 只能收窄（host 11/11、multi 24/24）；host `--sys-policy` 基策略 + guest 只能收窄（hx 37/37，含 hn-kv/clipboard/notify 独立开关）；hx-vals/hx-headers 已实现。其余未完成项见 §4。
 >
+> **2026-12-20 第六十七轮续作更新**：flex-wrap column（`layout_flex_wrap_cols`，固定高容器按列分行）+ row `wrap-reverse`（行序反转）；layout 28/28、window 146+114、bench 12.75ms、parity 核心不变。
+>
 > **2026-12-20 第六十六轮续作更新**：wasm shaped-item 缓存（text|weight → items，上限 4096；连字/字重/字体选择复用；native 120、bench 稳态 12.75ms）。
 >
 > **2026-12-20 第六十五轮续作更新**：**GSUB 连字**（liga/rlig LookupType 4；`Font::ligature` 最长匹配；wasm measure/draw 同字体连续字形替换；STIX fi/fl/ffi；font 8/8、native 120、run_e2e 7 例）；BiDi/复杂 shaping 仍未做。
@@ -181,7 +183,7 @@
 - **P0-文本质量**：CFF CID（PingFang 等）、连字/BiDi、字形图集（当前每字形缓存 + 上限）。
 - **P0-严格对等**：严格 C99 像素对等 0 PASS（C99 FreeType 单 face/整数 advance 无 shaping vs 本引擎 CoreText/Noto；仅信息项，门禁采用文本感知核心）。
 - **P0-协议细节**：`eval` 仅表达式子集（无 JS 运行时）；`.hnapp` 为最小子集（无完整 C99 schema/历史回放/能力图逐字节）；`applets` 无安装/删除外 C99 行为细节。
-- **P1**：3D 跨层 z-buffer/平面相交、transform 动画/过渡（嵌套 preserve-3d/backface/transform-origin z/skew/matrix/rotate3d 已做）；DOM 节点真删除（arena 仍保留）、input 交互/键入；flex-wrap column/wrap-reverse（row wrap 已做）；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
+- **P1**：3D 跨层 z-buffer/平面相交、transform 动画/过渡（嵌套 preserve-3d/backface/transform-origin z/skew/matrix/rotate3d 已做）；DOM 节点真删除（arena 仍保留）、input 交互/键入；ui-kit/image-lab GIF/Lottie/表单控件对等差异；SSE/WS；非交互一次性渲染的 hx 仍同步（交互模式异步）。
 
 ## 5. 复现命令
 ```

@@ -813,3 +813,15 @@ test "layout flex: wrap rows (row wrap)" {
   w_assert_box(w_box(layout, w_id(doc, "b")), 40, 0, 40, 10)
   w_assert_box(w_box(layout, w_id(doc, "c")), 0, 10, 40, 10)
 }
+
+///|
+test "layout flex: column wrap + wrap-reverse row" {
+  let doc = w_doc("<body><div id=\"col\" display=\"flex\" dir=\"column\" w=\"100\" h=\"100\" wrap=\"wrap\" gap=\"0\"><div id=\"a\" w=\"20\" h=\"40\"></div><div id=\"b\" w=\"20\" h=\"40\"></div><div id=\"c\" w=\"20\" h=\"40\"></div></div><div id=\"rev\" display=\"flex\" w=\"100\" h=\"100\" wrap=\"wrap-reverse\" gap=\"0\"><div id=\"d\" w=\"40\" h=\"10\"></div><div id=\"e\" w=\"40\" h=\"10\"></div><div id=\"f\" w=\"40\" h=\"10\"></div></div></body>")
+  let layout = w_layout(doc, 200, 100)
+  w_assert_box(w_box(layout, w_id(doc, "a")), 0, 0, 20, 40)
+  w_assert_box(w_box(layout, w_id(doc, "b")), 0, 40, 20, 40)
+  w_assert_box(w_box(layout, w_id(doc, "c")), 20, 0, 20, 40)
+  w_assert_box(w_box(layout, w_id(doc, "d")), 0, 110, 40, 10)
+  w_assert_box(w_box(layout, w_id(doc, "e")), 40, 110, 40, 10)
+  w_assert_box(w_box(layout, w_id(doc, "f")), 0, 100, 40, 10)
+}
