@@ -203,6 +203,11 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## `text-overflow: ellipsis` 文本截断省略号（2026-12-25）
+
+`ComputedStyle.text_overflow` 原本已解析但未在绘制时生效。现在普通文本 run 绘制时检查父元素 `text-overflow`：当父元素声明 `text-overflow: ellipsis` 且该文本 run 宽度超出父块内容可用宽度（扣除 padding）时，通过**二分查找**找到能连同 `"…"` 一起放进剩余宽度的最长码点前缀，绘制为 `前缀 + "…"`；不溢出的文本走原路径（零像素变化、零额外测量开销）。
+验证：`spikes/interaction/run_ellipsis_e2e.py`（3/3，已纳入 `verify_all.sh`）——验证省略号墨迹出现在容器右内边界内侧、`ellipsis` 与 `clip` 输出不同、未溢出短文本在两种模式下逐像素完全一致。已知范围：针对父块内单行/不自动换行（如 `white-space: nowrap`）场景，多行自动换行文本的逐行末行截断暂未覆盖。
+
 ## 剪贴板三件套（`Cmd+X/C/V`）与拖拽 / Shift 选区（2026-12-25）
 
 - **输入框鼠标拖拽选区**：在输入框内按住拖动选择任意片段，输入文字或粘贴可直接替换选区；

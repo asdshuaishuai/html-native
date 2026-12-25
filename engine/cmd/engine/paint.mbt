@@ -1223,7 +1223,37 @@ fn paint_node(
             continue
           }
           paint_ops.val += 1
-          draw_text_run(canvas, r.text, r.x, r.baseline, pcs)
+          let pnode = doc.parent(node)
+          let mut drawn_ellipsis = false
+          if pcs.text_overflow.to_string() == "ellipsis" && pnode >= 0 {
+            match layout.boxes.get(pnode) {
+              Some(pb) => {
+                let pls = to_layout_style(pcs, pb.w.max(1), pb.h.max(1))
+                let avail_w = pb.w - pls.padding_left - pls.padding_right
+                let rem_w = avail_w - (r.x - (pb.x + pls.padding_left))
+                if r.width > rem_w && rem_w > 0 {
+                  let ell_w = measure_text_styled("…", to_layout_style(pcs, pb.w.max(1), pb.h.max(1))).width
+                  let sv_m = to_layout_style(pcs, pb.w.max(1), pb.h.max(1))
+                  let mut lo = 0
+                  let mut hi = @text.text_char_count(r.text)
+                  if ell_w < rem_w {
+                    while lo < hi {
+                      let mid = (lo + hi + 1) / 2
+                      let mw = measure_text_styled(@text.text_prefix_chars(r.text, mid), sv_m).width + ell_w
+                      if mw <= rem_w { lo = mid } else { hi = mid - 1 }
+                    }
+                  }
+                  let short_txt = @text.text_prefix_chars(r.text, lo) + "…"
+                  draw_text_run(canvas, short_txt, r.x, r.baseline, pcs)
+                  drawn_ellipsis = true
+                }
+              }
+              None => ()
+            }
+          }
+          if !drawn_ellipsis {
+            draw_text_run(canvas, r.text, r.x, r.baseline, pcs)
+          }
         }
         return
       }
