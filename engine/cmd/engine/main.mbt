@@ -291,6 +291,8 @@ fn main {
   publish_dom_outline(doc)
     }
     next_hx_due = hx_next
+    let tt_due = should_redraw_for_tooltip(doc, hovered)
+    if tt_due { dirty = true }
     if dirty || animated {
       let tf0 = now_ms()
       let anim_ms = now_ms() - anim_start

@@ -40,6 +40,7 @@ run text_selection_e2e python3 spikes/interaction/run_text_selection_e2e.py
 run input_selection_e2e python3 spikes/interaction/run_input_selection_e2e.py
 run clipboard_keys_e2e python3 spikes/interaction/run_clipboard_keys_e2e.py
 run ellipsis_e2e python3 spikes/interaction/run_ellipsis_e2e.py
+run progress_tooltip_e2e python3 spikes/interaction/run_progress_tooltip_e2e.py
 run ime_e2e python3 spikes/interaction/run_ime_e2e.py
 run caret_e2e python3 spikes/interaction/run_caret_e2e.py
 run pipe_cache_ab python3 spikes/interaction/run_pipe_cache_ab.py

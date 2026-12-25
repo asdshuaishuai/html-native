@@ -188,7 +188,7 @@ fn clamp_dim(v : Int, mn : Int, mx : Int) -> Int {
 }
 
 fn is_replaced(tag : String) -> Bool {
-  tag == "img" || tag == "hn-mesh" || tag == "hn-scene" || tag == "canvas" || tag == "video"
+  tag == "img" || tag == "hn-mesh" || tag == "hn-scene" || tag == "canvas" || tag == "video" || tag == "progress"
 }
 
 fn parse_int_prefix(s : String, fallback : Int) -> Int {
@@ -241,6 +241,8 @@ fn replaced_size(doc : @dom.Document, node : Int, st : StyleView) -> (Int, Int) 
     (300, 150)
   } else if tag == "video" {
     (320, 180)
+  } else if tag == "progress" {
+    (160, 16)
   } else {
     (0, 0)
   }

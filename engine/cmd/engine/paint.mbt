@@ -1279,6 +1279,36 @@ fn paint_node(
   if paint_skip_tex_sources.val && is_tex_source_ref(doc, node) {
     return
   }
+  if tag == "progress" {
+    let pb_opt = layout.boxes.get(node)
+    match pb_opt {
+      Some(pb) => {
+        if pb.w > 0 && pb.h > 0 {
+          let mx_s = attr_str(doc, node, "max")
+          let vl_s = attr_str(doc, node, "value")
+          let mut mx : Float = 1.0
+          let mut vl : Float = 0.0
+          if mx_s != "" { let v = parse_float_simple(mx_s); if v > 0.0 { mx = v } }
+          if vl_s != "" { vl = parse_float_simple(vl_s) }
+          if vl < 0.0 { vl = 0.0 }
+          if vl > mx { vl = mx }
+          let frac = (vl / mx).max(0.0).min(1.0)
+          let fx = Float::from_int(pb.x)
+          let fy = Float::from_int(pb.y)
+          let fw = Float::from_int(pb.w)
+          let fh = Float::from_int(pb.h)
+          let rad = Float::from_int((pb.h / 2).min(8))
+          canvas.fill_round_rect(fx, fy, fw, fh, rad, @render.rgba(44, 55, 80, 255))
+          let fw_fill = fw * frac
+          if fw_fill > 1.0 {
+            canvas.fill_round_rect(fx, fy, fw_fill, fh, rad, @render.rgba(59, 130, 246, 255))
+          }
+        }
+      }
+      None => ()
+    }
+    return
+  }
   if tag == "head" || tag == "style" || tag == "script" || tag == "meta" || tag == "title" || tag == "link" || tag == "include" {
     return
   }
@@ -1725,8 +1755,38 @@ fn paint_document(
   draw_selection_overlay(doc, layout, canvas)
   draw_scrollbars(doc, layout, style_map, canvas)
   paint_select_popup(doc, style_map, layout, canvas, vw, vh)
+  let hov_tt = match hover_id { Some(h) => h; None => -1 }
+  paint_hover_tooltip(doc, hov_tt, layout, canvas, vw, vh)
   // 发布近似绘制操作计数（daemon dump / CLI 健康自检；非 display list 精确指令数）。
   let s = paint_ops.val.to_string()
   let b = to_byte_array(s)
   let _ = app_publish_dump(b, b.length())
+}
+
+fn parse_float_simple(s : String) -> Float {
+  let str_s = s.trim().to_owned()
+  let mut ip = 0
+  let mut sign = 1
+  let arr = str_s.to_array()
+  let mut i = 0
+  if i < arr.length() && arr[i] == '-' { sign = -1; i += 1 }
+  let mut v : Float = 0.0
+  while i < arr.length() && arr[i] != '.' {
+    let d = arr[i].to_int() - 48
+    if d < 0 || d > 9 { break }
+    v = v * 10.0 + Float::from_int(d)
+    i += 1
+  }
+  let mut scale : Float = 0.1
+  if i < arr.length() && arr[i] == '.' {
+    i += 1
+    while i < arr.length() {
+      let d = arr[i].to_int() - 48
+      if d < 0 || d > 9 { break }
+      v = v + Float::from_int(d) * scale
+      scale = scale * 0.1
+      i += 1
+    }
+  }
+  Float::from_int(sign) * v
 }

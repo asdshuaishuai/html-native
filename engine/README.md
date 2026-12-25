@@ -203,6 +203,12 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 原生 `<progress>` 进度条与悬停 `title` 提示浮层（2026-12-25）
+
+- **`<progress>` 进度条**：`<progress>` 作为原生 replaced 元素参与布局（默认尺寸 160×16px，作者可用 CSS 或 `width`/`height` 覆盖）；绘制时读取 `max`（默认 1）与 `value`（默认 0）计算比例填充圆角进度条，越界值自动截断到 `[0, max]`，不再显示 fallback 占位文本。
+- **悬停 `title` 提示（tooltip）**：鼠标停留在带非空 `title` 属性（或子节点继承最近祖先 `title`）的元素上满 **600ms** 后，在元素下方（空间不足时翻到上方）绘制深色圆角提示框与提示文本（超长自动截断至 80 码点）；鼠标移开或切换悬停目标后自动消失。利用主循环每 250ms 的自然唤醒周期检查 tooltip 到点重绘，不增加常驻空转线程。
+- 验证：`spikes/interaction/run_progress_tooltip_e2e.py`（4/4，已纳入 `verify_all.sh`）——像素测量 200px 进度条在 25% / 75% 下分别填充约 50px / 150px，验证 tooltip 在悬停未满 600ms 时不出现、满后出现、移走后消失。
+
 ## `text-overflow: ellipsis` 文本截断省略号（2026-12-25）
 
 `ComputedStyle.text_overflow` 原本已解析但未在绘制时生效。现在普通文本 run 绘制时检查父元素 `text-overflow`：当父元素声明 `text-overflow: ellipsis` 且该文本 run 宽度超出父块内容可用宽度（扣除 padding）时，通过**二分查找**找到能连同 `"…"` 一起放进剩余宽度的最长码点前缀，绘制为 `前缀 + "…"`；不溢出的文本走原路径（零像素变化、零额外测量开销）。
