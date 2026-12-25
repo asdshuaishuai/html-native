@@ -23,6 +23,120 @@ SUPPORTED_CATALOG_PREFIXES = ("https://a2ui.org/specification/v0_9/catalogs/basi
 DEFAULT_CATALOG = CATALOG_ID
 
 # All 18 official v0.9.1 Basic Catalog components (+ Spacer convenience):
+
+import re
+
+def _fn_bool(val):
+    if isinstance(val, bool): return val
+    if isinstance(val, str): return val.strip().lower() not in ("", "false", "0", "null")
+    return bool(val)
+
+def eval_a2ui_dynamic(v, model, scope=None):
+    """Resolve a DynamicValue: literal, {"path": ...} binding, or {"call": ...} function call."""
+    if isinstance(v, dict):
+        if "path" in v:
+            r = _json_pointer_get(model, v["path"])
+            return r if r is not None else ""
+        if "call" in v:
+            return eval_a2ui_function(v, model, scope or {})
+    return v
+
+def eval_a2ui_function(spec, model, scope):
+    """Evaluate official Basic Catalog functions (14 functions per v0.9.1 catalog.json)."""
+    call = str(spec.get("call", ""))
+    raw_args = spec.get("args") or {}
+    def A(k, default=None):
+        return eval_a2ui_dynamic(raw_args[k], model, scope) if k in raw_args else default
+    if call == "required":
+        v = A("value")
+        return not (v is None or v == "" or (isinstance(v, (list, dict)) and len(v) == 0))
+    if call == "regex":
+        v = A("value", "")
+        pat = A("pattern", "")
+        try:
+            return re.search(str(pat), str(v or "")) is not None
+        except Exception:
+            return False
+    if call == "length":
+        v = A("value", "")
+        try:
+            n = len(v) if v is not None else 0
+        except Exception:
+            n = len(str(v or ""))
+        mn = A("min"); mx = A("max")
+        if mn is not None and mn != "" and n < float(mn): return False
+        if mx is not None and mx != "" and n > float(mx): return False
+        return True
+    if call == "numeric":
+        v = A("value")
+        try:
+            f = float(v)
+        except Exception:
+            return False
+        mn = A("min"); mx = A("max")
+        if mn is not None and mn != "" and f < float(mn): return False
+        if mx is not None and mx != "" and f > float(mx): return False
+        return True
+    if call == "email":
+        v = str(A("value", "") or "")
+        return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v) is not None
+    if call == "and":
+        vals = raw_args.get("values") or []
+        return all(_fn_bool(eval_a2ui_dynamic(x, model, scope)) for x in vals)
+    if call == "or":
+        vals = raw_args.get("values") or []
+        return any(_fn_bool(eval_a2ui_dynamic(x, model, scope)) for x in vals)
+    if call == "not":
+        return not _fn_bool(A("value"))
+    if call == "formatNumber":
+        v = A("value", 0)
+        try:
+            dec = int(A("decimals", 0) or 0)
+            grouping = _fn_bool(A("grouping", True))
+            out = ("{:,.%df}" % max(0, dec)).format(float(v))
+            return out if grouping else out.replace(",", "")
+        except Exception:
+            return str(v or "")
+    if call == "formatCurrency":
+        num = eval_a2ui_function({"call": "formatNumber", "args": raw_args}, model, scope)
+        cur = str(A("currency", "USD") or "USD")
+        sym = {"USD": "$", "CNY": "¥", "EUR": "€", "GBP": "£", "JPY": "¥"}.get(cur, cur + " ")
+        return sym + str(num)
+    if call == "pluralize":
+        try: n = float(A("value", 0) or 0)
+        except Exception: n = 0
+        if n == 0 and raw_args.get("zero") is not None: return str(A("zero"))
+        if n == 1 and raw_args.get("one") is not None: return str(A("one"))
+        if n == 2 and raw_args.get("two") is not None: return str(A("two"))
+        if n in (3, 4, 5) and raw_args.get("few") is not None: return str(A("few"))
+        if raw_args.get("other") is not None: return str(A("other"))
+        return str(A("many", ""))
+    if call == "formatDate":
+        from datetime import datetime
+        raw_v = str(A("value", "") or "")
+        fmt = str(A("format", "yyyy-MM-dd") or "yyyy-MM-dd")
+        pyfmt = (fmt.replace("yyyy", "%Y").replace("MM", "%m").replace("dd", "%d")
+                 .replace("HH", "%H").replace("mm", "%M").replace("ss", "%S"))
+        try:
+            iso = raw_v.replace("Z", "+00:00")
+            return datetime.fromisoformat(iso).strftime(pyfmt)
+        except Exception:
+            return raw_v
+    if call == "formatString":
+        v = str(A("value", "") or "")
+        # Support ${key} placeholders resolved from args[key] bindings, and ${path} model lookups
+        def repl(m):
+            key = m.group(1).strip()
+            if key in scope and not isinstance(scope[key], (dict, list)):
+                return str(scope[key])
+            if key in raw_args:
+                r = A(key)
+                return str(r if r is not None else "")
+            path = key if key.startswith("/") else "/" + key
+            return str(_json_pointer_get(model, path) or "")
+        return re.sub(r"\$\{([^}]+)\}", repl, v)
+    return False  # unknown function fails closed for checks
+
 BASIC_COMPONENTS = {
     "Text", "Image", "Icon", "Video", "AudioPlayer",
     "Row", "Column", "List", "Card", "Tabs", "Modal", "Divider",
@@ -241,12 +355,34 @@ class A2UIAdapter:
             diag_html = '<div class="a2-caption" id="__a2ui_diag">diagnostics: %s</div>' % html.escape("; ".join(st.diagnostics[:3]))
         return ('<!DOCTYPE html><html><head><meta charset="utf-8">'
                 '<meta name="hn-theme" content="dark">'
-                '<meta name="hn-system" content="action">'
+                '<meta name="hn-system" content="action,open">'
                 '<meta name="hn-title" content="%s">'
                 '<style>%s</style></head><body>%s%s%s</body></html>'
                 % (html.escape(st.surface_id), CSS, body, sink, diag_html))
 
+    def _eval_surface_checks(self, st, comp, model=None):
+        model = st.data_model if model is None else model
+        errs = []
+        for rule in (comp.get("checks") or []):
+            cond = eval_a2ui_dynamic(rule.get("condition"), model, {})
+            if not _fn_bool(cond):
+                errs.append(str(rule.get("message", "invalid value")))
+        return (len(errs) == 0, errs)
+
+    def _render_comp_wrapped(self, st, cid, scope, visited, depth):
+        raw = self._render_comp_inner(st, cid, scope, visited, depth)
+        c = st.components.get(cid) or {}
+        if c.get("checks"):
+            show_errs = getattr(st, "check_errors", {}).get(cid) or []
+            msg = show_errs[0] if show_errs else ""
+            dom_err_id = "a2_" + html.escape(cid, quote=True) + "_err"
+            raw += '<div class="a2-check-err" id="%s" style="color:#ff7b7b;font-size:12px;margin-top:2px">%s</div>' % (dom_err_id, html.escape(msg))
+        return raw
+
     def render_component(self, st, cid, scope, visited, depth):
+        return self._render_comp_wrapped(st, cid, scope, visited, depth)
+
+    def _render_comp_inner(self, st, cid, scope, visited, depth):
         if depth > 40:
             return '<div class="a2-placeholder">max depth exceeded</div>'
         if cid in visited:
@@ -354,6 +490,11 @@ class A2UIAdapter:
                 child = '<span>Button</span>'
             variant = c.get("variant", "primary")
             bcls = "a2-btn secondary" if variant == "secondary" else "a2-btn"
+            fc = (c.get("action") or {}).get("functionCall")
+            if fc and fc.get("call") == "openUrl":
+                u = str(eval_a2ui_dynamic((fc.get("args") or {}).get("url", ""), model, scope) or "")
+                from urllib.parse import quote as _q
+                return '<div class="%s" id="%s" hx-get="sys://open?url=%s" hx-target="#__a2ui_sink" hx-swap="innerHTML">%s</div>' % (bcls, dom_id, html.escape(_q(u, safe=""), quote=True), child)
             ev = (c.get("action") or {}).get("event")
             if ev and ev.get("name"):
                 ename = html.escape(str(ev["name"]), quote=True)
@@ -442,6 +583,26 @@ class A2UIAdapter:
         return ""
 
     # ---------------- action outbox (client -> agent) ----------------
+    def validate_surface(self, surface_id):
+        """Evaluate Checkable.checks on all components carrying `checks`; display messages in DOM and return result."""
+        st = self.surfaces.get(surface_id)
+        if not st: return {"ok": False, "error": "unknown surfaceId"}
+        self._resolve_context_with_live_inputs(st, "root", {})
+        if not hasattr(st, "check_errors"): st.check_errors = {}
+        all_ok = True
+        out_errs = {}
+        for cid, comp in st.components.items():
+            if comp.get("checks"):
+                ok_c, errs_c = self._eval_surface_checks(st, comp, st.data_model)
+                if not ok_c:
+                    all_ok = False
+                    out_errs[cid] = errs_c
+                    st.check_errors[cid] = errs_c
+                else:
+                    st.check_errors.pop(cid, None)
+        self._apply_html(st)
+        return {"ok": True, "surfaceId": surface_id, "valid": all_ok, "errors": out_errs}
+
     def drain_actions(self):
         """Pull sys://action entries from each surface's host queue and format v0.9.1 action messages."""
         produced = []
@@ -460,7 +621,28 @@ class A2UIAdapter:
                             c = cc; src = cid; break
                 ev = (c or {}).get("action", {}).get("event", {}) if c else {}
                 raw_ctx = ev.get("context", {}) if isinstance(ev, dict) else {}
+                # Sync live input values into st.data_model first (also used for checks evaluation)
                 resolved_ctx = self._resolve_context_with_live_inputs(st, src, raw_ctx)
+                # Official Checkable.checks gate: when the clicked component (or its ancestor form carrier) fails
+                # checks, suppress the action message to the agent and display check messages in the UI instead.
+                gate_comp = c
+                gate_cid = src
+                if not (gate_comp or {}).get("checks"):
+                    # If button itself has no checks, check ancestor components that carry checks (e.g. enclosing Card/Column with checks)
+                    cur_parent = None
+                    gate_comp = None
+                if gate_comp and gate_comp.get("checks"):
+                    ok_c, errs_c = self._eval_surface_checks(st, gate_comp, st.data_model)
+                    if not hasattr(st, "check_errors"): st.check_errors = {}
+                    if not ok_c:
+                        st.check_errors[gate_cid] = errs_c
+                        self._apply_html(st)
+                        continue  # do not forward action to agent
+                    else:
+                        if st.check_errors:
+                            st.check_errors.clear()
+                            self._apply_html(st)
+
                 msg = {
                     "version": "v0.9",
                     "action": {

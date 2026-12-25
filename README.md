@@ -16,7 +16,7 @@
 - **HTML/CSS 超集渲染 + 纯 wasm 文本栈**：HTML 容错解析、CSS 级联/变量/flex（含 `flex-shrink` 与 `min/max` 尺寸约束）/inline/3D 变换，内置 TTF/CFF/GSUB/GPOS 文本整形与 CJK 字体子集。
 - **2D HTML-in-Canvas（Chrome 157 转正口径）**：`<canvas content="drawable">` + 子元素 `drawable` 属性 + `hn-draw` 放置（2/4/6/8 参），子树独立布局与快照缓存、逆矩阵命中（画布内按钮可更新画布外 DOM、输入框可直接聚焦打字）。
 - **3D HTML 活纹理与多网格场景**：`<hn-mesh hn-tex="#id">` 把 HTML 面板渲染进 3D 空间；`<hn-scene>` 支持普通几何体与多块 HTML 面板混排、共享深度缓冲，点击通过三角形射线求交命中且**不被几何体遮挡时绝不穿透**。
-- **A2UI v0.9.1 生产协议**：支持 `createSurface` / `updateComponents` / `updateDataModel` / `deleteSurface`、JSON Pointer 路径绑定、官方 Basic Catalog 全 18 组件目录（含无 JS 的 `Tabs`、`Modal`、`ChoicePicker`、`Slider` 等）与官方格式 `action` 回传（含点击时的实时输入值）。
+- **A2UI v0.9.1 生产协议**：支持 `createSurface` / `updateComponents` / `updateDataModel` / `deleteSurface`、JSON Pointer 路径绑定、官方 Basic Catalog 全 18 组件目录（含无 JS 的 `Tabs`、`Modal`、`ChoicePicker`、`Slider` 等）、官方 14 个 `functions` 函数库与 `checks` 客户端校验规则（校验失败拦截 action 并在界面显示提示）以及官方格式 `action` 回传（含点击时的实时输入值）。
 - **桌面交互与原生窗口**：滚轮滚动、checkbox/radio/details 默认动作、Tab/Enter 键盘交互、Unicode 码点光标编辑、macOS 中文输入法 IME 组合态与光标候选窗锚点跟随；真窗支持 `text`/`shot`/`event` 观测。
 - **同进程真热更**：`hn update`（及源文件修改）在同一进程与窗口内换页，pid 与窗口句柄不变并保留未声明改动的表单值。
 - **增量样式/布局缓存 + 真实全帧门禁**：2000 卡交互全帧（style+layout+paint+present）P95 从约 253ms 降至约 24ms（有像素级 A/B 一致性对账）。

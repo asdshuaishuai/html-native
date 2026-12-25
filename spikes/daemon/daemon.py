@@ -235,6 +235,10 @@ class Daemon:
         op = req.get("op")
         if self.token and op != "ping" and req.get("token") != self.token:
             return {"ok": False, "error": "unauthorized"}
+        if op == "a2ui_validate":
+            if not hasattr(self, "_a2ui_adapter"):
+                return {"ok": False, "error": "no A2UI surfaces yet"}
+            return self._a2ui_adapter.validate_surface(str(req.get("surfaceId") or ""))
         if op == "a2ui_sync":
             if not hasattr(self, "_a2ui_adapter"):
                 return {"ok": False, "error": "no A2UI surfaces yet"}

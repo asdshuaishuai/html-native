@@ -43,6 +43,7 @@ run html3d_multi_e2e bash spikes/html3d/run_multi_e2e.sh --no-build
 echo "== a2ui =="
 run a2ui_e2e python3 spikes/a2ui/run_a2ui_e2e.py
 run a2ui_catalog_e2e python3 spikes/a2ui/run_a2ui_catalog_e2e.py
+run a2ui_checks_e2e python3 spikes/a2ui/run_a2ui_checks_e2e.py
 
 echo "== daemon =="
 for t in run_e2e run_multi run_resident run_cli run_auth run_policy run_peer run_window run_hotupdate run_capsule run_sign run_tls run_applet run_c99cli; do

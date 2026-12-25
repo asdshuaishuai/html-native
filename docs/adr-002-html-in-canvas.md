@@ -162,7 +162,13 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
 > - 双向同步：daemon 新增 `a2ui_sync` op，把当前控件值写回 `dataModel`；按钮 action 的 `context` 自动基于同步后的模型解析，并修复了 `False`/`0` 被 Python `or ""` 误转空串的问题，同时修掉了包装 div 与内部 input 重复 DOM id 的问题。
 > - 引擎配套增量：`<label for>` 点击激活；daemon `event` 支持 `kind="input"|"change"` 注入控件值（`EV_INPUT_SET(13)`）；`eval` 支持 `.checked`，`.value` 按 tab 分隔列正确读取（空值不串行）。
 > - 验证：`spikes/a2ui/run_a2ui_catalog_e2e.py`（14/14，已纳入 `verify_all.sh`）。
-> - 未含：A2UI 函数调用（`call`/`@call` 表达式）、`checks` 校验规则、`sendDataModel` 元数据附挂、TCP/A2A 网关、Modal 独立原生窗口浮层。`preserve_values` 透传已完成。
+> 追加（2026-12-25）：**A2UI `checks` 客户端校验规则、官方 `functions` 函数库与 `openUrl` action 已落地**（按官方 `common_types.json` `CheckRule`/`Checkable` 与 `catalog.json` 核对 schema）：
+> - `checks: [{condition: DynamicBoolean, message: string}]`：`condition` 支持字面布尔、`{"path": ...}` 绑定与 `{"call": ..., "args": ...}` 嵌套函数调用。
+> - **官方 14 个 Basic Catalog 函数全部实现**：`required`、`regex`、`length`、`numeric`、`email`（返回布尔校验），`and`/`or`/`not`（逻辑组合），`formatString`（`${...}` 插值）、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize`（字符串格式化），以及 `openUrl`（`Button` 的 `action.functionCall` 编译为受 `hn-system` 白名单约束的 `sys://open` 本地打开链接）；未知函数在布尔校验上下文安全失败（返回 False）。
+> - **Button `checks` 门控**：点击带 `checks` 的按钮时，先把界面实时输入值同步进 `dataModel` 再求值；全部通过才把官方 `action` 回传给 agent；任一失败则**拦截不回传 action**，并把失败规则的 `message` 渲染到界面错误提示区（`#a2_<cid>_err`）且不丢失已输入内容，通过后自动清除错误提示。
+> - **输入组件 `checks` 校验**：daemon 新增 `a2ui_validate` op，评估所有带 `checks` 的组件并更新界面错误提示，返回 `{ok, valid, errors: {cid: [messages]}}`。
+> - 验证：`spikes/a2ui/run_a2ui_checks_e2e.py`（19/19，已纳入 `verify_all.sh`）。`openUrl` 的点击实测跳转依赖 host `sys://open`（此前已在 macOS 真机验证；dry-run 下可安全测试）。
+> - 未含：`sendDataModel` 元数据附挂、TCP/A2A 传输网关、Modal 独立原生窗口浮层。`preserve_values` 透传已完成。`preserve_values` 透传已完成。
 
 ### Phase 3：A2UI 进料、富媒体补充与跨平台分发（持续）
 
