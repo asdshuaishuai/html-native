@@ -203,6 +203,16 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## `<table>` 表格布局（2026-12-25）
+
+新增 `engine/layout/table.mbt`：当 `<table>`（或 `display: table`）包含真实 `<tr>` 子行（支持 `<thead>`/`<tbody>`/`<tfoot>` 分组、`display: table-row` / `table-cell`）时按表格列/行排版：
+- 按各列固有内容宽度求和，结合容器可用宽度自动分配列宽（宽于内容时均摊多余宽度铺满容器，窄于内容时按比例压缩，单列最小 24px）；
+- 支持 `colspan` 跨列合并（合并单元格宽度等于各跨列之和，内容需求宽按缺口分摊）；
+- 每行高度取该行各单元格在对应列宽下的自然高度最大值，所有单元格铺满整行高（对齐成真正的网格），同时放置行/分组背景框使 `tr`/`thead` 背景色正常绘制。
+- 兼容保护：若 `<table>` 内没有表格行（如历史页面用 `<table>` 包裹普通 `<div class="row">`），自动回退普通块流布局，不改变原渲染行为。
+- 已知边界：`rowspan`（跨行合并）与 `border-collapse` 边框合并首版暂未实现（各单元格独立边框，`rowspan` 视为 1）。
+- 验证：native 新增 3 个布局单测（总计 132/132 通过）及像素级真渲染验证（`demos/table.html` 表头色带横贯多列对齐）。
+
 ## 原生 `disabled` 禁用态（2026-12-25）
 
 引擎完整支持 HTML `disabled` 属性的交互语义（复用已有的 CSS `:disabled` 伪类与 UA 半透明样式）：

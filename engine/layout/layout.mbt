@@ -831,6 +831,14 @@ fn layout_node(
     content_h = if row { cross_size } else { main_total }
     }
   } else {
+    // 表格优先：含真实 <tr> 行的 <table> 走表格列/行布局（无表格行时返回 -1 回退普通块流）。
+    let th = try_layout_table(doc, node, st, cx, cy, cw, get_style, measure_text, ctx)
+    if th >= 0 {
+      content_h = th
+      if st.height < 0 {
+        box_h = content_h + st.padding_top + st.padding_bottom
+      }
+    } else {
     // 普通 block 流：连续行内内容走 IFC；块级子项纵向堆叠。
     let mut cur_y = cy
     let mut i = 0
@@ -868,6 +876,7 @@ fn layout_node(
     content_h = (cur_y - cy).max(0)
     if st.height < 0 {
       box_h = content_h + st.padding_top + st.padding_bottom
+    }
     }
   }
 

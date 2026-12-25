@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="hn-window" content="680x320">
+<meta name="hn-theme" content="dark"><meta name="hn-title" content="Table Layout">
+<style>
+  body { margin: 0; padding: 20px; background: #0f1218; color: #e8eaf0; font-size: 14px; }
+  table { width: 100%; background: #141a26; border: 1px solid #2a354b; padding: 0; }
+  th { background: #1f2b44; color: #8fb4ff; padding: 10px 12px; font-weight: 700; }
+  td { padding: 9px 12px; border-bottom: 1px solid #202a3d; color: #dfe6f5; }
+  .tag { color: #7fdbca; }
+</style></head>
+<body>
+  <h2 style="margin:0 0 12px 0;font-size:18px">Agent 任务队列</h2>
+  <table>
+    <thead><tr><th>任务 ID</th><th>模块</th><th>状态</th><th>耗时</th></tr></thead>
+    <tbody>
+      <tr><td>#1024</td><td>HTML 解析器</td><td class="tag">通过</td><td>2.4 ms</td></tr>
+      <tr><td>#1025</td><td>WASM 光栅渲染</td><td class="tag">通过</td><td>15 ms</td></tr>
+      <tr><td>#1026</td><td colspan="2">合并单元格：综合回归检查全部通过</td><td>OK</td></tr>
+    </tbody>
+  </table>
+</body></html>
