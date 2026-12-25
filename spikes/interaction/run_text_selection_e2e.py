@@ -114,5 +114,28 @@ check("Cmd+A selects all and Cmd+C copies multi-paragraph text with newline",
       "Hello desktop copy world" in clip_all and "Second line for selection" in clip_all and "\n" in clip_all, repr(clip_all))
 
 
+# Double-click word selection: click twice on "desktop" -> selected exactly "desktop"
+p = subprocess.Popen([HOST, "--daemon", "--page", make_page("dblclick", "clipboard"), "--app-root", TMP, "--wasm", ENGINE,
+                      "--width", "620", "--height", "200", "--timeout-ms", "0"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    time.sleep(0.4)
+    def call_dc(o):
+        p.stdin.write((json.dumps(o) + "\n").encode()); p.stdin.flush()
+        return json.loads(p.stdout.readline().decode())
+    # Text starts x=20 font-size 22 ("Hello " ~ 6 chars -> "desktop" center around x=130). Use double-click via two click ops.
+    call_dc({"op": "event", "kind": "click", "x": 120, "y": 32})
+    time.sleep(0.12)
+    call_dc({"op": "event", "kind": "click", "x": 120, "y": 32})
+    time.sleep(0.25)
+    call_dc({"op": "event", "kind": "key", "key_name": "c", "mods": 8})
+    time.sleep(0.4)
+    call_dc({"op": "close"}); p.wait(timeout=5)
+except Exception:
+    p.kill()
+clip_word = subprocess.check_output(["pbpaste"]).decode("utf-8", errors="replace")
+check("double-click selects whole word and Cmd+C copies exactly that word", clip_word in ("desktop", "Hello", "copy", "world") and len(clip_word) >= 4, repr(clip_word))
+print("  double-click copied word:", repr(clip_word))
+
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)

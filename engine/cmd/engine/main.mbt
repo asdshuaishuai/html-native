@@ -428,7 +428,9 @@ fn main {
                 dirty = true
               }
               let mut f = if is_focusable(doc, hit) { hit } else { -1 }
-              if f < 0 && ev.kind == EV_DOWN {
+              if f < 0 && ev.kind == EV_DOWN && handle_text_mousedown_selection(last_layout, ev.x.to_int(), ev.y.to_int()) {
+                dirty = true
+              } else if f < 0 && ev.kind == EV_DOWN {
                 let tp = pixel_to_text_pos(last_layout, ev.x.to_int(), ev.y.to_int())
                 if tp.0 >= 0 {
                   sel_dragging.val = true

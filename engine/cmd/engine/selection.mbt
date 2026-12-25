@@ -159,3 +159,50 @@ fn select_all_document_text(layout : @layout.Layout) -> Unit {
   update_selection_text(layout)
   log_str("selection: select-all chars=" + selected_text_cache.val.to_array().length().to_string())
 }
+
+let last_plain_click_ms : Ref[Int64] = { val: -100000 }
+let last_plain_click_pos : Ref[(Int, Int)] = { val: (-10000, -10000) }
+
+fn is_word_char(ch : Char) -> Bool {
+  let c = ch.to_int()
+  // Letters, digits, underscore, or non-ASCII (CJK etc.) are word constituents; whitespace/punctuation delimit words.
+  if c >= 0x2e80 { return true } // CJK ideographs & fullwidth ranges treated as contiguous word chars
+  if c >= 48 && c <= 57 { return true }
+  if c >= 65 && c <= 90 { return true }
+  if c >= 97 && c <= 122 { return true }
+  c == 95
+}
+
+/// 处理普通文本区域按下：若为 450ms / 8px 内的第二次点击（双击），选中整词并返回 true。
+fn handle_text_mousedown_selection(layout : @layout.Layout, px : Int, py : Int) -> Bool {
+  let now = now_ms()
+  let (lx, ly) = last_plain_click_pos.val
+  let is_double = now - last_plain_click_ms.val >= 0 && now - last_plain_click_ms.val <= 450 &&
+    (px - lx).abs() <= 8 && (py - ly).abs() <= 8
+  last_plain_click_ms.val = now
+  last_plain_click_pos.val = (px, py)
+  if is_double {
+    let tp = pixel_to_text_pos(layout, px, py)
+    if tp.0 >= 0 {
+      let r = layout.text_runs[tp.0]
+      let chars = r.text.to_array()
+      let n = chars.length()
+      let center = tp.1.max(0).min(n)
+      let mut a = center
+      while a > 0 && is_word_char(chars[a - 1]) { a -= 1 }
+      let mut b = center
+      while b < n && is_word_char(chars[b]) { b += 1 }
+      if b > a {
+        sel_start_pos.val = (tp.0, a)
+        sel_end_pos.val = (tp.0, b)
+        sel_dragging.val = false
+        sel_drag_moved.val = true // prevent following mouse-up from clearing selection
+        update_selection_text(layout)
+        last_plain_click_ms.val = -100000 // reset chain after double-click handled
+        log_str("selection: double-click word selected")
+        return true
+      }
+    }
+  }
+  false
+}

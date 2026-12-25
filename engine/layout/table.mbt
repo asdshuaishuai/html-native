@@ -227,7 +227,26 @@ fn try_layout_table(
     let cell_y = row_y[pc.row0]
     let mut cell_h = 0
     for rr in pc.row0..<(pc.row0 + pc.rspan) { cell_h += row_h[rr] }
+    let run_start = ctx.runs.length()
     let _ = lay_constrained(doc, pc.id, cell_x, cell_y, cell_w, cell_h, get_style, measure_text, ctx)
+    // 纯文本单元格垂直居中（等价浏览器 td/th 默认 vertical-align: middle；无子元素时无 box 错位）
+    if doc.element_children(pc.id).is_empty() && ctx.runs.length() > run_start {
+      let mut min_top = 2147483647
+      let mut max_bot = -1
+      for ri in run_start..<ctx.runs.length() {
+        let rr = ctx.runs[ri]
+        if rr.y < min_top { min_top = rr.y }
+        if rr.y + rr.height > max_bot { max_bot = rr.y + rr.height }
+      }
+      let content_h = max_bot - min_top
+      let dy = (cell_h - content_h) / 2
+      if dy > 0 {
+        for ri in run_start..<ctx.runs.length() {
+          let rr = ctx.runs[ri]
+          ctx.runs[ri] = { ..rr, y: rr.y + dy, baseline: rr.baseline + dy }
+        }
+      }
+    }
   }
   for i in 0..<nrows {
     place(ctx, rows[i], cx, row_y[i], target_w, row_h[i])
