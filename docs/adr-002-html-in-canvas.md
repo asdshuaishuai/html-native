@@ -88,6 +88,9 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
 
 ---
 
+
+> **平台边界拍板（2026-12-25 用户明确指定）**：当前阶段**只适配 macOS 本平台宿主**，不在本设备做 Linux/Windows 具体平台适配（`hn_window_linux.c`、Lima 虚拟机与下载的 Linux 镜像已全部清理删除，`build.sh` 与 CI 回退）。框架核心是 **wasm 运行时 + WASI / 通用 `hn:os` 抽象层**：平台差异收敛在 `host/hn_window.h`（及 `hn_text` / `hn_os` 接口契约）这一通用抽象之后，非 macOS 使用通用 stub 保持抽象接口可编译验证；未来其他平台由维护者单独适配该抽象接口即可。
+
 ## 4. 分阶段落地与验收门禁
 
 ### Phase 0：地基求真（当前启动，约 1 周）
