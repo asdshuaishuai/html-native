@@ -1,0 +1,307 @@
+/*
+ * hn_next.c — 新引擎（MoonBit/wasm + Python supervisor daemon）的原生 `hn` CLI。
+ *
+ * 零第三方依赖、纯 POSIX + Unix socket JSON-lines；不内嵌 HTML/CSS 语义。
+ * 通过 socket 与 daemon 通信，若 socket 不存在且执行 `hn daemon start`（或自动拉起）时
+ * 从发行包内的 share/hn/engine.wasm 与 libexec/hn/daemon.py 启动 daemon。
+ *
+ * 用法：
+ *   hn daemon start [--socket PATH] [--window-default]
+ *   hn daemon stop  [--socket PATH]
+ *   hn ping | list
+ *   hn open <id> <file.html> [--window] [--w N] [--h N] [--css f.css]
+ *   hn open - --id <id> < file.html
+ *   hn update <id> <file.html> [--css f.css]
+ *   hn close <id>
+ *   hn text <id> [--element id] | hn dump <id>
+ *   hn event <id> --kind click --target id [--x N --y N] [--value V]
+ *   hn shot <id> <out.png>
+ *   hn a2ui <messages.json>        # 发送 A2UI v0.9.1 JSON 数组或单对象
+ *   hn a2ui-poll                   # 拉取客户端回传的 action 消息
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <libgen.h>
+#include <limits.h>
+#include <pwd.h>
+
+static void json_escape(const char *s, char *out, size_t cap) {
+  size_t o = 0;
+  if (!s) { if (cap) out[0] = 0; return; }
+  for (const unsigned char *p = (const unsigned char *)s; *p && o + 6 < cap; p++) {
+    if (*p == '"' || *p == '\\') { out[o++] = '\\'; out[o++] = (char)*p; }
+    else if (*p == '\n') { out[o++] = '\\'; out[o++] = 'n'; }
+    else if (*p == '\r') { out[o++] = '\\'; out[o++] = 'r'; }
+    else if (*p == '\t') { out[o++] = '\\'; out[o++] = 't'; }
+    else out[o++] = (char)*p;
+  }
+  out[o] = 0;
+}
+
+static int sock_connect(const char *path) {
+  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) return -1;
+  struct sockaddr_un addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sun_family = AF_UNIX;
+  if (strlen(path) >= sizeof(addr.sun_path)) { close(fd); return -1; }
+  strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return -1; }
+  return fd;
+}
+
+static char *rpc(const char *sock_path, const char *req) {
+  int fd = sock_connect(sock_path);
+  if (fd < 0) return NULL;
+  size_t len = strlen(req);
+  ssize_t w = write(fd, req, len);
+  if (w != (ssize_t)len || write(fd, "\n", 1) != 1) { close(fd); return NULL; }
+  size_t cap = 65536, n = 0;
+  char *buf = (char *)malloc(cap);
+  if (!buf) { close(fd); return NULL; }
+  for (;;) {
+    if (n + 4096 >= cap) {
+      cap *= 2;
+      char *nb = (char *)realloc(buf, cap);
+      if (!nb) break;
+      buf = nb;
+    }
+    ssize_t r = read(fd, buf + n, cap - n - 1);
+    if (r <= 0) break;
+    n += (size_t)r;
+    buf[n] = 0;
+    if (memchr(buf, '\n', n)) break;
+  }
+  close(fd);
+  while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+  return buf;
+}
+
+static char *read_file(const char *path, size_t *out_len) {
+  FILE *f = strcmp(path, "-") == 0 ? stdin : fopen(path, "rb");
+  if (!f) return NULL;
+  size_t cap = 8192, n = 0;
+  char *b = (char *)malloc(cap + 1);
+  if (!b) { if (f != stdin) fclose(f); return NULL; }
+  for (;;) {
+    if (n == cap) { cap *= 2; char *nb = (char *)realloc(b, cap + 1); if (!nb) { free(b); if (f != stdin) fclose(f); return NULL; } b = nb; }
+    size_t r = fread(b + n, 1, cap - n, f);
+    n += r;
+    if (r == 0) break;
+  }
+  b[n] = 0;
+  if (f != stdin) fclose(f);
+  *out_len = n;
+  return b;
+}
+
+static void usage(void) {
+  fprintf(stderr,
+    "hn — html-native (MoonBit/wasm engine) CLI\n"
+    "  hn daemon start [--socket S]          start daemon in background\n"
+    "  hn daemon stop  [--socket S]          stop daemon at socket S\n"
+    "  hn ping | list\n"
+    "  hn open <id> <file.html|-> [--window] [--w N] [--h N] [--css f.css]\n"
+    "  hn update <id> <file.html|-> [--css f.css]\n"
+    "  hn close <id>\n"
+    "  hn text <id> [--element id] | hn dump <id>\n"
+    "  hn event <id> --kind click --target id [--x N --y N] [--value V]\n"
+    "  hn shot <id> <out.png>\n"
+    "  hn a2ui <messages.json|-> | hn a2ui-poll\n");
+}
+
+static const char *opt_arg(int argc, char **argv, const char *name, const char *def) {
+  for (int i = 2; i < argc - 1; i++) if (strcmp(argv[i], name) == 0) return argv[i + 1];
+  return def;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) { usage(); return 2; }
+  const char *home = getenv("HOME");
+  if (!home) { struct passwd *pw = getpwuid(getuid()); home = pw ? pw->pw_dir : "/tmp"; }
+  char def_sock[PATH_MAX];
+  snprintf(def_sock, sizeof(def_sock), "%s/.html-native/hn.sock", home);
+  const char *sock = getenv("HN_SOCKET");
+  if (!sock || !*sock) sock = opt_arg(argc, argv, "--socket", def_sock);
+
+  /* Resolve own directory for bundled daemon/wasm. */
+  char self_dir[PATH_MAX];
+  char exe[PATH_MAX];
+  if (realpath(argv[0], exe)) {
+    char *d = dirname(exe);
+    snprintf(self_dir, sizeof(self_dir), "%s", d);
+  } else {
+    getcwd(self_dir, sizeof(self_dir));
+  }
+
+  if (strcmp(argv[1], "daemon") == 0) {
+    const char *sub = argc > 2 ? argv[2] : "";
+    if (strcmp(sub, "start") == 0) {
+      if (sock_connect(sock) >= 0) {
+        char *r = rpc(sock, "{\"op\":\"ping\"}");
+        if (r) { printf("%s\n", r); free(r); return 0; }
+      }
+      char daemon_py[PATH_MAX];
+      snprintf(daemon_py, sizeof(daemon_py), "%s/../libexec/hn/spikes/daemon/daemon.py", self_dir);
+      if (access(daemon_py, R_OK) != 0) {
+        fprintf(stderr, "hn: bundled daemon.py not found at %s\n", daemon_py);
+        return 1;
+      }
+      char parent[PATH_MAX];
+      snprintf(parent, sizeof(parent), "%s", sock);
+      char *slash = strrchr(parent, '/');
+      if (slash) { *slash = 0; mkdir(parent, 0700); }
+      unlink(sock);
+      char logp[PATH_MAX];
+      snprintf(logp, sizeof(logp), "%s/daemon.log", parent[0] ? parent : "/tmp");
+      pid_t pid = fork();
+      if (pid < 0) { perror("fork"); return 1; }
+      if (pid == 0) {
+        setsid();
+        int fd = open(logp, O_WRONLY | O_CREAT | O_APPEND, 0600);
+        if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
+        int dn = open("/dev/null", O_RDONLY);
+        if (dn >= 0) { dup2(dn, 0); close(dn); }
+        char host_arg[PATH_MAX], eng_arg[PATH_MAX];
+        snprintf(host_arg, sizeof(host_arg), "%s/hn-host", self_dir);
+        snprintf(eng_arg, sizeof(eng_arg), "%s/../share/hn/engine.wasm", self_dir);
+        char py[64] = "python3";
+        const char *env_py = getenv("HN_PYTHON");
+        char *args[16];
+        int k = 0;
+        args[k++] = (char *)(env_py && *env_py ? env_py : py);
+        args[k++] = (char *)daemon_py;
+        args[k++] = "--socket"; args[k++] = (char *)sock;
+        args[k++] = "--app-root"; args[k++] = (char *)self_dir;
+        args[k] = NULL;
+        setenv("HN_HOST", host_arg, 1);
+        setenv("HN_ENGINE", eng_arg, 1);
+        setenv("HN_DAEMON_SOCKET", sock, 1);
+        execvp(args[0], args);
+        _exit(127);
+      }
+      for (int i = 0; i < 100; i++) {
+        usleep(50000);
+        if (access(sock, F_OK) == 0) {
+          char *r = rpc(sock, "{\"op\":\"ping\"}");
+          if (r) { printf("daemon started: %s\n", r); free(r); return 0; }
+        }
+      }
+      fprintf(stderr, "hn: daemon failed to become ready (see %s)\n", logp);
+      return 1;
+    } else if (strcmp(sub, "stop") == 0) {
+      char *r = rpc(sock, "{\"op\":\"shutdown\"}");
+      if (!r) { printf("daemon not running\n"); return 0; }
+      free(r);
+      for (int i = 0; i < 40 && access(sock, F_OK) == 0; i++) usleep(50000);
+      printf("daemon stopped\n");
+      return 0;
+    }
+    fprintf(stderr, "unknown daemon subcommand\n");
+    return 2;
+  }
+
+  char req[262144];
+  char *resp = NULL;
+  const char *cmd = argv[1];
+  if (strcmp(cmd, "ping") == 0) {
+    resp = rpc(sock, "{\"op\":\"ping\"}");
+  } else if (strcmp(cmd, "list") == 0) {
+    resp = rpc(sock, "{\"op\":\"list\"}");
+  } else if (strcmp(cmd, "open") == 0 || strcmp(cmd, "update") == 0) {
+    if (argc < 4) { usage(); return 2; }
+    const char *id = argv[2];
+    const char *file = argv[3];
+    if (strcmp(cmd, "open") == 0 && strcmp(file, "-") == 0) {
+      for (int i = 2; i < argc - 1; i++) if (strcmp(argv[i], "--id") == 0) id = argv[i + 1];
+    }
+    char id_e[256]; json_escape(id, id_e, sizeof(id_e));
+    size_t hlen = 0;
+    char *html = read_file(file, &hlen);
+    if (!html) { fprintf(stderr, "hn: cannot read %s\n", file); return 1; }
+    char *hesc = (char *)malloc(hlen * 2 + 16);
+    json_escape(html, hesc, hlen * 2 + 16);
+    const char *w = opt_arg(argc, argv, "--w", NULL);
+    const char *h = opt_arg(argc, argv, "--h", NULL);
+    const char *css = opt_arg(argc, argv, "--css", NULL);
+    int win = 0;
+    for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--window") == 0) win = 1;
+    char extra[512] = "";
+    size_t eo = 0;
+    if (w) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"w\":%s", w);
+    if (h) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"h\":%s", h);
+    if (win) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"window\":1");
+    if (css) { char ce[512]; json_escape(css, ce, sizeof(ce)); eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"css_path\":\"%s\"", ce); }
+    if (strcmp(cmd, "open") == 0) {
+      snprintf(req, sizeof(req), "{\"op\":\"open\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
+    } else {
+      snprintf(req, sizeof(req), "{\"op\":\"update\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
+    }
+    free(html); free(hesc);
+    resp = rpc(sock, req);
+  } else if (strcmp(cmd, "close") == 0 || strcmp(cmd, "dump") == 0 || strcmp(cmd, "stats") == 0) {
+    if (argc < 3) { usage(); return 2; }
+    char ide[256]; json_escape(argv[2], ide, sizeof(ide));
+    snprintf(req, sizeof(req), "{\"op\":\"%s\",\"id\":\"%s\"}", cmd, ide);
+    resp = rpc(sock, req);
+  } else if (strcmp(cmd, "text") == 0) {
+    if (argc < 3) { usage(); return 2; }
+    char ide[256]; json_escape(argv[2], ide, sizeof(ide));
+    const char *el = opt_arg(argc, argv, "--element", NULL);
+    if (el) { char ee[256]; json_escape(el, ee, sizeof(ee)); snprintf(req, sizeof(req), "{\"op\":\"text\",\"id\":\"%s\",\"element\":\"%s\"}", ide, ee); }
+    else snprintf(req, sizeof(req), "{\"op\":\"text\",\"id\":\"%s\"}", ide);
+    resp = rpc(sock, req);
+  } else if (strcmp(cmd, "shot") == 0) {
+    if (argc < 4) { usage(); return 2; }
+    char ide[256], pe[1024]; json_escape(argv[2], ide, sizeof(ide)); json_escape(argv[3], pe, sizeof(pe));
+    snprintf(req, sizeof(req), "{\"op\":\"shot\",\"id\":\"%s\",\"path\":\"%s\"}", ide, pe);
+    resp = rpc(sock, req);
+  } else if (strcmp(cmd, "event") == 0) {
+    if (argc < 3) { usage(); return 2; }
+    char ide[256], kind[64], tgt[256], ve[1024]; ide[0] = kind[0] = tgt[0] = ve[0] = 0;
+    json_escape(argv[2], ide, sizeof(ide));
+    json_escape(opt_arg(argc, argv, "--kind", "click"), kind, sizeof(kind));
+    json_escape(opt_arg(argc, argv, "--target", ""), tgt, sizeof(tgt));
+    json_escape(opt_arg(argc, argv, "--value", ""), ve, sizeof(ve));
+    const char *x = opt_arg(argc, argv, "--x", "0"), *y = opt_arg(argc, argv, "--y", "0");
+    snprintf(req, sizeof(req), "{\"op\":\"event\",\"id\":\"%s\",\"kind\":\"%s\",\"target\":\"%s\",\"x\":%s,\"y\":%s,\"value\":\"%s\"}", ide, kind, tgt, x, y, ve);
+    resp = rpc(sock, req);
+  } else if (strcmp(cmd, "a2ui") == 0) {
+    if (argc < 3) { usage(); return 2; }
+    size_t blen = 0;
+    char *b = read_file(argv[2], &blen);
+    if (!b) { perror("read a2ui file"); return 1; }
+    size_t k0 = 0; while (k0 < blen && (b[k0] == ' ' || b[k0] == '\n' || b[k0] == '\r' || b[k0] == '\t')) k0++;
+    char *req_dyn = (char *)malloc(blen + 64);
+    if (k0 < blen && b[k0] == '[')
+      snprintf(req_dyn, blen + 64, "{\"op\":\"a2ui\",\"messages\":%s}", b);
+    else
+      snprintf(req_dyn, blen + 64, "{\"op\":\"a2ui\",\"message\":%s}", b);
+    resp = rpc(sock, req_dyn);
+    free(b); free(req_dyn);
+  } else if (strcmp(cmd, "a2ui-poll") == 0) {
+    resp = rpc(sock, "{\"op\":\"a2ui_poll\"}");
+  } else {
+    usage();
+    return 2;
+  }
+
+  if (!resp) {
+    fprintf(stderr, "hn: daemon not responding on %s (run `hn daemon start`)\n", sock);
+    return 1;
+  }
+  printf("%s\n", resp);
+  int ok = strstr(resp, "\"ok\":true") != NULL || strcmp(cmd, "list") == 0 || strcmp(cmd, "ping") == 0;
+  free(resp);
+  return ok ? 0 : 1;
+}

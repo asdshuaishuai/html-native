@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-system" content="host,uptime">
+<meta name="hn-window" content="720x520">
+<meta name="hn-title" content="HTML-in-Canvas demo">
+<meta name="hn-theme" content="dark">
+<style>
+  html, body { margin: 0; background: #0b1020; color: #e8eaf0; font-size: 14; }
+  .page { padding: 16; }
+  h1 { font-size: 18; margin: 0 0 10; font-weight: 700; }
+  canvas { display: block; width: 680px; height: 420px; background: #111a2e; border: 1 solid #283554; border-radius: 10; }
+  .card {
+    width: 280px; padding: 14; background: #1b2745; border: 1 solid #3b5bfd; border-radius: 12;
+    display: flex; flex-direction: column; gap: 10; color: #e8eaf0;
+  }
+  .title { font-size: 16; font-weight: 700; }
+  .desc { font-size: 12; color: #9fb2d8; }
+  .btn { background: #3b5bfd; color: #ffffff; padding: 8 12; border-radius: 6; font-size: 13; text-align: center; cursor: pointer; }
+  .btn:hover { background: #5c7cfa; }
+  input { width: 240px; }
+  #fallback { color: #ffffff; background: #552222; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>HTML-in-Canvas · content="drawable"</h1>
+  <canvas id="stage" content="drawable" width="680" height="420">
+    <div id="cardA" drawable hn-draw="16 16" class="card">
+      <div class="title">原尺寸卡片 (0 偏移)</div>
+      <div class="desc">独立排版为快照，画进 canvas</div>
+      <input id="inputA" name="a" placeholder="在画布卡片里输入" hx-get="sys://uptime" hx-trigger="change">
+      <div id="btnA" class="btn" hx-get="sys://host" hx-target="#outOuter" hx-swap="innerHTML">点击卡片按钮 A</div>
+    </div>
+    <div id="cardB" drawable hn-draw="350 40 260 260" class="card">
+      <div class="title">缩放卡片 (260x260 目标)</div>
+      <div class="desc">2 参/4 参放置与逆矩阵命中</div>
+      <div id="btnB" class="btn" hx-get="sys://uptime" hx-target="#outB" hx-swap="innerHTML">按钮 B（测缩放命中）</div>
+      <div id="outB" class="desc">未点击 B</div>
+    </div>
+  </canvas>
+  <div id="outOuter" style="margin-top:10;padding:8;border:1 solid #283554;border-radius:6">外部状态：尚未触发按钮 A</div>
+</div>
+</body>
+</html>

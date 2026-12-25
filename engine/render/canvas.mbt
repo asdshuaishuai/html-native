@@ -712,6 +712,23 @@ pub fn Canvas::blit_image(
   blit_region(self, img, 0.0, 0.0, to_f(img.width), to_f(img.height), dx, dy, dw, dh, filter)
 }
 
+/// 源矩形缩放绘制（对应 drawImage 的 9 参源裁剪重载；用于 HTML-in-Canvas 源窗口放置）。
+pub fn Canvas::blit_source(
+  self : Canvas,
+  img : Image,
+  sx : Float,
+  sy : Float,
+  sw : Float,
+  sh : Float,
+  dx : Int,
+  dy : Int,
+  dw : Int,
+  dh : Int,
+  filter : Filter,
+) -> Unit {
+  blit_region(self, img, sx, sy, sw, sh, dx, dy, dw, dh, filter)
+}
+
 /// 1:1 图像合成（源目标同尺寸、无缩放；源像素 0/255 快路径，部分 alpha 做 source-over；遵守 clip）。
 pub fn Canvas::blit_image_1to1(self : Canvas, img : Image, dx : Int, dy : Int) -> Unit {
   if img.width <= 0 || img.height <= 0 {

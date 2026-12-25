@@ -1,6 +1,11 @@
 # html-native 路线图：从玩具到 OS-PWA 级框架
 
-> 版本: 1.1 · 原始日期: 2026-09-17 · **校准: 2026-10-15**(§1 行数与计数按当日代码
+> **⚠️ 主线变更（2026-12-24，已拍板）**：本项目的当前主线已切换为 **MoonBit → WASM 自研引擎**（`engine/` + `host/`）。
+> 新主线定位：**全能型桌面级 Agent UI 引擎 · 路线 A（无页面 JS）· 以 HTML-in-Canvas（Chrome 157 转正口径）为核心合成范式**，
+> 架构决策与分阶段路线见 **[ADR-002](adr-002-html-in-canvas.md)** 及本文 **[§10 新主线计划](#10-当前主线moonbit-wasm--html-in-canvas2026-12-24-定稿)**。
+> C99 旧引擎线冻结，仅作测试 oracle，不再作为发布产品。下文 §1–§9 为 2026-10 旧 C99 主线的历史规划存档，其中涉及 `<script>`/QuickJS、`hn-three`、C99 组件/伪元素排期的内容**不再代表当前排期**。
+>
+> 版本: 1.2（历史存档） · 原始日期: 2026-09-17 · **校准: 2026-10-15**(§1 行数与计数按当日代码
 > 实测重取, 命令写在各表脚注; 10-13 首校, 两天内即漂移 —— 故行数取约数并标注日期;
 > §3 起为路线图, 已完成项在原条目上标注) · 状态: 规划中
 >
@@ -480,6 +485,9 @@ CLIP_PUSH/POP/CLIP_PATH_PUSH 分立计数) → 后端选择:
 
 ## 8. 下一阶段核心：完全适配 A2UI 协议 · 组件系统 · 内部路由与状态管理
 
+> **状态更新（2026-12-25）**：A2UI **v0.9.1 最小进料闭环已在 MoonBit/wasm 新引擎落地**（`spikes/a2ui/a2ui_adapter.py` + daemon `a2ui`/`a2ui_poll` op，探针 18/18）。详见 [ADR-002](adr-002-html-in-canvas.md) 的 Phase 3 进展说明。
+> 下文早期草案中把更新组件消息写作 `surfaceUpdate` 属于历史草案笔误，v0.9.1 正式名为 **`updateComponents`**（其余三条为 `createSurface` / `updateDataModel` / `deleteSurface`）。本节早期“P0–P2 组件/状态/路由纯自研收编”排期已由 ADR-002 新主线接管。
+
 > 定稿: 2026-10-15。本节把 §3 Phase 2 的 2a(组件)/2b(状态)/2c(路由)收编为一个
 > 有北极星的方向: **Neb 成为 A2UI 协议的一等客户端渲染器**。A2UI(Agent-to-User
 > Interface, Google 发起的开放协议, Apache 2.0; 当前生产版 v0.9.1, v1.0 为候选)
@@ -634,3 +642,31 @@ P4 CSS 模块化设计评审(先评审后实施)。
   border 内带语义(修边框幽灵化), clearRect 分数覆盖
 - **收尾清理**: 死代码/嵌套注释/匿名参数清零, render/mesh/sysbridge 三
   探针补运行器(37 族), fb_clip_cov 直角 bbox 回归修
+
+---
+
+## 10. 当前主线：MoonBit/wasm + HTML-in-Canvas（2026-12-24 定稿）
+
+> 完整架构决策、标准口径与边界见 [ADR-002](adr-002-html-in-canvas.md)；本节为执行排期与出口门禁摘要。
+
+### 10.1 北极星与原则
+
+- **定位**：全能型桌面级 Agent UI 引擎——HTML/CSS（超集）+ `hx-*` + `sys://` + A2UI，配合 2D 画布与 3D 场景（`<hn-scene>`/`<hn-mesh>`）。
+- **无页面 JS（路线 A）**：`<script>` 不执行；用 HTML-in-Canvas 的声明式合成取代“JS 调 Canvas + 手写 DOM 同步”。
+- **标准口径**：按 Chrome 157 正式版 `content="drawable"`、`drawable` 属性、2D 自动命中几何同步、3D `updateElementGeometry` 语义设计；扩展属性定为 `hn-draw`（2D 放置）与 `<hn-mesh hn-tex="#id">`（3D 活纹理）。
+- **C99 关系**：C99 线冻结，仅作像素/语义 oracle，不随新引擎发布；不维护双栈产品。
+
+### 10.2 阶段计划与出口判据
+
+| 阶段 | 主题 | 周期 | 核心交付与硬出口判据 |
+|---|---|---|---|
+| **Phase 0** | **地基求真** | ~1 周（当前） | 修 `switch_gate` 的 ERROR 漏检与安全假门禁、6b 改真实探测；修 HTTPS 证书过期；测试不再改写 git 跟踪报告/截图；修 `theme.mbt` 乱码与默认字体 cwd 依赖。**出口**：完整重建 `verify_all.sh` 0 failed；除 6b 外门禁真实通过且篡改测试退出码会被拦截；门禁连跑两次工作树干净；`/tmp` 下启动能加载内置 wasm 字体。 |
+| **Phase 1** | **2D HTML-in-Canvas + 日常交互闭环** | ~3–4 周 | `content="drawable"` + `drawable` 独立布局与快照缓存 + `hn-draw` 放置 + `dirty_subtrees` 增量重绘 + 逆矩阵命中；滚动、Tab、checkbox/radio、details、select 弹层、IME 中文输入与光标编辑；同进程真热更（保窗口/状态）；window 模式支持 `text/shot/event/dom`；权限默认拒绝与 host 强制能力校验、Wasmtime 升级、真 `sys://open/notify`。**出口**：`canvas_drawable_probe` 与交互 e2e 全过，update 保 pid 保状态，越权 sys 调用在 host 层被拒。 |
+| **Phase 2** | **3D HTML 活纹理 + GPU 命令缓冲** | ~4–6 周 | `<hn-mesh hn-tex="#id">` 活纹理与 3D 投影命中/IME 跟随；`hn:os/gpu` 命令缓冲 + macOS Metal 后端（软光栅对账与回退）；移除 `.tilt-card` 特判；`flex-shrink`；popup/layer（NSPanel）、ghost 窗口形态、几何记忆。**出口**：3D 中 ≥2 块活 HTML 面板旋转后交互准确，完整帧 P95 ≤16.67ms，GPU/软光栅容差达标。 |
+| **Phase 3** | **A2UI、富媒体补充与跨平台分发** | 持续 | A2UI v0.9.1 `a2ui` op + 受信组件目录；`hn-md`、JPEG；Linux(X11)/Windows(Win32) 真窗口与输入；自包含发布包（去 Homebrew 绝对路径 dylib 与 cwd 依赖）、CI、完整 `.hnapp`。 |
+
+### 10.3 2026-12-24 审查基线备忘（诚实记录）
+
+- 审查当天带重建跑 `spikes/verify_all.sh` 结果为 **1 failed**（`hx_e2e` 内 HTTPS `--tls-ca` 证书于 2026-12-20 过期），而此前提交宣称“0 failed”。
+- 原 `switch_gate.sh` 存在三处放水：不检查 `run_parity.sh` 退出码（全 `ERROR` 时核心 FAIL 数为 0）、安全项只 grep 文档字符串、6b 硬编码 `FAIL=1`。
+- 原 `paint_ms` 冷启动指标排除了内置字体加载（两份 2.35MB TTF），2000 卡 bench 的稳态只测 4 次纯 `paint_document` 且页面用 `nowrap` + `overflow:hidden` 裁掉屏外卡片；后续 Phase 1/2 的性能门需改为含 style/layout/paint/present 的完整帧 P95 与真实网格滚动场景。

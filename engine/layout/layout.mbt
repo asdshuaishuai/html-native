@@ -24,6 +24,10 @@ pub(all) struct StyleView {
   column_gap : Int
   width : Int
   height : Int
+  min_width : Int
+  min_height : Int
+  max_width : Int
+  max_height : Int
   padding_left : Int
   padding_top : Int
   padding_right : Int
@@ -65,6 +69,10 @@ pub fn StyleView::default() -> StyleView {
     column_gap: 0,
     width: AUTO,
     height: AUTO,
+    min_width: -1,
+    min_height: -1,
+    max_width: -1,
+    max_height: -1,
     padding_left: 0,
     padding_top: 0,
     padding_right: 0,
@@ -142,6 +150,41 @@ pub(all) struct Layout {
   inline_boxes : Array[InlineBox]
   viewport_w : Int
   viewport_h : Int
+}
+
+
+fn is_html_tex_source(doc : @dom.Document, node : Int) -> Bool {
+  if node < 0 || !doc.is_element(node) { return false }
+  match doc.get_attr(node, "id") {
+    Some(iv) => {
+      let want = "#" + iv
+      for el in doc.elements_by_attr("hn-tex") {
+        if !doc.is_attached(el) { continue }
+        match doc.get_attr(el, "hn-tex") {
+          Some(tv) => if tv == want || tv == iv { return true }
+          None => ()
+        }
+      }
+      false
+    }
+    None => false
+  }
+}
+
+fn to_border_axis(st : StyleView, v : Int, horiz : Bool) -> Int {
+  if v < 0 { return -1 }
+  if st.border_box { v } else if horiz { v + st.padding_left + st.padding_right } else { v + st.padding_top + st.padding_bottom }
+}
+fn min_box_w(st : StyleView) -> Int { to_border_axis(st, st.min_width, true) }
+fn max_box_w(st : StyleView) -> Int { to_border_axis(st, st.max_width, true) }
+fn min_box_h(st : StyleView) -> Int { to_border_axis(st, st.min_height, false) }
+fn max_box_h(st : StyleView) -> Int { to_border_axis(st, st.max_height, false) }
+
+fn clamp_dim(v : Int, mn : Int, mx : Int) -> Int {
+  let mut r = v
+  if mn >= 0 && r < mn { r = mn }
+  if mx >= 0 && r > mx { r = mx }
+  r
 }
 
 fn is_replaced(tag : String) -> Bool {
@@ -224,25 +267,15 @@ fn is_absolute(st : StyleView) -> Bool {
 
 /// border-box 尺寸（CSS box-sizing: content-box 时 width/height 仅内容；border 暂不计入）。
 fn box_w_of(st : StyleView) -> Int {
-  if st.width < 0 {
-    return -1
-  }
-  if st.border_box {
-    st.width
-  } else {
-    st.width + st.padding_left + st.padding_right
-  }
+  if st.width < 0 { return -1 }
+  let raw = if st.border_box { st.width } else { st.width + st.padding_left + st.padding_right }
+  clamp_dim(raw, min_box_w(st), max_box_w(st))
 }
 
 fn box_h_of(st : StyleView) -> Int {
-  if st.height < 0 {
-    return -1
-  }
-  if st.border_box {
-    st.height
-  } else {
-    st.height + st.padding_top + st.padding_bottom
-  }
+  if st.height < 0 { return -1 }
+  let raw = if st.border_box { st.height } else { st.height + st.padding_top + st.padding_bottom }
+  clamp_dim(raw, min_box_h(st), max_box_h(st))
 }
 
 /// 纯空白文本节点（标签间缩进/换行）不参与盒布局与 flex item。
@@ -597,6 +630,8 @@ fn layout_node(
       box_h = ih
     }
   }
+  box_w = clamp_dim(box_w, min_box_w(st), max_box_w(st))
+  box_h = clamp_dim(box_h, min_box_h(st), max_box_h(st))
   let cw = content_width(box_w, st)
   let cx = x + st.padding_left
   let cy = y + st.padding_top
@@ -612,6 +647,15 @@ fn layout_node(
   let abs : Array[Int] = []
   for k in kids {
     if doc.is_element(k) {
+      if doc.tag(node) == "details" && !doc.has_attr(node, "open") && doc.tag(k) != "summary" {
+        continue
+      }
+      if is_html_tex_source(doc, k) {
+        continue
+      }
+      if doc.tag(node) == "canvas" && doc.get_attr(node, "content") == Some("drawable") && doc.has_attr(k, "drawable") {
+        continue
+      }
       let ks = get_style(k)
       if ks.display == "none" {
         continue
@@ -703,6 +747,9 @@ fn layout_node(
     if row && st.height < 0 {
       box_h = cross_size + st.padding_top + st.padding_bottom
     }
+    if main_total > main_size && main_size >= 0 {
+      main_total = apply_flex_shrink(doc, flow, item_w, item_h, main_size, gap_total, row, get_style)
+    }
     let mut main_free = (main_size - main_total).max(0)
     if main_free > 0 {
       let mut total_grow = 0.0
@@ -718,38 +765,9 @@ fn layout_node(
         gi += 1
       }
       if total_grow > 0.0 {
-        let mut left = main_free
-        gi = 0
-        while gi < n {
-          let gk = flow[gi]
-          if doc.is_element(gk) {
-            let gs = get_style(gk)
-            if gs.flex_grow > 0.0 {
-              let add = (main_free.to_double() * (gs.flex_grow / total_grow)).to_int()
-              if add > 0 {
-                if row {
-                  item_w[gi] += add
-                } else {
-                  item_h[gi] += add
-                }
-                left -= add
-              }
-            }
-          }
-          gi += 1
-        }
-        // 余数给最后一个可增长项
-        gi = n - 1
-        while gi >= 0 && left > 0 {
-          let gk = flow[gi]
-          if doc.is_element(gk) && get_style(gk).flex_grow > 0.0 {
-            if row { item_w[gi] += left } else { item_h[gi] += left }
-            left = 0
-          }
-          gi -= 1
-        }
-        main_total += main_free - left
-        main_free = 0
+        let used_grow = apply_flex_grow(doc, flow, item_w, item_h, main_free, row, get_style)
+        main_total += used_grow
+        main_free -= used_grow
       }
     }
     let mut start = 0
@@ -895,6 +913,8 @@ fn lay_constrained(
     return (0, 0)
   }
   let tag = doc.tag(node)
+  let w = clamp_dim(w, min_box_w(st), max_box_w(st))
+  let h = clamp_dim(h, min_box_h(st), max_box_h(st))
   if is_replaced(tag) {
     place(ctx, node, x, y, w, h)
     return (w, h)
@@ -944,6 +964,15 @@ fn layout_contents(
   let abs : Array[Int] = []
   for k in kids {
     if doc.is_element(k) {
+      if doc.tag(node) == "details" && !doc.has_attr(node, "open") && doc.tag(k) != "summary" {
+        continue
+      }
+      if is_html_tex_source(doc, k) {
+        continue
+      }
+      if doc.tag(node) == "canvas" && doc.get_attr(node, "content") == Some("drawable") && doc.has_attr(k, "drawable") {
+        continue
+      }
       let ks = get_style(k)
       if ks.display == "none" {
         continue
@@ -1009,6 +1038,9 @@ fn layout_contents(
     let mut main_total = total_main + gap_total
     let main_size = if row { cw } else { content_height(box_h, st) }
     let cross_size = if row { content_height(box_h, st) } else { cw }
+    if main_total > main_size && main_size >= 0 {
+      main_total = apply_flex_shrink(doc, flow, item_w, item_h, main_size, gap_total, row, get_style)
+    }
     let mut main_free = (main_size - main_total).max(0)
     if main_free > 0 {
       let mut total_grow = 0.0
@@ -1024,38 +1056,9 @@ fn layout_contents(
         gi += 1
       }
       if total_grow > 0.0 {
-        let mut left = main_free
-        gi = 0
-        while gi < n {
-          let gk = flow[gi]
-          if doc.is_element(gk) {
-            let gs = get_style(gk)
-            if gs.flex_grow > 0.0 {
-              let add = (main_free.to_double() * (gs.flex_grow / total_grow)).to_int()
-              if add > 0 {
-                if row {
-                  item_w[gi] += add
-                } else {
-                  item_h[gi] += add
-                }
-                left -= add
-              }
-            }
-          }
-          gi += 1
-        }
-        // 余数给最后一个可增长项
-        gi = n - 1
-        while gi >= 0 && left > 0 {
-          let gk = flow[gi]
-          if doc.is_element(gk) && get_style(gk).flex_grow > 0.0 {
-            if row { item_w[gi] += left } else { item_h[gi] += left }
-            left = 0
-          }
-          gi -= 1
-        }
-        main_total += main_free - left
-        main_free = 0
+        let used_grow = apply_flex_grow(doc, flow, item_w, item_h, main_free, row, get_style)
+        main_total += used_grow
+        main_free -= used_grow
       }
     }
     let mut start = 0
@@ -1174,6 +1177,101 @@ fn layout_contents(
   content_h
 }
 
+
+/// flex-shrink：主轴空间不足时，按 (flex_shrink × 当前尺寸) 权重收缩，下界为子项 min-width/min-height（≥0）。
+fn apply_flex_shrink(
+  doc : @dom.Document,
+  flow : Array[Int],
+  item_w : Array[Int],
+  item_h : Array[Int],
+  main_size : Int,
+  gap_total : Int,
+  row : Bool,
+  get_style : (Int) -> StyleView,
+) -> Int {
+  let n = flow.length()
+  let mut main_total = gap_total
+  for i = 0; i < n; i = i + 1 { main_total += if row { item_w[i] } else { item_h[i] } }
+  let mut deficit = main_total - main_size
+  if deficit <= 0 || n == 0 { return main_total }
+
+  let frozen : Array[Bool] = Array::make(n, false)
+  let mut guard_round = 0
+  while deficit > 0 && guard_round < 8 {
+    guard_round += 1
+    let mut scaled_sum = 0.0
+    for i = 0; i < n; i = i + 1 {
+      if frozen[i] { continue }
+      if !doc.is_element(flow[i]) { frozen[i] = true; continue }
+      let shrink = get_style(flow[i]).flex_shrink
+      let sz = if row { item_w[i] } else { item_h[i] }
+      if shrink > 0.0 && sz > 0 { scaled_sum += shrink * sz.to_double() } else { frozen[i] = true }
+    }
+    if scaled_sum <= 0.0001 { break }
+    let mut changed = 0
+    let target_def = deficit.to_double()
+    for i = 0; i < n; i = i + 1 {
+      if frozen[i] { continue }
+      let ks = get_style(flow[i])
+      let shrink = ks.flex_shrink
+      let cur_sz = if row { item_w[i] } else { item_h[i] }
+      if shrink <= 0.0 { frozen[i] = true; continue }
+      let sub = (target_def * (shrink * cur_sz.to_double()) / scaled_sum).to_int()
+      let min_sz = (if row { min_box_w(ks) } else { min_box_h(ks) }).max(0)
+      let new_sz = (cur_sz - sub).max(min_sz).max(0)
+      if new_sz < cur_sz {
+        if row { item_w[i] = new_sz } else { item_h[i] = new_sz }
+        changed += cur_sz - new_sz
+      }
+      if new_sz <= min_sz { frozen[i] = true }
+    }
+    if changed == 0 { break }
+    deficit -= changed
+  }
+  main_total = gap_total
+  for i = 0; i < n; i = i + 1 { main_total += if row { item_w[i] } else { item_h[i] } }
+  main_total
+}
+
+/// flex-grow 分配（尊重 max-width / max-height 上限，达上限项冻结后把剩余空间分给未达上限项）。
+fn apply_flex_grow(
+  doc : @dom.Document,
+  flow : Array[Int],
+  item_w : Array[Int],
+  item_h : Array[Int],
+  main_free : Int,
+  row : Bool,
+  get_style : (Int) -> StyleView,
+) -> Int {
+  let n = flow.length()
+  let mut rem_free = main_free
+  let active_g : Array[Bool] = Array::make(n, false)
+  for k = 0; k < n; k = k + 1 { active_g[k] = doc.is_element(flow[k]) && get_style(flow[k]).flex_grow > 0.0 }
+  for round = 0; round < 6 && rem_free > 0; round = round + 1 {
+    let mut wsum = 0.0
+    for k = 0; k < n; k = k + 1 { if active_g[k] { wsum += get_style(flow[k]).flex_grow } }
+    if wsum <= 0.0001 { break }
+    let mut used = 0
+    let cur_free = rem_free
+    for k = 0; k < n; k = k + 1 {
+      if !active_g[k] { continue }
+      let gs = get_style(flow[k])
+      let add = (cur_free.to_double() * (gs.flex_grow / wsum)).to_int()
+      if add <= 0 { continue }
+      let cur = if row { item_w[k] } else { item_h[k] }
+      let cap = if row { max_box_w(gs) } else { max_box_h(gs) }
+      let capped = clamp_dim(cur + add, -1, cap)
+      let real_add = capped - cur
+      if row { item_w[k] = cur + real_add } else { item_h[k] = cur + real_add }
+      used += real_add
+      if cap >= 0 && (cur + real_add) >= cap { active_g[k] = false }
+    }
+    rem_free -= used
+    if used == 0 { break }
+  }
+  main_free - rem_free
+}
+
 /// 布局整个文档：以 body 为根（body 宽度 = viewport 宽；高度 auto）。
 pub fn layout_document(
   doc : @dom.Document,
@@ -1216,5 +1314,36 @@ pub fn layout_document(
       }
     None => ()
   }
+  { boxes: ctx.boxes, text_runs: ctx.runs, inline_boxes: ctx.iboxes, viewport_w, viewport_h }
+}
+
+/// 布局指定元素子树（供 HTML-in-Canvas drawable 快照独立排版）：
+/// 根盒放在 (0,0)，宽优先取自身 CSS width，否则填满 viewport_w；margin 置 0。
+pub fn layout_subtree(
+  doc : @dom.Document,
+  root : Int,
+  viewport_w : Int,
+  viewport_h : Int,
+  get_style : (Int) -> StyleView,
+  measure_text : (String, StyleView) -> TextMetrics,
+) -> Layout {
+  let ctx : Ctx = { boxes: Map([]), runs: [], iboxes: [] }
+  if root < 0 || !doc.is_element(root) {
+    return { boxes: ctx.boxes, text_runs: [], inline_boxes: [], viewport_w, viewport_h }
+  }
+  let st = get_style(root)
+  let w = if st.width >= 0 { box_w_of(st) } else { viewport_w }
+  let st2 = {
+    ..st,
+    width: w,
+    position: "static",
+    margin_left: 0,
+    margin_top: 0,
+    margin_right: 0,
+    margin_bottom: 0,
+  }
+  let ch = layout_contents(doc, root, 0, 0, w, viewport_h, st2, get_style, measure_text, ctx)
+  let root_h = if st.height >= 0 { box_h_of(st) } else { ch + st.padding_top + st.padding_bottom }
+  ctx.boxes.set(root, { node: root, x: 0, y: 0, w, h: root_h.max(0) })
   { boxes: ctx.boxes, text_runs: ctx.runs, inline_boxes: ctx.iboxes, viewport_w, viewport_h }
 }

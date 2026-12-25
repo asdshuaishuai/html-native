@@ -1,0 +1,99 @@
+name: moonbit-wasm-engine
+
+on:
+  push:
+    branches: [ main, dev, "feat/moonbit-wasm-engine" ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: moonbit-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-engine:
+    name: macOS — build, verify_all, self-contained bundle
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: brew install wasmtime libpng openssl@3 moonbit || brew install moonbit
+
+      - name: Build host and wasm engine
+        run: |
+          bash host/build.sh
+          (cd engine && moon build --target wasm --release)
+
+      - name: Run full verification (verify_all.sh)
+        run: bash spikes/verify_all.sh
+
+      - name: Switch gate (excluding platform 6b which requires Linux/Windows hosts)
+        run: |
+          set +e
+          SWITCH_GATE_NO_BUILD=1 bash spikes/parity/switch_gate.sh | tee switch-gate.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          # 6b is expected to fail on macOS-only CI runners; everything else must pass.
+          fails=$(grep -c '^  FAIL' switch-gate.log || true)
+          expected_b_only=$(grep '^  FAIL' switch-gate.log | grep -c '6b Linux/Windows' || true)
+          echo "gate exit=$rc total FAIL lines=$fails (6b=$expected_b_only)"
+          if [ "$expected_b_only" -ne 1 ] || [ "$fails" -ne 1 ]; then
+            echo "Unexpected gate failures beyond 6b:"
+            grep '^  FAIL' switch-gate.log || true
+            exit 1
+          fi
+
+      - name: Assert git working tree clean after tests (no report/screenshot pollution)
+        run: |
+          # REPORT.md and demos/font-wasm screenshots are git-tracked; run twice and check for diffs.
+          git diff --exit-code -- spikes/parity/REPORT.md
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hn-wasm-macos-arm64
+          path: dist/hn-wasm-darwin-arm64/
+          if-no-files-found: error
+
+  linux-stub-headless:
+    name: Linux (Ubuntu) — stub host build, native tests, A2UI & unit suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies (Wasmtime, libpng, OpenSSL)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl libpng-dev libssl-dev
+          curl -L https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz -o /tmp/wt.tar.xz
+          sudo mkdir -p /opt/wasmtime
+          sudo tar -xf /tmp/wt.tar.xz -C /opt/wasmtime --strip-components=1
+
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          "$HOME/.moon/bin/moon" version
+
+      - name: Build native + portable stub host and wasm engine
+        env:
+          WASMTIME_PREFIX: /opt/wasmtime
+          PNG_PREFIX: /usr
+          OPENSSL_PREFIX: /usr
+          CC: cc
+        run: |
+          export WASMTIME_PREFIX=/opt/wasmtime PNG_PREFIX=/usr OPENSSL_PREFIX=/usr CC=cc
+          # host/build.sh links libpng16.a or libpng16 via -l:png16; on Debian use -lpng16:
+          $CC -O2 -Wall -I$WASMTIME_PREFIX/include -I/usr/include \
+            host/hn_host.c host/hn_window_stub.c host/hn_text_stub.c \
+            $WASMTIME_PREFIX/lib/libwasmtime.a -lpng16 -lz -lpthread -ldl -lm -o host/build/hn-host-check
+          (cd engine && moon build --target wasm --release)
+          (cd engine && moon test --target native)
+
+      - name: Run Python A2UI unit checks & HTTP parser tests (no X11 required)
+        run: |
+          python3 -m py_compile spikes/daemon/daemon.py spikes/a2ui/a2ui_adapter.py
+          python3 -c "import PIL, numpy" 2>/dev/null || pip install --quiet pillow numpy || true

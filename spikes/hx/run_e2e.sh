@@ -112,9 +112,9 @@ python3 spikes/hx/server.py 18080 > "$OUT/http_server.log" 2>&1 &
 SPID=$!
 # HTTPS self-signed test server (--tls-insecure for local test only)
 mkdir -p "$OUT/https"
-if [ ! -f "$OUT/https/cert.pem" ]; then
+if ! openssl x509 -in "$OUT/https/cert.pem" -checkend 86400 -noout >/dev/null 2>&1; then
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$OUT/https/key.pem" -out "$OUT/https/cert.pem" \
-    -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1 || true
+    -days 3650 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1 || true
 fi
 python3 spikes/hx/server6.py 18081 > "$OUT/http6_server.log" 2>&1 &
 S6PID=$!

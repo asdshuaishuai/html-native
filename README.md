@@ -4,6 +4,47 @@
 [![site](https://img.shields.io/badge/site-asdshuaishuai.github.io%2Fhtml--native-4f7cff)](https://asdshuaishuai.github.io/html-native/)
 [![license](https://img.shields.io/badge/license-MIT-3ecf6f)](LICENSE)
 
+---
+
+## 🚀 当前主线：MoonBit → WASM 引擎（路线 A + HTML-in-Canvas + A2UI）
+
+> 架构决策与路线图见 [ADR-002](docs/adr-002-html-in-canvas.md) 与 [docs/roadmap.md §10](docs/roadmap.md#10-当前主线moonbit-wasm--html-in-canvas2026-12-24-定稿)。
+> **下方正文描述的 C99（Neb，HTML+JS）引擎已冻结为历史 oracle，不再是当前主线**。新引擎坚持**无页面 JS**（声明式 `HTML/CSS` + `hx-*` + `sys://` + A2UI），并用 HTML-in-Canvas 将活 HTML 放进 2D 画布和 3D 空间。
+
+### 新引擎已具备（全部在本机经探针验证）
+
+- **HTML/CSS 超集渲染 + 纯 wasm 文本栈**：HTML 容错解析、CSS 级联/变量/flex（含 `flex-shrink` 与 `min/max` 尺寸约束）/inline/3D 变换，内置 TTF/CFF/GSUB/GPOS 文本整形与 CJK 字体子集。
+- **2D HTML-in-Canvas（Chrome 157 转正口径）**：`<canvas content="drawable">` + 子元素 `drawable` 属性 + `hn-draw` 放置（2/4/6/8 参），子树独立布局与快照缓存、逆矩阵命中（画布内按钮可更新画布外 DOM、输入框可直接聚焦打字）。
+- **3D HTML 活纹理与多网格场景**：`<hn-mesh hn-tex="#id">` 把 HTML 面板渲染进 3D 空间；`<hn-scene>` 支持普通几何体与多块 HTML 面板混排、共享深度缓冲，点击通过三角形射线求交命中且**不被几何体遮挡时绝不穿透**。
+- **A2UI v0.9.1 生产协议**：支持 `createSurface` / `updateComponents` / `updateDataModel` / `deleteSurface`、JSON Pointer 路径绑定、官方 Basic Catalog 全 18 组件目录（含无 JS 的 `Tabs`、`Modal`、`ChoicePicker`、`Slider` 等）与官方格式 `action` 回传（含点击时的实时输入值）。
+- **桌面交互与原生窗口**：滚轮滚动、checkbox/radio/details 默认动作、Tab/Enter 键盘交互、Unicode 码点光标编辑、macOS 中文输入法 IME 组合态与光标候选窗锚点跟随；真窗支持 `text`/`shot`/`event` 观测。
+- **同进程真热更**：`hn update`（及源文件修改）在同一进程与窗口内换页，pid 与窗口句柄不变并保留未声明改动的表单值。
+- **增量样式/布局缓存 + 真实全帧门禁**：2000 卡交互全帧（style+layout+paint+present）P95 从约 253ms 降至约 24ms（有像素级 A/B 一致性对账）。
+
+### 一键构建自包含发行包与使用
+
+```bash
+bash scripts/build-release-bundle.sh
+cd dist/hn-wasm-darwin-arm64      # 或对应平台目录
+
+./bin/hn daemon start
+./bin/hn open demo share/hn/examples/hx-test-get.html --window --w 420 --h 240
+./bin/hn event demo --kind click --target go
+./bin/hn text demo --element out
+./bin/hn shot demo /tmp/demo.png
+./bin/hn update demo my_new.html               # 同进程热更，窗口不重建、pid 不变
+./bin/hn a2ui my_a2ui_messages.json            # 发送 A2UI v0.9.1 消息（JSON 对象或数组）
+./bin/hn a2ui-poll                             # 读取用户交互产生的 action 回传
+./bin/hn close demo
+./bin/hn daemon stop
+```
+
+发行包内置原生 `bin/hn` CLI、`bin/hn-host`（不依赖 `/opt/homebrew` 动态库路径）、`engine.wasm` 与默认字体；运行需本机 `python3`（本地 socket 监管进程），运行环境校验见 `spikes/release/run_bundle_e2e.py`（21 项断言，在隔离临时目录运行通过）。
+
+---
+
+## 历史存档：C99 / Neb 引擎说明（已冻结，不再演进）
+
 > **为 AI agent 定制的 HTML 原生渲染引擎**。
 > **渲染引擎:C99 全自研, 官方名称 Neb(NO-WEB)** —— 名字即承诺: 不含 WebView/浏览器内核。
 > agent 生成 HTML/CSS/JS, Neb 直接渲染成桌面级原生窗(桌宠/数字人/数据大屏/

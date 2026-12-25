@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-system" content="uptime">
+<meta name="hn-window" content="860x560">
+<meta name="hn-title" content="3D HTML live texture">
+<meta name="hn-theme" content="dark">
+<style>
+  html, body { margin: 0; background: #090d18; color: #e8eaf0; font-size: 13; }
+  .wrap { padding: 10px; }
+  h2 { font-size: 16px; margin: 0 0 8px; font-weight: 700; }
+  hn-mesh { display: block; width: 840px; height: 440px; background: #0d1528; border-radius: 10px; }
+  .card3d {
+    box-sizing: border-box; width: 360px; padding: 18px; background: #162447; border: 2px solid #4f7cff; border-radius: 14px;
+    display: flex; flex-direction: column; gap: 12px; color: #ffffff;
+  }
+  .t { font-size: 20px; font-weight: 700; color: #8ab4ff; }
+  .d { font-size: 13px; color: #b6c6ea; }
+  .btn3d { background: #3b5bfd; color: #ffffff; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+  .btn3d:hover { background: #5c7cfa; }
+  input { width: 310px; background: #0b1224; color: #fff; border: 1px solid #4f7cff; padding: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h2>3D HTML Live Texture · &lt;hn-mesh hn-tex="#card3d"&gt;</h2>
+  <hn-mesh id="stage3d" geo="plane" hn-tex="#card3d" plane-w="2.6" rotate="0 20 0" camera="0 0 3.6" fov="45"></hn-mesh>
+  <div style="margin-top:8">DOM 外部状态镜像：<div id="mirror" style="color:#7fdbca;padding:4px;font-size:14px">尚未点击 3D 按钮</div></div>
+  <!-- 被 hn-tex 引用的源子树：不会重复出现在普通页面流里，只作为 3D 活纹理渲染 -->
+  <div id="card3d" class="card3d">
+  <div class="t">3D 空间里的 HTML 卡片</div>
+  <div class="d">活纹理快照 + 射线求交命中</div>
+  <input hn-probe="1" id="q3d" name="q3d" placeholder="在 3D 面板里输入文字">
+  <div hn-probe="1" id="btn3d" class="btn3d" hx-get="sys://uptime" hx-target="#mirror" hx-swap="innerHTML">点击 3D 卡片按钮</div>
+</div>
+</div>
+</body>
+</html>

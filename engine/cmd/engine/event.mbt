@@ -13,6 +13,8 @@ pub const EV_KEY_UP : Int = 6
 pub const EV_TEXT : Int = 7
 pub const EV_FOCUS_IN : Int = 8
 pub const EV_FOCUS_OUT : Int = 9
+pub const EV_RELOAD : Int = 11
+pub const EV_INPUT_SET : Int = 13
 
 pub(all) struct HnEvent {
   kind : Int

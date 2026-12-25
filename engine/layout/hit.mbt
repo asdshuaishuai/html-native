@@ -110,3 +110,18 @@ pub fn hit_test(
     overflow_hidden,
   )
 }
+
+/// 命中指定子树根（供 HTML-in-Canvas drawable 快照局部坐标命中，局部坐标原点为 (0,0)）。
+pub fn hit_test_subtree(
+  doc : @dom.Document,
+  layout : Layout,
+  root : Int,
+  x : Int,
+  y : Int,
+  overflow_hidden : (Int) -> Bool,
+) -> Int {
+  if root < 0 || !doc.is_element(root) {
+    return -1
+  }
+  hit_node(doc, layout, root, x, y, 0, 0, layout.viewport_w, layout.viewport_h, overflow_hidden)
+}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-system" content="host,uptime">
+<meta name="hn-window" content="640x620">
+<meta name="hn-title" content="interaction defaults + scroll">
+<meta name="hn-theme" content="dark">
+<style>
+  html, body { margin: 0; background: #0d1220; color: #e8eaf0; font-size: 13; }
+  .wrap { padding: 12; display: flex; flex-direction: column; gap: 10; }
+  .panel { padding: 10; background: #18223a; border: 1 solid #2b3b63; border-radius: 8; }
+  #scroller { width: 280px; height: 120px; overflow: scroll; padding: 6; }
+  .row { height: 40px; margin: 0 0 4; padding: 8; background: #25355c; border-radius: 4; }
+  #deepBtn { background: #3b5bfd; color: #fff; padding: 8; border-radius: 4; }
+  .cb:checked + .lbl { color: #7cf5b5; }
+  details .body { margin: 6 0 0 12; color: #ffd166; }
+  input { width: 200px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel" id="scroller">
+    <div class="row">item 1</div>
+    <div class="row">item 2</div>
+    <div class="row">item 3</div>
+    <div class="row">item 4</div>
+    <div class="row">item 5</div>
+    <div class="row" id="deepItem">item 6 (底部)</div>
+    <div id="deepBtn" hx-get="sys://uptime" hx-target="#scrollOut">滚动到底后点我</div>
+    <div id="scrollOut">未点击</div>
+  </div>
+
+  <div class="panel">
+    <div><input type="checkbox" id="cb1" name="cb1"><span id="cbLbl" class="cb">cb</span></div>
+    <div><input type="radio" id="r1" name="grp"><label for="r1">r1</label> <input type="radio" id="r2" name="grp"><label for="r2">r2</label></div>
+  </div>
+
+  <details id="det1" class="panel">
+    <summary id="sum1">点击展开详情</summary>
+    <div id="secret" class="body">SECRET_SHOWN</div>
+  </details>
+
+  <div class="panel">
+    <input id="f1" name="f1" placeholder="first">
+    <input id="f2" name="f2" placeholder="second" hx-get="sys://host" hx-target="#fout">
+    <div id="fout">尚未提交</div>
+  </div>
+</div>
+</body>
+</html>

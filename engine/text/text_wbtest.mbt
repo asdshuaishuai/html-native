@@ -73,3 +73,23 @@ test "decode_glyph_bitmap" {
   assert_eq(bm.alpha[5].to_int(), 6)
   assert_true(decode_glyph_bitmap(b, 16) is None)
 }
+
+test "codepoint-aware cursor editing (CJK + emoji surrogate pair + ASCII)" {
+  let s = "a你🙂b"
+  assert_eq(text_char_count(s), 4)
+  // pos=1 (between 'a' and '你'), insert "中"
+  let (s1, p1) = edit_insert(s, 1, "中")
+  assert_eq(s1, "a中你🙂b")
+  assert_eq(p1, 2)
+  // backspace at p1 removes '中' (1 codepoint), restores s and pos=1
+  let (s2, p2) = edit_backspace(s1, p1)
+  assert_eq(s2, s)
+  assert_eq(p2, 1)
+  // delete at pos=2 removes '🙂' (single codepoint, not half surrogate)
+  let (s3, p3) = edit_delete(s, 2)
+  assert_eq(s3, "a你b")
+  assert_eq(p3, 2)
+  // home/end moves
+  assert_eq(edit_left(0), 0)
+  assert_eq(edit_right(4, 4), 4)
+}

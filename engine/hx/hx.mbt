@@ -15,6 +15,8 @@ pub(all) struct HxCarrier {
   load : Bool
   click : Bool
   every_ms : Int
+  input_event : Bool
+  change_event : Bool
 }
 
 pub fn swap_mode(s : String) -> Int {
@@ -27,6 +29,16 @@ pub fn swap_mode(s : String) -> Int {
 }
 
 /// 解析 hx-trigger 文本：load / click / every Ns|Nms（空格分隔；未知 token 忽略）。
+/// 判断 hx-trigger 文本是否包含指定事件 token（如 "input" / "change"，忽略 delay:xx 等修饰后缀）。
+pub fn trig_has_token(trigger : String, token : String) -> Bool {
+  let norm = trigger.replace(old=",", new=" ").replace(old="\t", new=" ")
+  for raw in norm.split(" ") {
+    let s = raw.trim().to_owned()
+    if s == token { return true }
+  }
+  false
+}
+
 pub fn parse_trigger(trigger : String) -> (Bool, Bool, Int) {
   let t = trigger.trim()
   if t == "" {
@@ -142,6 +154,8 @@ pub fn scan(doc : @dom.Document) -> Array[HxCarrier] {
       load,
       click,
       every_ms: every,
+      input_event: trig_has_token(trig, "input"),
+      change_event: trig_has_token(trig, "change"),
     })
   }
   out
@@ -488,4 +502,21 @@ pub fn parse_json_object(src : String) -> Array[(String, String)]? {
     }
   }
   None
+}
+
+/// 沿命中链向上查找绑定了指定 input/change 触发的 hx 载体。
+pub fn find_event_carrier(doc : @dom.Document, node : Int, kind : String) -> Int {
+  let mut cur = node
+  while cur >= 0 {
+    if doc.is_element(cur) {
+      let has_url = (match doc.get_attr(cur, "hx-get") { Some(v) => v != ""; None => false }) ||
+        (match doc.get_attr(cur, "hx-post") { Some(v) => v != ""; None => false })
+      if has_url {
+        let trig = match doc.get_attr(cur, "hx-trigger") { Some(v) => v; None => "click" }
+        if trig_has_token(trig, kind) { return cur }
+      }
+    }
+    cur = doc.parent(cur)
+  }
+  -1
 }

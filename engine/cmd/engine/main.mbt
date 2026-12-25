@@ -20,42 +20,12 @@ fn parse_bench_frames(m : @html.Manifest) -> Int {
   }
 }
 
-fn main {
-  let t0 = now_ms()
-  let mut w = viewport_width()
-  let mut h = viewport_height()
-  let page = load_page()
-  log_str("engine: page bytes=" + @utf8.encode(page).length().to_string() + " viewport=" + w.to_string() + "x" + h.to_string())
-  let t_parse0 = now_ms()
-  let parsed = @html.parse_with_loader(page, fn(name : String) -> String? {
-    match load_asset(name) {
-      Some(b) => Some(@utf8.decode_lossy(b))
-      None => None
-    }
-  })
-  let doc = parsed.doc
-  let manifest = @html.manifest(doc)
-  match manifest.get("hn-render-scale") {
-    Some(v) => {
-      let mut pct = 0
-      for ch in v {
-        let c = ch.to_int()
-        if c >= 48 && c <= 57 { pct = pct * 10 + (c - 48) } else { break }
-      }
-      if pct > 0 { set_render_scale(pct) }
-    }
-    None => ()
-  }
-  // 外链样式：同名 sidecar `<stem>.css`（C99 约定）→ <link rel="stylesheet"> 文档序；
-  // 全部置于内嵌 <style> 之前（与 PARSER.md 一致）。
+fn collect_external_css(doc : @dom.Document, manifest : @html.Manifest) -> Array[String] {
   let external_css : Array[String] = []
-  // C99 口径：hn-theme 的令牌/排版/组件基类插在 UA 之后、作者样式之前。
   match manifest.get("hn-theme") {
     Some(t) => {
       let tcss = theme_css_for(t)
-      if tcss != "" {
-        external_css.push(tcss)
-      }
+      if tcss != "" { external_css.push(tcss) }
     }
     None => ()
   }
@@ -69,12 +39,66 @@ fn main {
       None => log_str("engine: missing stylesheet " + link.href)
     }
   }
+  external_css
+}
+
+fn apply_manifest_policy_and_theme(_doc : @dom.Document, manifest : @html.Manifest) -> Unit {
+  let _ = manifest.get("hn-theme")
+  match manifest.get("hn-net") { Some(v) => set_net_allow(v); None => set_net_allow("") }
+  let sys_spec = match manifest.get("hn-system") { Some(v) => v; None => "deny" }
+  match manifest.get("hn-system-token") {
+    Some(tok) => set_system_allow_token(sys_spec, tok)
+    None => set_system_allow(sys_spec)
+  }
+  set_cap_gate("kv", manifest.get("hn-kv").unwrap_or(""))
+  set_cap_gate("clipboard", manifest.get("hn-clipboard").unwrap_or(""))
+  set_cap_gate("notify", manifest.get("hn-notify").unwrap_or(""))
+  set_hx_interactive(true)
+}
+
+fn window_set_title_from_manifest(m : @html.Manifest) -> Unit {
+  match m.get("hn-title") {
+    Some(t) => {
+      let tb = to_byte_array(t)
+      window_set_title(tb, tb.length())
+    }
+    None => ()
+  }
+}
+
+fn main {
+  let t0 = now_ms()
+  let mut w = viewport_width()
+  let mut h = viewport_height()
+  let page = load_page()
+  log_str("engine: page bytes=" + @utf8.encode(page).length().to_string() + " viewport=" + w.to_string() + "x" + h.to_string())
+  let t_parse0 = now_ms()
+  let parsed = @html.parse_with_loader(page, fn(name : String) -> String? {
+    match load_asset(name) {
+      Some(b) => Some(@utf8.decode_lossy(b))
+      None => None
+    }
+  })
+  let mut doc = parsed.doc
+  let manifest = @html.manifest(doc)
+  match manifest.get("hn-render-scale") {
+    Some(v) => {
+      let mut pct = 0
+      for ch in v {
+        let c = ch.to_int()
+        if c >= 48 && c <= 57 { pct = pct * 10 + (c - 48) } else { break }
+      }
+      if pct > 0 { set_render_scale(pct) }
+    }
+    None => ()
+  }
+  let mut external_css : Array[String] = collect_external_css(doc, manifest)
   let t_parse1 = now_ms()
   match manifest.get("hn-net") {
     Some(v) => set_net_allow(v)
     None => ()
   }
-  let sys_spec = match manifest.get("hn-system") { Some(v) => v; None => "*" }
+  let sys_spec = match manifest.get("hn-system") { Some(v) => v; None => "deny" }
   match manifest.get("hn-system-token") {
     Some(tok) => set_system_allow_token(sys_spec, tok)
     None => set_system_allow(sys_spec)
@@ -186,6 +210,9 @@ fn main {
   let images : Map[String, @render.Image] = Map([])
   let bench_n = parse_bench_frames(manifest)
   perf_log.val = bench_n > 1
+  log_frame_timing.val = manifest.get("hn-frame-log") == Some("1")
+  pipe_cache_enabled_ref.val = manifest.get("hn-pipe-cache") != Some("off")
+  let full_frame_samples : Array[Int] = []
   let mut animated = doc_has_animation(doc)
   let mut frames_presented = 0
   let mut events_handled = 0
@@ -213,6 +240,7 @@ fn main {
     frames_presented += 1
     let t1 = now_ms()
     log_str("engine: elements=" + doc.elements().length().to_string() + " parse_ms=" + (t_parse1 - t_parse0).to_string() + " paint_ms=" + (t_paint1 - t_paint0).to_string() + " bench_frames=" + (bench_n - 1).to_string() + " interactive=0")
+    log_str(drawable_stats_log() + " html3d_tex_renders=" + html3d_tex_renders.val.to_string() + " panels=" + html3d_panels.length().to_string() + " multi_meshes=" + scene3d_multi_entries.val.length().to_string())
     log_str("present rc=" + prc.to_string() + " elapsed_ms=" + (t1 - t0).to_string())
     return
   }
@@ -240,6 +268,7 @@ fn main {
   let mut cursor = 0
   let mut quit_requested = false
   let prc0 = frame_present(w, h, canvas.pixels, w * h * 4)
+  update_ime_caret_anchor(doc, s0, l0, focused, w, h)
   frames_presented += 1
   let mut last_present_rc = prc0
   let mut running = true
@@ -263,6 +292,7 @@ fn main {
     }
     next_hx_due = hx_next
     if dirty || animated {
+      let tf0 = now_ms()
       let anim_ms = now_ms() - anim_start
       let tp = now_ms()
       let (s, l) = compute_and_paint(
@@ -278,6 +308,8 @@ fn main {
       last_styles = s
       last_layout = l
       last_present_rc = frame_present(w, h, canvas.pixels, w * h * 4)
+      full_frame_samples.push(now_ms().to_int() - tf0.to_int())
+      update_ime_caret_anchor(doc, last_styles, last_layout, focused, w, h)
       frames_presented += 1
       dirty = false
       if last_present_rc != 0 {
@@ -304,7 +336,60 @@ fn main {
       match decode_event(evbuf, rc) {
         Some(ev) => {
           events_handled += 1
-          if ev.kind == EV_MOVE || ev.kind == EV_DOWN || ev.kind == EV_UP {
+          if ev.kind == EV_RELOAD {
+            // 同进程/同窗口真热更：不 window_open，不退出；保留同名表单控件值并清空旧快照/动画缓存。
+            let saved_fields = capture_form_values(doc)
+            let new_page = load_page()
+            let new_parsed = @html.parse_with_loader(new_page, fn(name : String) -> String? {
+              match load_asset(name) {
+                Some(b) => Some(@utf8.decode_lossy(b))
+                None => None
+              }
+            })
+            let ok = new_parsed.doc.elements().length() > 0
+            if ok {
+              doc = new_parsed.doc
+              let new_manifest = @html.manifest(doc)
+              reset_for_reload()
+              apply_manifest_policy_and_theme(doc, new_manifest)
+              external_css = collect_external_css(doc, new_manifest)
+              if ev.key != 0 { apply_saved_fields(doc, saved_fields) }
+              let hx_load_ok = hx_run_load(doc)
+              if hx_load_ok { log_str("hx: load applied (after reload)") }
+              trans_states.clear()
+              scroll_offsets.clear()
+              clear_select_popup()
+              invalid_nodes.clear()
+              drawable_invalidate_all()
+              hx_due.clear()
+              hovered = -1
+              active = -1
+              focused = -1
+              publish_dom_text(doc)
+              publish_dom_values(doc)
+              publish_dom_outline(doc)
+              let title_s = match new_manifest.get("hn-title") { Some(v) => v; None => "" }
+              let title_b = to_byte_array(title_s)
+              let _ = app_publish_title(title_b, title_b.length())
+              if title_s != "" {
+                window_set_title(title_b, title_b.length())
+              }
+              let tp = now_ms()
+              let (s2, l2) = compute_and_paint(doc, images, canvas, w, h, -1, -1, -1, now_ms() - anim_start, false, external_css)
+              let _ = l2
+              last_styles = s2
+              last_layout = l2
+              paint_frames += 1
+              paint_ms_total += now_ms() - tp
+              last_present_rc = frame_present(w, h, canvas.pixels, w * h * 4)
+              frames_presented += 1
+              log_str("reload: applied in-place elements=" + doc.elements().length().to_string() + " present_rc=" + last_present_rc.to_string())
+              let _ = app_reload_ack(if last_present_rc == 0 { 1 } else { 0 })
+            } else {
+              log_str("reload: parse produced empty document; keeping previous DOM")
+              let _ = app_reload_ack(0)
+            }
+          } else if ev.kind == EV_MOVE || ev.kind == EV_DOWN || ev.kind == EV_UP {
             let px = ev.x.to_int()
             let py = ev.y.to_int()
             // daemon event target id（C99 兼容）：非空 ev.text 作为元素 id 命中；否则坐标命中。
@@ -317,6 +402,7 @@ fn main {
               hit_at(doc, last_layout, last_styles, px, py)
             }
             if ev.kind == EV_MOVE {
+              if select_popup_mouse_move(py) { dirty = true }
               if hit != hovered {
                 hovered = hit
                 dirty = true
@@ -335,9 +421,21 @@ fn main {
                 let hp = doc.parent(hit)
                 if hp >= 0 && is_focusable(doc, hp) { f = hp }
               }
-              if f != focused {
-                focused = f
-                dirty = true
+              if f != focused || f >= 0 {
+                if f >= 0 && doc.is_attached(f) && (doc.tag(f) == "input" || doc.tag(f) == "textarea") {
+                  let cur_txt = field_text_of(doc, f)
+                  // compute local x relative to text origin: convert screen px to layout coords of f
+                  let fx = match last_layout.boxes.get(f) { Some(b) => b.x; None => 0 }
+                  let sv = match last_styles.get(f) { Some(cs) => to_layout_style(cs, w, h); None => @layout.StyleView::default() }
+                  text_cursor_pos.val = if ev.text != "" { @text.text_char_count(cur_txt) } else { cursor_pos_for_x(cur_txt, px - fx - 6, sv) }
+                  text_cursor_node.val = f
+                } else {
+                  text_cursor_node.val = -1
+                }
+                if f != focused {
+                  focused = f
+                  dirty = true
+                }
               }
             } else {
               // EV_UP：先做 hx click（若命中 hx 载体），DOM 换入后重排重绘。
@@ -345,41 +443,146 @@ fn main {
                 active = -1
                 dirty = true
               }
-              if hx_click_trigger(doc, hit) {
+              let pr = handle_select_popup_click(doc, hit, ev.x.to_int(), ev.y.to_int())
+              if pr.handled {
                 dirty = true
-                hovered = -1
-                active = -1
-                focused = -1
-                publish_dom_text(doc)
-  publish_dom_values(doc)
-  publish_dom_outline(doc)
+                if pr.changed_sel >= 0 {
+                  focused = pr.changed_sel
+                  let ch = hx_event_trigger(doc, pr.changed_sel, "change")
+                  if ch { dirty = true }
+                  publish_dom_values(doc)
+                  publish_dom_text(doc)
+                }
+              } else {
+                let lbl_t = if doc.is_attached(hit) { label_target_for_click(doc, hit) } else { -1 }
+                let eff_hit = if lbl_t >= 0 { lbl_t } else { hit }
+                if lbl_t >= 0 { focused = lbl_t }
+                let hx_ok = hx_click_trigger(doc, eff_hit)
+                let def_ok = if doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
+                let chg_hx = if def_ok && doc.is_attached(eff_hit) { hx_event_trigger(doc, eff_hit, "change") } else { false }
+                if hx_ok || def_ok || chg_hx || lbl_t >= 0 {
+                  dirty = true
+                  if hx_ok {
+                    hovered = -1
+                    active = -1
+                    focused = -1
+                  }
+                  publish_dom_text(doc)
+                  publish_dom_values(doc)
+                  publish_dom_outline(doc)
+                }
               }
+              }
+                      } else if ev.kind == EV_SCROLL {
+            if scroll_wheel_at(doc, last_styles, last_layout, ev.x.to_int(), ev.y.to_int(), ev.dy) {
+              dirty = true
+              log_str("scroll: wheel dy=" + ev.dy.to_int().to_string())
+            }
+          } else if ev.kind == EV_INPUT_SET {
+            if handle_input_set_event(doc, ev.text) {
+              dirty = true
+              publish_dom_text(doc)
+              publish_dom_values(doc)
+              publish_dom_outline(doc)
+            }
+          } else if ev.kind == EV_IME {
+            let mode = ev.key
+            if ime_handle_event(doc, focused, mode, ev.text) {
+              dirty = true
+              publish_dom_text(doc)
+              publish_dom_values(doc)
+            } else {
+              dirty = true
             }
           } else if ev.kind == EV_KEY_DOWN || ev.kind == EV_TEXT {
+            let pop_changed : Ref[Int] = { val: -1 }
+            if ev.kind == EV_KEY_DOWN && handle_select_popup_key(doc, ev.key, pop_changed) {
+              if pop_changed.val >= 0 {
+                focused = pop_changed.val
+                let _ = hx_event_trigger(doc, pop_changed.val, "change")
+              }
+              dirty = true
+              publish_dom_values(doc)
+              publish_dom_text(doc)
+            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_TAB {
+              focused = focus_next(doc, last_styles, focused, (ev.mods & 1) != 0)
+              dirty = true
+              log_str("focus: tab -> " + (if focused >= 0 { attr_str(doc, focused, "id") } else { "none" }))
+            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_RETURN && focused >= 0 && doc.is_attached(focused) {
+              let ftag = doc.tag(focused)
+              if ftag == "input" || ftag == "select" || ftag == "button" {
+                let bad = first_invalid_required(doc, focused)
+                if bad >= 0 {
+                  focused = bad
+                  dirty = true
+                  log_str("form: validation failed required id=" + attr_str(doc, bad, "id"))
+                  rc = event_next(evbuf, 512, 0)
+                  continue
+                }
+                let sub_carrier = find_form_submit_carrier(doc, focused)
+                let s_ok = if sub_carrier >= 0 { hx_perform_submit(doc, sub_carrier) } else { false }
+                if s_ok {
+                  publish_dom_text(doc)
+                  publish_dom_values(doc)
+                  publish_dom_outline(doc)
+                }
+                dirty = true
+                log_str("form: enter submit focused=" + attr_str(doc, focused, "id") + " hx=" + s_ok.to_string())
+              }
+            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_SPACE && focused >= 0 && doc.is_attached(focused) {
+              if apply_click_defaults(doc, focused) { dirty = true; publish_dom_text(doc); publish_dom_values(doc) }
+            }
             // 输入控件键入：可打印键（EV_KEY_DOWN 带 text）/EV_TEXT 追加；Backspace 删末字符。
             if focused >= 0 && doc.is_attached(focused) {
               let tag = doc.tag(focused)
               if tag == "input" || tag == "textarea" {
-                let mut val = if tag == "input" {
-                  attr_str(doc, focused, "value")
-                } else {
-                  doc.text_content(focused)
+                let val = field_text_of(doc, focused)
+                if text_cursor_node.val != focused {
+                  text_cursor_node.val = focused
+                  text_cursor_pos.val = @text.text_char_count(val)
                 }
+                if ime_marked_text.val != "" { ime_marked_text.val = "" }
+                let mut new_val = val
+                let n_chars = @text.text_char_count(val)
                 if ev.kind == EV_TEXT || ev.text != "" {
-                  val = val + ev.text
-                } else if ev.key == 4 && val.length() > 0 {
-                  val = val[0:val.length() - 1].to_string()
+                  let (nv, np) = @text.edit_insert(val, text_cursor_pos.val, ev.text)
+                  new_val = apply_maxlength(doc, focused, nv)
+                  text_cursor_pos.val = (np.min(@text.text_char_count(new_val))).max(0)
+                } else if ev.key == 4 {
+                  let (nv, np) = @text.edit_backspace(val, text_cursor_pos.val)
+                  new_val = nv
+                  text_cursor_pos.val = np
+                } else if ev.key == 5 {
+                  let (nv, np) = @text.edit_delete(val, text_cursor_pos.val)
+                  new_val = nv
+                  text_cursor_pos.val = np
+                } else if ev.key == 6 {
+                  text_cursor_pos.val = @text.edit_left(text_cursor_pos.val)
+                } else if ev.key == 7 {
+                  text_cursor_pos.val = @text.edit_right(text_cursor_pos.val, n_chars)
+                } else if ev.key == 10 {
+                  text_cursor_pos.val = 0
+                } else if ev.key == 11 {
+                  text_cursor_pos.val = n_chars
                 }
+                if new_val != val { dirty = true; invalid_nodes.remove(focused); clear_select_popup() } else if ev.kind == EV_KEY_DOWN && (ev.key >= 6 && ev.key <= 11) { dirty = true }
                 if tag == "input" {
-                  doc.set_attr(focused, "value", val)
+                  doc.set_attr(focused, "value", new_val)
                 } else {
                   for k in doc.children(focused) {
                     doc.remove_subtree(k)
                   }
-                  doc.append_text(focused, val)
+                  doc.append_text(focused, new_val)
                 }
-                log_str("input: value=" + val)
+                log_str("input: value=" + new_val)
+                log_str("input-cursor: pos=" + text_cursor_pos.val.to_string())
+                publish_dom_values(doc)
                 dirty = true
+                if new_val != val && hx_event_trigger(doc, focused, "input") {
+                  dirty = true
+                  publish_dom_text(doc)
+                  publish_dom_values(doc)
+                }
               } else if tag == "select" && ev.kind == EV_KEY_DOWN && (ev.key == 8 || ev.key == 9) {
                 // select：Up(8)/Down(9) 循环切换 option selected。
                 let opts : Array[Int] = []
@@ -425,5 +628,12 @@ fn main {
   let paint_avg_x100 = if paint_frames > 0 { paint_ms_total * 100 / Int64::from_int(paint_frames) } else { 0 }
   let steady_avg_x100 = if steady_frames > 0 { steady_total * 100 / Int64::from_int(steady_frames) } else { 0 }
   log_str("engine: interactive=1 window=" + (if in_window { "1" } else { "0" }) + " elements=" + doc.elements().length().to_string() + " parse_ms=" + (t_parse1 - t_parse0).to_string() + " frames=" + frames_presented.to_string() + " events=" + events_handled.to_string() + " win_open_ms=" + win_open_ms.to_string() + " paint_first_ms=" + paint_first_ms.to_string() + " paint_steady_ms_x100=" + steady_avg_x100.to_string() + " cache_hits=" + cache_hits.val.to_string() + " cache_misses=" + cache_misses.val.to_string() + " cache_bypass=" + cache_bypass.val.to_string())
+  if full_frame_samples.length() > 0 {
+    full_frame_samples.sort()
+    let p50 = full_frame_samples[full_frame_samples.length() / 2]
+    let p95_idx = (full_frame_samples.length() * 95 / 100).min(full_frame_samples.length() - 1)
+    log_str("fullframe: samples=" + full_frame_samples.length().to_string() + " p50_ms=" + p50.to_string() + " p95_ms=" + full_frame_samples[p95_idx].to_string() + " style_reuses=" + pipe_cache.val.hits_style.to_string() + " layout_reuses=" + pipe_cache.val.hits_layout.to_string())
+  }
+  log_str(drawable_stats_log() + " html3d_tex_renders=" + html3d_tex_renders.val.to_string() + " panels=" + html3d_panels.length().to_string() + " multi_meshes=" + scene3d_multi_entries.val.length().to_string())
   log_str("present rc=" + last_present_rc.to_string() + " elapsed_ms=" + (t1 - t0).to_string())
 }

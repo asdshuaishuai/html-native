@@ -78,6 +78,7 @@ pub struct Document {
   mut head : Int
   mut body : Int
   mut doctype : Int
+  mut version : Int
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +110,7 @@ pub fn Document::new() -> Document {
     head: NO_NODE,
     body: NO_NODE,
     doctype: NO_NODE,
+    version: 1,
   }
 }
 
@@ -140,13 +142,19 @@ pub fn Document::set_doctype(self : Document, id : Int) -> Unit {
   self.doctype = id
 }
 
+pub fn Document::version(self : Document) -> Int { self.version }
+
+fn bump_ver(self : Document) -> Unit { self.version = self.version + 1 }
+
 pub fn Document::create_text(self : Document, text : String) -> Int {
+  self.bump_ver()
   let id = self.nodes.length()
   self.nodes.push(mk_node(Text, "", text))
   id
 }
 
 pub fn Document::create_comment(self : Document, text : String) -> Int {
+  self.bump_ver()
   let id = self.nodes.length()
   self.nodes.push(mk_node(Comment, "", text))
   id
@@ -158,6 +166,7 @@ pub fn Document::create_doctype(
   public_id : String?,
   system_id : String?,
 ) -> Int {
+  self.bump_ver()
   let id = self.nodes.length()
   let n = mk_node(Doctype, name, name)
   match public_id {
@@ -186,6 +195,7 @@ fn reindex_element_children(doc : Document, parent : Int) -> Unit {
 }
 
 pub fn Document::insert_before(self : Document, parent : Int, child : Int, at : Int) -> Unit {
+  self.bump_ver()
   if parent < 0 || parent >= self.nodes.length() || child < 0 || child >= self.nodes.length() || child == parent {
     return
   }
@@ -220,6 +230,7 @@ pub fn Document::insert_before(self : Document, parent : Int, child : Int, at : 
 }
 
 pub fn Document::append_child(self : Document, parent : Int, child : Int) -> Unit {
+  self.bump_ver()
   if parent < 0 || parent >= self.nodes.length() {
     return
   }
@@ -258,6 +269,7 @@ pub fn Document::append_child(self : Document, parent : Int, child : Int) -> Uni
 }
 
 pub fn Document::detach(self : Document, child : Int) -> Unit {
+  self.bump_ver()
   if child < 0 || child >= self.nodes.length() {
     return
   }
@@ -289,6 +301,7 @@ pub fn Document::detach(self : Document, child : Int) -> Unit {
 
 /// 从文档树中移除节点及其整棵子树（arena 节点 id 稳定、不复用；从树中脱离并清空子树链接）。
 pub fn Document::remove_subtree(self : Document, id : Int) -> Unit {
+  self.bump_ver()
   if id <= 0 || id >= self.nodes.length() || self.nodes[id].parent == NO_NODE {
     return
   }
@@ -312,6 +325,7 @@ pub fn Document::remove_subtree(self : Document, id : Int) -> Unit {
 
 // 追加文本；若父节点最后一个孩子已是文本节点则合并（减少碎片节点）。
 pub fn Document::append_text(self : Document, parent : Int, text : String) -> Unit {
+  self.bump_ver()
   if text.is_empty() {
     return
   }
@@ -481,6 +495,7 @@ pub fn Document::has_attr(self : Document, id : Int, name : String) -> Bool {
 }
 
 pub fn Document::set_attr(self : Document, id : Int, name : String, value : String) -> Unit {
+  self.bump_ver()
   if id < 0 || id >= self.nodes.length() {
     return
   }
@@ -495,6 +510,7 @@ pub fn Document::set_attr(self : Document, id : Int, name : String, value : Stri
 }
 
 pub fn Document::remove_attr(self : Document, id : Int, name : String) -> Unit {
+  self.bump_ver()
   if id < 0 || id >= self.nodes.length() {
     return
   }

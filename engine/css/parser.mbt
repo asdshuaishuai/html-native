@@ -544,11 +544,22 @@ fn parse_block(p : Parser, parent_media : MediaCondition, stop_at_rbrace : Bool)
 }
 
 // 解析完整样式表。错误不抛出，写入 diagnostics。
+let stylesheet_cache : Map[String, Stylesheet] = Map([])
+const STYLESHEET_CACHE_MAX : Int = 32
+
+/// 解析样式表（带字符串内容缓存：相同样式文本直接复用已解析的 Stylesheet；调用方只读使用）。
 pub fn parse_stylesheet(source : String) -> Stylesheet {
+  match stylesheet_cache.get(source) {
+    Some(sh) => return sh
+    None => ()
+  }
   let tokens = tokenize(source)
   let p = Parser::new(tokens)
   parse_block(p, Always, false)
-  { rules: p.rules, keyframes: p.keyframes, diagnostics: p.diags }
+  let sh = { rules: p.rules, keyframes: p.keyframes, diagnostics: p.diags }
+  if stylesheet_cache.length() >= STYLESHEET_CACHE_MAX { stylesheet_cache.clear() }
+  stylesheet_cache.set(source, sh)
+  sh
 }
 
 // 解析元素 style 属性（或内联声明串）→ 声明数组；不产生 diagnostics。

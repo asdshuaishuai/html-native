@@ -694,11 +694,16 @@ fn paint_scene(
   node : Int,
   b : @layout.Box,
   cs : @style.ComputedStyle,
+  style_map : @style.ComputedStyles,
   canvas : @render.Canvas,
   images : Map[String, @render.Image],
   anim_ms : Int64,
   use_cache : Bool,
 ) -> Unit {
+  if has_multiple_or_tex_meshes(doc, node) {
+    paint_scene_multi(doc, node, b, cs, style_map, canvas, images, anim_ms)
+    return
+  }
   // 背景色：hn-scene 的 background attr 或 CSS background-color
   let bg_attr = attr_str(doc, node, "background")
   let bg = if bg_attr != "" {
@@ -1190,6 +1195,8 @@ fn paint_child_order(
   order
 }
 
+let paint_skip_tex_sources : Ref[Bool] = { val: true }
+
 fn paint_node(
   doc : @dom.Document,
   node : Int,
@@ -1239,6 +1246,9 @@ fn paint_node(
     return
   }
   let tag = doc.tag(node)
+  if paint_skip_tex_sources.val && is_tex_source_ref(doc, node) {
+    return
+  }
   if tag == "head" || tag == "style" || tag == "script" || tag == "meta" || tag == "title" || tag == "link" || tag == "include" {
     return
   }
@@ -1325,14 +1335,26 @@ fn paint_node(
       return
     }
   }
+  // HTML-in-Canvas：canvas[content="drawable"] 由编排器合成 drawable 子树快照。
+  if tag == "canvas" && attr_str(doc, node, "content") == "drawable" {
+    paint_one_drawable_canvas(
+      doc, node, b, canvas, cs, style_map, images, anim_ms, !use_cache,
+      drawable_state_ref.val.0, drawable_state_ref.val.1, drawable_state_ref.val.2,
+    )
+    return
+  }
   // 自定义组件：整体交给对应 wasm 渲染器
+  if tag == "hn-mesh" && attr_str(doc, node, "hn-tex") != "" {
+    paint_html3d_plane(doc, node, b, cs, style_map, canvas, images, anim_ms, use_cache)
+    return
+  }
   if tag == "hn-mesh" {
     let _ = cs
     paint_image_mesh(doc, node, b, canvas, images, anim_ms, use_cache)
     return
   }
   if tag == "hn-scene" {
-    paint_scene(doc, node, b, cs, canvas, images, anim_ms, use_cache)
+    paint_scene(doc, node, b, cs, style_map, canvas, images, anim_ms, use_cache)
     return
   }
   // M4：通用 CSS transform（translate/scale/rotate/perspective）→ 离屏图层 + 透视四边形合成。
@@ -1445,12 +1467,15 @@ fn paint_node(
     }
   }
   paint_border(canvas, cs, b, vw, vh)
+  if invalid_nodes.contains(node) {
+    canvas.stroke_round_rect(Float::from_int(b.x), Float::from_int(b.y), Float::from_int(b.w), Float::from_int(b.h), 4.0, 2.0, @render.rgba(255, 77, 79, 255))
+  }
   // 表单控件：绘制 value/placeholder/option/textarea 文本（无子节点文本 run）。
   if tag == "input" || tag == "select" || tag == "textarea" {
     let mut txt = ""
     if tag == "input" {
       txt = attr_str(doc, node, "value")
-      if txt == "" { txt = attr_str(doc, node, "placeholder") }
+      if txt == "" && !(ime_target_node.val == node && ime_marked_text.val != "") { txt = attr_str(doc, node, "placeholder") }
     } else if tag == "textarea" {
       txt = doc.text_content(node)
       if txt == "" { txt = attr_str(doc, node, "value") }
@@ -1466,23 +1491,71 @@ fn paint_node(
         txt = doc.text_content(first_opt)
       }
     }
-    if txt != "" && cs.font_size > 0 {
+    let is_range = tag == "input" && attr_str(doc, node, "type").to_lower() == "range"
+    let has_ime_prev = ime_target_node.val == node && ime_marked_text.val != ""
+    if (txt != "" || has_ime_prev) && cs.font_size > 0 && !is_range {
       let fs = cs.font_size.to_int().max(1)
       let baseline = if tag == "textarea" { b.y + 6 + fs } else { b.y + (b.h + fs) / 2 - 1 }
+      let (disp_txt, cur_cp, mlen) = preview_text_with_ime(doc, node, txt)
       canvas.push_clip(b.x, b.y, b.w, b.h)
-      draw_text_run(canvas, txt, b.x + 6, baseline, cs)
+      draw_text_run(canvas, disp_txt, b.x + 6, baseline, cs)
+      if has_ime_prev {
+        // 下划线：组合串范围 [cur_cp - mlen, cur_cp)
+        let sv = to_layout_style(cs, b.w.max(1), b.h.max(1))
+        let w0 = measure_text_styled(@text.text_prefix_chars(disp_txt, cur_cp - mlen), sv).width
+        let w1 = measure_text_styled(@text.text_prefix_chars(disp_txt, cur_cp), sv).width
+        canvas.fill_rect(b.x + 6 + w0, baseline + 2, (w1 - w0).max(2), 1, alpha_color(paint_color(cs.color), cs.opacity))
+      }
+      if text_cursor_node.val == node && tag != "select" {
+        let cp = cur_cp.min(@text.text_char_count(disp_txt)).max(0)
+        let sv = to_layout_style(cs, b.w.max(1), b.h.max(1))
+        let pre_w = measure_text_styled(@text.text_prefix_chars(disp_txt, cp), sv).width
+        let cx_cur = b.x + 6 + pre_w
+        let cy0 = baseline - fs - 2
+        let cy1 = baseline + 2
+        canvas.fill_rect(cx_cur, cy0.max(b.y), 1, (cy1 - cy0).max(6).min(b.h - 4), alpha_color(paint_color(cs.color), cs.opacity))
+      }
       canvas.pop_clip()
+    }
+    if is_range {
+      let min_v = attr_float(doc, node, "min", 0.0)
+      let max_v = attr_float(doc, node, "max", 100.0)
+      let cur_v = attr_float(doc, node, "value", min_v)
+      let frac = if max_v > min_v { ((cur_v - min_v) / (max_v - min_v)).max(0.0).min(1.0) } else { 0.0 }
+      let track_y = b.y + b.h / 2 - 2
+      canvas.fill_round_rect(Float::from_int(b.x + 4), Float::from_int(track_y), Float::from_int((b.w - 8).max(4)), 4.0, 2.0, @render.rgba(56, 73, 117, 255))
+      let fill_w = (Float::from_int(b.w - 8) * Float::from_double(frac)).to_int().max(0)
+      if fill_w > 0 {
+        canvas.fill_round_rect(Float::from_int(b.x + 4), Float::from_int(track_y), Float::from_int(fill_w), 4.0, 2.0, paint_color(cs.color))
+      }
+      let thumb_x = b.x + 4 + (Float::from_int(b.w - 12) * Float::from_double(frac)).to_int()
+      canvas.fill_round_rect(Float::from_int(thumb_x), Float::from_int(b.y + 3), 12.0, Float::from_int(b.h - 6), 6.0, @render.rgba(220, 230, 255, 255))
+    }
+    if tag == "input" && (attr_str(doc, node, "type").to_lower() == "checkbox") {
+      let sz = (b.h - 6).max(10).min(18)
+      let bx = b.x + 4
+      let by = b.y + (b.h - sz) / 2
+      canvas.fill_round_rect(Float::from_int(bx), Float::from_int(by), Float::from_int(sz), Float::from_int(sz), 2.0, paint_color(cs.color))
+      if doc.has_attr(node, "checked") {
+        canvas.fill_round_rect(Float::from_int(bx + 3), Float::from_int(by + 3), Float::from_int((sz - 6).max(2)), Float::from_int((sz - 6).max(2)), 1.0, @render.rgba(255, 255, 255, 255))
+      }
     }
   }
   if tag == "li" {
     paint_list_marker(doc, node, b, cs, layout, canvas, vw, vh)
   }
   // 子节点
-  let clipped = cs.overflow.to_string() == "hidden" || cs.overflow.to_string() == "clip"
+  let ov_s = cs.overflow.to_string()
+  let clipped = ov_s == "hidden" || ov_s == "clip" || ov_s == "scroll" || ov_s == "auto"
   if clipped {
     canvas.push_clip(b.x, b.y, b.w, b.h)
   }
-  let order = paint_child_order(doc, node, cs, style_map, layout, vw, vh)
+  let details_closed = tag == "details" && !doc.has_attr(node, "open")
+  let all_order = paint_child_order(doc, node, cs, style_map, layout, vw, vh)
+  let order : Array[Int] = []
+  for c in all_order {
+    if !details_closed || doc.tag(c) == "summary" { order.push(c) }
+  }
   let skip_form_children = tag == "select" || tag == "textarea" || tag == "input"
   if !skip_form_children {
     for k in order {
@@ -1494,6 +1567,8 @@ fn paint_node(
   }
 }
 
+let drawable_state_ref : Ref[(Int, Int, Int)] = { val: (-1, -1, -1) }
+
 fn paint_document(
   doc : @dom.Document,
   style_map : @style.ComputedStyles,
@@ -1504,7 +1579,18 @@ fn paint_document(
   images : Map[String, @render.Image],
   anim_ms : Int64,
   use_cache : Bool,
+  hover_id? : Int,
+  active_id? : Int,
+  focus_id? : Int,
 ) -> Unit {
+  drawable_clear_placed()
+  html3d_clear()
+  scene3d_multi_clear()
+  drawable_state_ref.val = (
+    hover_id.unwrap_or(-1),
+    active_id.unwrap_or(-1),
+    focus_id.unwrap_or(-1),
+  )
   gif_clock_ms.val = anim_ms
   // 整页底色：用 body 背景；若首个 body 子元素已整屏不透明铺底（典型 .page），跳过清屏（省一次全屏写）。
   let body_bg = match style_map.get(doc.body) {
@@ -1600,6 +1686,8 @@ fn paint_document(
     runs_by_node,
     inline_boxes_by_node,
   )
+  draw_scrollbars(doc, layout, style_map, canvas)
+  paint_select_popup(doc, style_map, layout, canvas, vw, vh)
   // 发布近似绘制操作计数（daemon dump / CLI 健康自检；非 display list 精确指令数）。
   let s = paint_ops.val.to_string()
   let b = to_byte_array(s)

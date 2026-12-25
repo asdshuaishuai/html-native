@@ -24,19 +24,40 @@ echo "== regressions =="
 run window_e2e bash spikes/window/run_e2e.sh --no-build
 run hx_e2e bash spikes/hx/run_e2e.sh --no-build
 run net_e2e bash spikes/net/run_e2e.sh
+run host_policy_unit bash spikes/security/run_host_policy_test.sh
+run sandbox_limits python3 spikes/security/run_sandbox_limits.py
+run drawable_e2e bash spikes/drawable/run_e2e.sh --no-build
+run interaction_e2e bash spikes/interaction/run_e2e.sh --no-build
+run cursor_e2e python3 spikes/interaction/run_cursor_e2e.py
+run form_constraints_e2e python3 spikes/interaction/run_form_constraints_e2e.py
+run select_popup_e2e python3 spikes/interaction/run_select_popup_e2e.py
+run geom_pattern_e2e python3 spikes/interaction/run_geom_and_pattern_e2e.py
+run ime_e2e python3 spikes/interaction/run_ime_e2e.py
+run caret_e2e python3 spikes/interaction/run_caret_e2e.py
+run pipe_cache_ab python3 spikes/interaction/run_pipe_cache_ab.py
+run html3d_e2e bash spikes/html3d/run_e2e.sh --no-build
+run html3d_multi_e2e bash spikes/html3d/run_multi_e2e.sh --no-build
+echo "== a2ui =="
+run a2ui_e2e python3 spikes/a2ui/run_a2ui_e2e.py
+run a2ui_catalog_e2e python3 spikes/a2ui/run_a2ui_catalog_e2e.py
+
 echo "== daemon =="
-for t in run_e2e run_multi run_resident run_cli run_auth run_policy run_peer run_window run_capsule run_sign run_tls run_applet run_c99cli; do
+for t in run_e2e run_multi run_resident run_cli run_auth run_policy run_peer run_window run_hotupdate run_capsule run_sign run_tls run_applet run_c99cli; do
   run "daemon_$t" python3 "spikes/daemon/$t.py"
 done
 echo "== wasm font =="
-run font_e2e bash demos/font-wasm/run_e2e.sh
-run font_gate python3 demos/font-wasm/gate.py
+run font_e2e env FONT_OUT_DIR=/tmp/hn_font_e2e bash demos/font-wasm/run_e2e.sh
+run font_gate env FONT_GATE_OUT=/tmp/hn_font_gate python3 demos/font-wasm/gate.py
 echo "== platform =="
 run platform_stub bash spikes/platform/run_stub.sh
 echo "== performance =="
 run bench bash demos/bench/run_bench.sh
+run fullframe_bench bash demos/bench/run_fullframe_bench.sh
 echo "== parity (strict; informational) =="
-bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
+HN_PARITY_REPORT=/tmp/hn_verify_parity_REPORT.md bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
+echo "== release bundle =="
+run bundle_e2e python3 spikes/release/run_bundle_e2e.py
+
 echo "== RESULT: $FAIL failed suite(s)"
 [ "$FAIL" = 0 ]

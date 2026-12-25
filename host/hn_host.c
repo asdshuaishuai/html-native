@@ -54,6 +54,8 @@
 #include <math.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
+#include <regex.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -72,6 +74,7 @@
 #include <libgen.h>
 #include <png.h>
 #include <wasmtime.h>
+#include <wasmtime/config.h>
 #include <wasi.h>
 
 #include "hn_window.h"
@@ -224,6 +227,24 @@ typedef struct {
 
   /* M3 daemon (stdin JSON-lines subset) */
   bool daemon;
+  char *owned_page_path;
+  char *owned_extra_css;
+  bool reload_pending;
+  int32_t ime_caret_x, ime_caret_y, ime_caret_w, ime_caret_h;
+  wasmtime_context_t *wasm_ctx;
+  wasm_engine_t *engine_ref;
+  uint64_t max_memory_bytes;
+  int exec_budget_ms;
+  bool shot_waiting;
+  char shot_path[1024];
+  int64_t shot_wait_start;
+  int64_t last_ev_pop_ms;
+  char geom_key[PATH_MAX];
+  int32_t geom_last_x, geom_last_y;
+  int64_t geom_last_check_ms;
+  volatile bool epoch_stop;
+  bool ime_caret_set;
+  int pending_event_acks;
   bool daemon_eof;
   char daemon_buf[65536];
   size_t daemon_len;
@@ -361,6 +382,35 @@ static size_t self_size_bytes(void) {
   return sz;
 }
 
+/* Locate builtin font files without depending on process cwd:
+ * 1) HN_ASSET_ROOT/fonts/<file> if HN_ASSET_ROOT is set;
+ * 2) <exe_dir>/../assets/fonts/<file> (release layout: bin/hn-host + assets/fonts);
+ * 3) <exe_dir>/assets/fonts/<file>;
+ * 4) <exe_dir>/../../assets/fonts/<file> (in-repo host/build/hn-host);
+ * 5) assets/fonts/<file> (legacy cwd fallback).
+ */
+static bool resolve_builtin_font(const char *filename, char *out, size_t out_sz) {
+  const char *env_root = getenv("HN_ASSET_ROOT");
+  if (env_root && *env_root) {
+    snprintf(out, out_sz, "%s/fonts/%s", env_root, filename);
+    if (access(out, R_OK) == 0) return true;
+  }
+  char exe[PATH_MAX];
+  char dir[PATH_MAX];
+  if (get_self_path(exe, sizeof(exe), NULL)) {
+    snprintf(dir, sizeof(dir), "%s", exe);
+    char *slash = strrchr(dir, '/');
+    if (slash) *slash = 0;
+    const char *suffixes[] = {"/../share/hn/assets/fonts/", "/../assets/fonts/", "/assets/fonts/", "/../../assets/fonts/"};
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+      snprintf(out, out_sz, "%s%s%s", dir, suffixes[i], filename);
+      if (access(out, R_OK) == 0) return true;
+    }
+  }
+  snprintf(out, out_sz, "assets/fonts/%s", filename);
+  return access(out, R_OK) == 0;
+}
+
 static size_t rss_kb(void) {
   struct rusage ru;
   if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
@@ -486,6 +536,11 @@ static bool write_png(const char *path, int32_t w, int32_t h,
 static bool write_ppm(const char *path, int32_t w, int32_t h,
                       const uint8_t *rgba, char *err, size_t err_sz);
 
+static void manifest_policy_load(const char *html);
+static void drain_actions_respond(void);
+static void refresh_epoch_deadline(hn_host_t *st);
+static void geom_save(const char *key, int32_t x, int32_t y);
+static void sys_parse_list(const char *spec, char out[16][32], int *out_n);
 static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
 static bool sys_policy_locked; /* host CLI --sys-policy-locked: ignore guest set_policy */
 static char sys_policy_token[128]; /* host CLI --sys-policy-token: required guest capability token */
@@ -509,6 +564,42 @@ static const char *json_field_ptr(const char *line, const char *key) {
   return p;
 }
 
+static int hex4_val(const char *p) {
+  int v = 0;
+  for (int i = 0; i < 4; i++) {
+    char c = p[i];
+    int d = -1;
+    if (c >= '0' && c <= '9') d = c - '0';
+    else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+    if (d < 0) return -1;
+    v = v * 16 + d;
+  }
+  return v;
+}
+
+static size_t put_utf8(char *out, size_t i, size_t cap, uint32_t cp) {
+  if (cp < 0x80) {
+    if (i + 1 < cap) out[i++] = (char)cp;
+  } else if (cp < 0x800) {
+    if (i + 2 < cap) { out[i++] = (char)(0xC0 | (cp >> 6)); out[i++] = (char)(0x80 | (cp & 0x3F)); }
+  } else if (cp < 0x10000) {
+    if (i + 3 < cap) {
+      out[i++] = (char)(0xE0 | (cp >> 12));
+      out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+      out[i++] = (char)(0x80 | (cp & 0x3F));
+    }
+  } else {
+    if (i + 4 < cap) {
+      out[i++] = (char)(0xF0 | (cp >> 18));
+      out[i++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+      out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+      out[i++] = (char)(0x80 | (cp & 0x3F));
+    }
+  }
+  return i;
+}
+
 static bool json_field_str(const char *line, const char *key, char *out,
                            size_t cap) {
   const char *p = json_field_ptr(line, key);
@@ -518,15 +609,36 @@ static bool json_field_str(const char *line, const char *key, char *out,
   while (*p && *p != '"') {
     char c = *p++;
     if (c == '\\' && *p) {
-      c = *p++;
-      if (c == 'n') c = '\n';
-      else if (c == 'r') c = '\r';
-      else if (c == 't') c = '\t';
+      char esc = *p++;
+      if (esc == 'n') c = '\n';
+      else if (esc == 'r') c = '\r';
+      else if (esc == 't') c = '\t';
+      else if (esc == 'b') c = '\b';
+      else if (esc == 'f') c = '\f';
+      else if (esc == 'u' && strlen(p) >= 4) {
+        int h1 = hex4_val(p);
+        if (h1 >= 0) {
+          p += 4;
+          uint32_t cp = (uint32_t)h1;
+          if (cp >= 0xD800 && cp <= 0xDBFF && p[0] == '\\' && p[1] == 'u' && strlen(p + 2) >= 4) {
+            int h2 = hex4_val(p + 2);
+            if (h2 >= 0xDC00 && h2 <= 0xDFFF) {
+              cp = 0x10000 + (((uint32_t)h1 - 0xD800) << 10) + ((uint32_t)h2 - 0xDC00);
+              p += 6;
+            }
+          }
+          i = put_utf8(out, i, cap, cp);
+          continue;
+        }
+        c = 'u';
+      } else {
+        c = esc;
+      }
     }
     if (i + 1 < cap) out[i++] = c;
   }
   if (*p != '"') return false;
-  out[i] = 0;
+  out[i < cap ? i : cap - 1] = 0;
   return true;
 }
 
@@ -584,7 +696,6 @@ static wasm_trap_t *cb_app_publish_title(void *env, wasmtime_caller_t *caller,
   if (len > 0) memcpy(nt, base + (size_t)ptr, (size_t)len);
   nt[len] = 0;
   free(st->dom_title);
-  free(st->dom_values);
   st->dom_title = nt;
   results[0].of.i32 = 0;
   return NULL;
@@ -862,6 +973,20 @@ static bool eval_expression(const char *src, char *out, size_t cap) {
   return true;
 }
 
+static void flush_pending_shot(hn_host_t *st, bool only_if_timeout) {
+  if (!st->shot_waiting) return;
+  if (only_if_timeout && elapsed_ms(st) - st->shot_wait_start < 200) return;
+  st->shot_waiting = false;
+  char err[256] = {0};
+  bool ok = str_ends_with_ci(st->shot_path, ".ppm")
+                ? write_ppm(st->shot_path, st->frame_w, st->frame_h, st->frame, err, sizeof(err))
+                : write_png(st->shot_path, st->frame_w, st->frame_h, st->frame, err, sizeof(err));
+  char buf[1200];
+  if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", st->shot_path, st->frame_w, st->frame_h);
+  else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
+  daemon_respond(buf);
+}
+
 static void daemon_handle_line(hn_host_t *st, const char *line) {
   char op[32] = {0};
   if (!json_field_str(line, "op", op, sizeof(op)) || !op[0]) {
@@ -913,12 +1038,98 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       ev.x = (float)x; ev.y = (float)y;
       ev.dx = (float)dx; ev.dy = (float)dy;
       ok = evq_push(st, &ev);
+    } else if (strcmp(kind, "input") == 0 || strcmp(kind, "change") == 0) {
+      char val[512] = {0};
+      json_field_str(line, "value", val, sizeof(val));
+      if (!target[0]) {
+        daemon_respond("{\"ok\":false,\"error\":\"event input/change requires target id\"}");
+        return;
+      }
+      ev.kind = 13; /* EV_INPUT_SET: text = target_id + "\t" + new_value */
+      size_t tl1 = strlen(target), tl2 = strlen(val);
+      if (tl1 + 1 + tl2 >= sizeof(ev.text)) tl2 = sizeof(ev.text) - 1 - tl1;
+      memcpy(ev.text, target, tl1);
+      ev.text[tl1] = '\t';
+      if (tl2 > 0) memcpy(ev.text + tl1 + 1, val, tl2);
+      ev.text_len = (int32_t)(tl1 + 1 + tl2);
+      ok = evq_push(st, &ev);
+    } else if (strcmp(kind, "text") == 0 || strcmp(kind, "input") == 0) {
+      /* Synthetic text insertion into focused input/textarea (agent text typing).
+       * Use "value" field to avoid matching kind:"text" in naive strstr JSON lookup. */
+      char txt[512] = {0};
+      json_field_str(line, "value", txt, sizeof(txt));
+      size_t tl = strlen(txt);
+      if (tl > (size_t)HN_EVENT_TEXT_MAX) tl = (size_t)HN_EVENT_TEXT_MAX;
+      if (tl == 0) {
+        daemon_respond("{\"ok\":false,\"error\":\"event text: missing non-empty value\"}");
+        return;
+      }
+      ev.kind = HN_EV_TEXT;
+      memcpy(ev.text, txt, tl);
+      ev.text_len = (int32_t)tl;
+      ok = evq_push(st, &ev);
+    } else if (strcmp(kind, "ime") == 0 || strcmp(kind, "composition") == 0) {
+      char val[512] = {0};
+      json_field_str(line, "value", val, sizeof(val));
+      int m = 0; /* default kind="ime": composition preview (marked text); pass commit:true or mode:1 to commit */
+      const char *mp = json_field_ptr(line, "mode");
+      if (mp) { double mv = 0; json_field_num(line, "mode", &mv); m = (int)mv; }
+      const char *cp = json_field_ptr(line, "commit");
+      if (cp) { if (strncmp(cp, "false", 5) == 0 || *cp == '0') m = 0; else if (strncmp(cp, "true", 4) == 0) m = 1; }
+      if (m == 1 && !val[0]) {
+        daemon_respond("{\"ok\":false,\"error\":\"ime commit requires value\"}");
+        return;
+      }
+      ev.kind = 12; /* EV_IME */
+      ev.key = m;
+      size_t tl = strlen(val);
+      if (tl > (size_t)HN_EVENT_TEXT_MAX) tl = (size_t)HN_EVENT_TEXT_MAX;
+      memcpy(ev.text, val, tl); ev.text_len = (int32_t)tl;
+      ok = evq_push(st, &ev);
+    } else if (strcmp(kind, "key") == 0 || strcmp(kind, "keydown") == 0 || strcmp(kind, "keyup") == 0) {
+      int32_t kcode = 0;
+      double kval = 0;
+      json_field_num(line, "key", &kval);
+      kcode = (int32_t)kval;
+      char keyname[32] = {0};
+      if (kcode == 0 && json_field_str(line, "key_name", keyname, sizeof(keyname))) {
+        if (strcmp(keyname, "escape") == 0 || strcmp(keyname, "esc") == 0) kcode = HNP_KEY_ESCAPE;
+        else if (strcmp(keyname, "tab") == 0) kcode = HNP_KEY_TAB;
+        else if (strcmp(keyname, "enter") == 0 || strcmp(keyname, "return") == 0) kcode = HNP_KEY_RETURN;
+        else if (strcmp(keyname, "space") == 0) kcode = HNP_KEY_SPACE;
+        else if (strcmp(keyname, "backspace") == 0) kcode = HNP_KEY_BACKSPACE;
+        else if (strcmp(keyname, "up") == 0) kcode = HNP_KEY_UP;
+        else if (strcmp(keyname, "down") == 0) kcode = HNP_KEY_DOWN;
+        else if (strcmp(keyname, "left") == 0) kcode = HNP_KEY_LEFT;
+        else if (strcmp(keyname, "right") == 0) kcode = HNP_KEY_RIGHT;
+        else if (strcmp(keyname, "home") == 0) kcode = HNP_KEY_HOME;
+        else if (strcmp(keyname, "end") == 0) kcode = HNP_KEY_END;
+        else if (strcmp(keyname, "delete") == 0 || strcmp(keyname, "del") == 0) kcode = HNP_KEY_DELETE;
+      }
+      if (kcode <= 0) {
+        daemon_respond("{\"ok\":false,\"error\":\"event key: provide numeric key or key_name\"}");
+        return;
+      }
+      ev.kind = strcmp(kind, "keyup") == 0 ? HN_EV_KEY_UP : HN_EV_KEY_DOWN;
+      ev.key = kcode;
+      double mods = 0; json_field_num(line, "mods", &mods);
+      ev.mods = (int32_t)mods;
+      ok = evq_push(st, &ev);
     } else {
-      daemon_respond("{\"ok\":false,\"error\":\"event: kind not supported (move/down/up/click/scroll)\"}");
+      daemon_respond("{\"ok\":false,\"error\":\"event: kind not supported (move/down/up/click/scroll/text/key)\"}");
       return;
     }
-    daemon_respond(ok ? "{\"ok\":true}"
-                      : "{\"ok\":false,\"error\":\"event queue full\"}");
+    if (!ok) {
+      daemon_respond("{\"ok\":false,\"error\":\"event queue full\"}");
+    } else {
+      /* Ack only after guest drains all queued events pushed by this op, so subsequent
+       * eval/text/shot observes post-event DOM. Works for both click (2 events) and single events. */
+      st->pending_event_acks = st->evq.count;
+      if (st->pending_event_acks <= 0) {
+        st->pending_event_acks = 0;
+        daemon_respond("{\"ok\":true}");
+      }
+    }
   } else if (strcmp(op, "shot") == 0) {
     char path[1024] = {0};
     if (!json_field_str(line, "path", path, sizeof(path)) || !path[0]) {
@@ -929,6 +1140,19 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       daemon_respond("{\"ok\":false,\"error\":\"shot: no frame presented yet\"}");
       return;
     }
+    int64_t now = elapsed_ms(st);
+    /* If an event was just popped (still being processed / dirty not painted yet), defer writing
+     * until after the next frame.present (or 200ms fallback) so shot reflects post-event UI. */
+    if (st->evq.count > 0 || (st->last_ev_pop_ms > 0 && now - st->last_ev_pop_ms < 30)) {
+      if (st->shot_waiting) {
+        daemon_respond("{\"ok\":false,\"error\":\"shot already pending\"}");
+        return;
+      }
+      snprintf(st->shot_path, sizeof(st->shot_path), "%s", path);
+      st->shot_waiting = true;
+      st->shot_wait_start = now;
+      return;
+    }
     char err[256] = {0};
     bool ok = str_ends_with_ci(path, ".ppm")
                   ? write_ppm(path, st->frame_w, st->frame_h, st->frame, err, sizeof(err))
@@ -937,6 +1161,8 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     if (ok) snprintf(buf, sizeof(buf), "{\"ok\":true,\"path\":\"%s\",\"w\":%d,\"h\":%d}", path, st->frame_w, st->frame_h);
     else snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"shot failed: %s\"}", err);
     daemon_respond(buf);
+  } else if (strcmp(op, "poll_actions") == 0) {
+    drain_actions_respond();
   } else if (strcmp(op, "applets") == 0) {
     daemon_respond("{\"ok\":true,\"applets\":[],\"note\":\"M3 subset: no light-app slots\"}");
   } else if (strcmp(op, "dump") == 0) {
@@ -980,19 +1206,33 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
           id[il] = 0;
         }
         const char *tc = endq ? strstr(endq, ".textContent") : NULL;
+        const char *ck = endq ? strstr(endq, ".checked") : NULL;
         const char *vl = endq ? strstr(endq, ".value") : NULL;
-        const char *snap = tc ? st->dom_text : (vl ? st->dom_values : NULL);
-        if (id[0] && (tc || vl) && snap) {
+        const char *snap = tc ? st->dom_text : ((vl || ck) ? st->dom_values : NULL);
+        if (id[0] && (tc || vl || ck) && snap) {
           size_t el = strlen(id);
           const char *p = snap;
           while (*p) {
             const char *nl = strchr(p, '\n');
             size_t ll = nl ? (size_t)(nl - p) : strlen(p);
-            if (ll > el + 1 && strncmp(p, id, el) == 0 && p[el] == '\t') {
-              size_t tl = ll - el - 1;
-              if (tl >= sizeof(val)) tl = sizeof(val) - 1;
-              memcpy(val, p + el + 1, tl);
-              val[tl] = 0;
+            if (ll >= el + 1 && strncmp(p, id, el) == 0 && p[el] == '\t') {
+              const char *val_start = p + el + 1;
+              const char *end_val = val_start;
+              while (end_val < p + ll && *end_val != '\t') end_val++;
+              size_t tl = (size_t)(end_val - val_start);
+              if (ck) {
+                // checked column is after value
+                if (end_val < p + ll && *end_val == '\t') {
+                  char cv = end_val[1];
+                  snprintf(val, sizeof(val), "%s", cv == '1' ? "true" : "false");
+                } else {
+                  snprintf(val, sizeof(val), "false");
+                }
+              } else {
+                if (tl >= sizeof(val)) tl = sizeof(val) - 1;
+                memcpy(val, val_start, tl);
+                val[tl] = 0;
+              }
               break;
             }
             if (!nl) break;
@@ -1018,10 +1258,14 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     daemon_respond(resp);
   } else if (strcmp(op, "stats") == 0) {
     char buf[512];
+    int32_t wx = -1, wy = -1;
+    if (st->win_open) hn_window_get_position(&wx, &wy);
     snprintf(buf, sizeof(buf),
-             "{\"ok\":true,\"sys_requests\":%d,\"sys_denied\":%d,\"net_requests\":%d,\"net_denied\":%d,\"policy\":\"%s\"}",
+             "{\"ok\":true,\"sys_requests\":%d,\"sys_denied\":%d,\"net_requests\":%d,\"net_denied\":%d,\"policy\":\"%s\",\"caret_x\":%d,\"caret_y\":%d,\"caret_h\":%d,\"win_x\":%d,\"win_y\":%d}",
              st->sys_requests, st->sys_denied, st->net_requests, st->net_denied,
-             sys_policy_mode == 1 ? "allow_all" : (sys_policy_mode == 0 ? "deny_all" : "list"));
+             sys_policy_mode == 1 ? "allow_all" : (sys_policy_mode == 0 ? "deny_all" : "list"),
+             st->ime_caret_set ? st->ime_caret_x : -1, st->ime_caret_set ? st->ime_caret_y : -1,
+             st->ime_caret_set ? st->ime_caret_h : 0, wx, wy);
     daemon_respond(buf);
   } else if (strcmp(op, "dom") == 0) {
     if (!st->dom_outline) {
@@ -1090,8 +1334,64 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     static char resp[140000];
     snprintf(resp, sizeof(resp), "{\"ok\":true,\"text\":\"%s\"}", esc);
     daemon_respond(resp);
+  } else if (strcmp(op, "reload") == 0) {
+    /* In-place hot reload: read new page first; only mutate host state if read succeeded.
+     * Guest acks asynchronously after re-parsing + re-painting in the same window/process. */
+    char path[PATH_MAX] = {0};
+    char css_path[PATH_MAX] = {0};
+    if (!json_field_str(line, "path", path, sizeof(path)) || !path[0]) {
+      daemon_respond("{\"ok\":false,\"error\":\"reload: missing path\"}");
+      return;
+    }
+    if (st->reload_pending) {
+      daemon_respond("{\"ok\":false,\"error\":\"reload already in progress\"}");
+      return;
+    }
+    if (!json_field_str(line, "css_path", css_path, sizeof(css_path))) css_path[0] = 0;
+    uint8_t *ndata = NULL;
+    size_t nlen = 0;
+    char rerr[256] = {0};
+    if (!read_entire_file(path, &ndata, &nlen, rerr, sizeof(rerr)) || nlen > (size_t)INT32_MAX) {
+      char buf[512];
+      snprintf(buf, sizeof(buf), "{\"ok\":false,\"error\":\"reload read failed: %s\"}", rerr);
+      daemon_respond(buf);
+      free(ndata);
+      return;
+    }
+    free(st->page);
+    st->page = ndata;
+    st->page_len = nlen;
+    st->page_fnv = fnv1a64(ndata, nlen);
+    manifest_policy_load((const char *)ndata);
+    free(st->owned_page_path);
+    st->owned_page_path = strdup(path);
+    st->sidecar_loaded = false;
+    free(st->sidecar);
+    st->sidecar = NULL;
+    st->sidecar_len = 0;
+    if (css_path[0]) {
+      free(st->owned_extra_css);
+      st->owned_extra_css = strdup(css_path);
+      st->extra_css_path = st->owned_extra_css;
+    }
+    st->reload_pending = true;
+    hn_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = 11; /* EV_RELOAD */
+    double keep_v = 1; json_field_num(line, "preserve_values", &keep_v);
+    ev.key = keep_v == 0 ? 0 : 1;
+    if (!evq_push(st, &ev)) {
+      st->reload_pending = false;
+      daemon_respond("{\"ok\":false,\"error\":\"event queue full\"}");
+    }
   } else if (strcmp(op, "close") == 0) {
     st->exit_requested = true;
+    if (st->win_open) {
+      int32_t wx = 0, wy = 0;
+      if (hn_window_get_position(&wx, &wy)) geom_save(st->geom_key, wx, wy);
+      hn_window_close();
+      st->win_open = false;
+    }
     daemon_respond("{\"ok\":true}");
   } else {
     daemon_respond("{\"ok\":false,\"error\":\"daemon M3 subset supports only ping/event/shot/close (start host with --page)\"}");
@@ -1119,6 +1419,10 @@ static void daemon_process_buffered(hn_host_t *st) {
 static void daemon_poll(hn_host_t *st, int wait_ms) {
   int64_t deadline = elapsed_ms(st) + (wait_ms > 0 ? wait_ms : 0);
   for (;;) {
+    if (st->win_open) {
+      hn_window_pump(1);
+      if (st->win_close_requested || st->evq.count > 0) return;
+    }
     if (st->exit_requested || st->evq.count > 0) return;
     int64_t remain = deadline - elapsed_ms(st);
     if (remain < 0) remain = 0;
@@ -1142,7 +1446,7 @@ static void daemon_poll(hn_host_t *st, int wait_ms) {
       }
       return;
     }
-    int slice = remain > 20 ? 20 : (int)remain;
+    int slice = remain > 12 ? 12 : (int)remain;
     struct pollfd pfd = {.fd = 0, .events = POLLIN};
     int pr = poll(&pfd, 1, slice);
     if (pr > 0 && (pfd.revents & (POLLIN | POLLHUP))) {
@@ -1379,6 +1683,21 @@ static bool script_parse_file(hn_host_t *st, char *err, size_t err_sz) {
         ev.y = (float)y;
         if (!script_add(st, HN_SCRIPT_EVENT, &ev)) snprintf(msg, sizeof(msg), "out of memory");
       }
+    } else if (strcmp(cmd, "ime") == 0 || strcmp(cmd, "commit") == 0) {
+      /* Script commands for IME probe: `ime <text>` updates composition, `commit <text>` inserts text, `ime-end` unmarks. */
+      if (nt != 2) {
+        snprintf(msg, sizeof(msg), "%s expects: %s <text>", cmd, cmd);
+      } else {
+        size_t tl = strlen(tok[1]);
+        if (tl > HN_EVENT_TEXT_MAX) tl = HN_EVENT_TEXT_MAX;
+        memcpy(ev.text, tok[1], tl); ev.text_len = (int32_t)tl;
+        ev.kind = 12;
+        ev.key = strcmp(cmd, "commit") == 0 ? 1 : 0;
+        script_add(st, HN_SCRIPT_EVENT, &ev);
+      }
+    } else if (strcmp(cmd, "ime-end") == 0) {
+      ev.kind = 12; ev.key = 2; ev.text_len = 0;
+      script_add(st, HN_SCRIPT_EVENT, &ev);
     } else if (strcmp(cmd, "key") == 0) {
       int32_t mods = 0;
       if (nt < 3 || nt > 4 || (strcmp(tok[1], "down") != 0 && strcmp(tok[1], "up") != 0))
@@ -1507,7 +1826,18 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
   script_ensure_started(st);
   for (;;) {
     if (st->daemon) daemon_poll(st, 0);
+    if (st->daemon && st->win_open) hn_window_pump(1);
+    refresh_epoch_deadline(st);
+    flush_pending_shot(st, true);
     int64_t now = elapsed_ms(st);
+    if (st->win_open && st->geom_key[0] && now - st->geom_last_check_ms >= 500) {
+      st->geom_last_check_ms = now;
+      int32_t cx = 0, cy = 0;
+      if (hn_window_get_position(&cx, &cy) && (cx != st->geom_last_x || cy != st->geom_last_y)) {
+        st->geom_last_x = cx; st->geom_last_y = cy;
+        geom_save(st->geom_key, cx, cy);
+      }
+    }
     if (st->timeout_ms > 0 && now >= st->timeout_ms) {
       if (!st->timeout_hit) {
         st->timeout_hit = true;
@@ -1523,8 +1853,14 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
       return -1;
     }
     if (st->script.active && !st->script.exited) script_inject(st);
+    if (st->pending_event_acks > 0 && st->evq.count == 0) {
+      st->pending_event_acks = 0;
+      daemon_respond("{\"ok\":true}");
+      if (st->exit_requested) { st->next_exits++; return -1; }
+    }
     hn_event_t ev;
     if (evq_pop(st, &ev)) {
+      st->last_ev_pop_ms = elapsed_ms(st);
       int32_t n = serialize_event(&ev, out, out_cap);
       if (n < 0) return -2;
       if (st->verbose) {
@@ -1535,6 +1871,7 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
                 (double)ev.dy, ev.key, ev.mods, ev.text_len);
       }
       st->next_events++;
+      refresh_epoch_deadline(st);
       return n;
     }
     if (st->exit_requested) {
@@ -1573,6 +1910,7 @@ static int32_t host_event_next(hn_host_t *st, uint8_t *out, int32_t out_cap,
     if (wait > 1000) wait = 1000;
     if (st->daemon) {
       daemon_poll(st, (int)wait);
+      if (st->win_open && st->evq.count == 0) hn_window_pump(1);
       continue;
     } else if (st->win_open) {
       if (hn_window_pump((int)wait) > 0) continue;
@@ -1697,11 +2035,8 @@ static wasm_trap_t *cb_app_asset(void *env, wasmtime_caller_t *caller,
   char resolved[PATH_MAX];
   int rc;
   if (strcmp(name, "@default-400") == 0 || strcmp(name, "@default-700") == 0) {
-    const char *root = getenv("HN_ASSET_ROOT");
-    if (!root || !*root) root = "assets";
-    snprintf(resolved, sizeof(resolved), "%s/fonts/%s", root,
-             strcmp(name, "@default-400") == 0 ? "NotoSansSC-Regular.ttf" : "NotoSansSC-Bold.ttf");
-    rc = access(resolved, R_OK) == 0 ? HN_OK : HN_ERR_NOT_FOUND;
+    rc = resolve_builtin_font(strcmp(name, "@default-400") == 0 ? "NotoSansSC-Regular.ttf" : "NotoSansSC-Bold.ttf",
+                              resolved, sizeof(resolved)) ? HN_OK : HN_ERR_NOT_FOUND;
   } else {
     rc = resolve_asset(st, name, resolved, sizeof(resolved));
   }
@@ -1895,6 +2230,7 @@ static wasm_trap_t *cb_frame_present(void *env, wasmtime_caller_t *caller,
       return NULL;
     }
   }
+  flush_pending_shot(st, false);
   fprintf(stderr,
           "[hn:os] frame.present #%d: %dx%d rgba=%llu bytes fnv=0x%016llx -> "
           "accepted\n",
@@ -1911,6 +2247,25 @@ done:
 
 /* ------------------------------------------------------------------------- */
 /* hn:os/time.now_ms                                                         */
+
+/* ---- Resource & execution limits (store memory limiter + epoch interruption) ---- */
+
+static void refresh_epoch_deadline(hn_host_t *st) {
+  if (st->wasm_ctx && st->exec_budget_ms > 0) {
+    uint64_t ticks = (uint64_t)(st->exec_budget_ms / 50);
+    if (ticks == 0) ticks = 1;
+    wasmtime_context_set_epoch_deadline(st->wasm_ctx, ticks);
+  }
+}
+
+static void *epoch_ticker_main(void *arg) {
+  hn_host_t *st = (hn_host_t *)arg;
+  while (!st->epoch_stop) {
+    sleep_ms(50);
+    if (!st->epoch_stop && st->engine_ref) wasmtime_engine_increment_epoch(st->engine_ref);
+  }
+  return NULL;
+}
 
 static wasm_trap_t *cb_time_now_ms(void *env, wasmtime_caller_t *caller,
                                    const wasmtime_val_t *args, size_t nargs,
@@ -2009,6 +2364,80 @@ static wasm_trap_t *cb_app_interactive(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static void mkdir_p(const char *path) {
+  char tmp[PATH_MAX]; snprintf(tmp, sizeof(tmp), "%s", path);
+  for (char *p = tmp + 1; *p; p++) {
+    if (*p == '/') { *p = 0; mkdir(tmp, 0700); *p = '/'; }
+  }
+  mkdir(tmp, 0700);
+}
+
+static void geom_file_path(const char *key, char *out, size_t cap) {
+  const char *home = getenv("HOME"); if (!home) home = "/tmp";
+  uint64_t h = 1469598103934665603ULL;
+  for (const unsigned char *p = (const unsigned char *)key; *p; p++) { h ^= *p; h *= 1099511628211ULL; }
+  snprintf(out, cap, "%s/.html-native/geometry/%016llx.json", home, (unsigned long long)h);
+}
+
+static bool geom_load(const char *key, int32_t *ox, int32_t *oy) {
+  char path[PATH_MAX]; geom_file_path(key, path, sizeof(path));
+  FILE *f = fopen(path, "rb"); if (!f) return false;
+  char buf[512]; size_t n = fread(buf, 1, sizeof(buf) - 1, f); fclose(f); buf[n] = 0;
+  double x = 0, y = 0;
+  if (!json_field_num(buf, "x", &x) || !json_field_num(buf, "y", &y)) return false;
+  *ox = (int32_t)x; *oy = (int32_t)y;
+  return true;
+}
+
+static void geom_save(const char *key, int32_t x, int32_t y) {
+  if (!key[0] || x < -10000 || y < -10000) return;
+  char path[PATH_MAX], dir[PATH_MAX], tmp[PATH_MAX];
+  geom_file_path(key, path, sizeof(path));
+  snprintf(dir, sizeof(dir), "%s", path);
+  char *sl = strrchr(dir, '/'); if (sl) *sl = 0;
+  mkdir_p(dir);
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  FILE *f = fopen(tmp, "wb"); if (!f) return;
+  fprintf(f, "{\"x\":%d,\"y\":%d}\n", x, y);
+  fclose(f);
+  rename(tmp, path);
+}
+/* POSIX ERE full-match for HTML input pattern / A2UI validationRegexp (supports \d, \w, \s shorthands). */
+static wasm_trap_t *cb_util_regex_match(void *env, wasmtime_caller_t *caller,
+                                        const wasmtime_val_t *args, size_t nargs,
+                                        wasmtime_val_t *results, size_t nresults) {
+  (void)env; (void)nargs; (void)nresults;
+  uint8_t *base = NULL; size_t mem_size = 0;
+  results[0].kind = WASM_I32; results[0].of.i32 = -1;
+  if (!caller_memory(caller, &base, &mem_size)) return trap_from_msg("regex_match: no memory");
+  int32_t pp = args[0].of.i32, pl = args[1].of.i32, tp = args[2].of.i32, tl = args[3].of.i32;
+  if (pl < 0 || pl > 4096 || tl < 0 || tl > 65536 || pp < 0 || tp < 0 ||
+      !range_ok(mem_size, pp, pl) || !range_ok(mem_size, tp, tl)) return NULL;
+  char raw_pat[4096]; memcpy(raw_pat, base + pp, (size_t)pl); raw_pat[pl] = 0;
+  char text[65536]; memcpy(text, base + tp, (size_t)tl); text[tl] = 0;
+  /* Expand common JS shorthand escapes and anchor with ^(...) $ */
+  char exp[8192]; size_t ei = 0;
+  exp[ei++] = '^'; exp[ei++] = '(';
+  for (const char *p = raw_pat; *p && ei + 16 < sizeof(exp); p++) {
+    if (*p == '\\' && p[1]) {
+      char n = p[1];
+      if (n == 'd') { memcpy(exp + ei, "[0-9]", 5); ei += 5; p++; continue; }
+      if (n == 'w') { memcpy(exp + ei, "[A-Za-z0-9_]", 11); ei += 11; p++; continue; }
+      if (n == 's') { memcpy(exp + ei, "[ \t\r\n]", 10); ei += 10; p++; continue; }
+      exp[ei++] = '\\'; exp[ei++] = *++p; continue;
+    }
+    exp[ei++] = *p;
+  }
+  exp[ei++] = ')'; exp[ei++] = '$'; exp[ei] = 0;
+  regex_t re;
+  int rc = regcomp(&re, exp, REG_EXTENDED | REG_NOSUB);
+  if (rc != 0) { results[0].of.i32 = -1; return NULL; }
+  int m = regexec(&re, text, 0, NULL, 0);
+  regfree(&re);
+  results[0].of.i32 = (m == 0) ? 1 : 0;
+  return NULL;
+}
+
 static wasm_trap_t *cb_window_open(void *env, wasmtime_caller_t *caller,
                                    const wasmtime_val_t *args, size_t nargs,
                                    wasmtime_val_t *results, size_t nresults) {
@@ -2055,6 +2484,24 @@ static wasm_trap_t *cb_window_open(void *env, wasmtime_caller_t *caller,
   int32_t out_w = w, out_h = h;
   char w_err[256];
   w_err[0] = 0;
+  /* Geometry memory: explicit HN_WINDOW_POS env > saved file (when page didn't specify @x,y) > page @x,y > center. */
+  const char *key_src = st->page_path ? st->page_path : title;
+  snprintf(st->geom_key, sizeof(st->geom_key), "%s", key_src ? key_src : "default");
+  const char *hp_env = getenv("HN_WINDOW_POS");
+  int have_pos_env = false;
+  if (hp_env && *hp_env) {
+    int hx = 0, hy = 0;
+    if (sscanf(hp_env, "%d,%d", &hx, &hy) == 2) { x = hx; y = hy; have_pos_env = true; st->geom_last_x = x; st->geom_last_y = y; }
+  }
+  if (!have_pos_env && (x == -32768 || y == -32768)) {
+    int32_t gx = 0, gy = 0;
+    if (geom_load(st->geom_key, &gx, &gy)) {
+      x = gx; y = gy;
+      fprintf(stderr, "[hn:os] geometry: restored position x=%d y=%d\n", x, y);
+    }
+  }
+  st->geom_last_x = x; st->geom_last_y = y;
+  st->geom_last_check_ms = elapsed_ms(st);
   int rc = hn_window_open(title, w, h, flags, x, y, host_window_event,
                           host_window_close, st, &out_w, &out_h, w_err,
                           sizeof(w_err));
@@ -2137,6 +2584,21 @@ static wasm_trap_t *cb_window_cursor(void *env, wasmtime_caller_t *caller,
   return NULL;
 }
 
+static wasm_trap_t *cb_window_caret_rect(void *env, wasmtime_caller_t *caller,
+                                         const wasmtime_val_t *args, size_t nargs,
+                                         wasmtime_val_t *results, size_t nresults) {
+  (void)caller; (void)nargs; (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  int32_t x = args[0].of.i32, y = args[1].of.i32, w = args[2].of.i32, h = args[3].of.i32;
+  if (x != st->ime_caret_x || y != st->ime_caret_y || w != st->ime_caret_w || h != st->ime_caret_h || !st->ime_caret_set) {
+    st->ime_caret_x = x; st->ime_caret_y = y; st->ime_caret_w = w; st->ime_caret_h = h;
+    st->ime_caret_set = true;
+    hn_window_set_ime_caret(x, y, w, h);
+  }
+  results[0].kind = WASM_I32; results[0].of.i32 = 0;
+  return NULL;
+}
+
 static wasm_trap_t *cb_window_close(void *env, wasmtime_caller_t *caller,
                                     const wasmtime_val_t *args, size_t nargs,
                                     wasmtime_val_t *results, size_t nresults) {
@@ -2147,10 +2609,30 @@ static wasm_trap_t *cb_window_close(void *env, wasmtime_caller_t *caller,
   (void)nresults;
   hn_host_t *st = (hn_host_t *)env;
   if (st->win_open) {
+    int32_t wx = 0, wy = 0;
+    if (hn_window_get_position(&wx, &wy)) geom_save(st->geom_key, wx, wy);
     hn_window_close();
     st->win_open = false;
   }
   st->exit_requested = true;
+  return NULL;
+}
+
+static wasm_trap_t *cb_app_reload_ack(void *env, wasmtime_caller_t *caller,
+                                      const wasmtime_val_t *args, size_t nargs,
+                                      wasmtime_val_t *results, size_t nresults) {
+  (void)caller;
+  (void)nargs;
+  (void)nresults;
+  hn_host_t *st = (hn_host_t *)env;
+  bool ok = args[0].of.i32 != 0;
+  if (st->reload_pending) {
+    st->reload_pending = false;
+    daemon_respond(ok ? "{\"ok\":true,\"reloaded\":true,\"in_place\":true}"
+                      : "{\"ok\":false,\"error\":\"guest reload failed\"}");
+  }
+  results[0].kind = WASM_I32;
+  results[0].of.i32 = 0;
   return NULL;
 }
 
@@ -2205,16 +2687,17 @@ static wasm_trap_t *cb_app_sidecar_css(void *env, wasmtime_caller_t *caller,
   }
   if (!st->sidecar_loaded) {
     st->sidecar_loaded = true;
-    if (st->page_path) {
+    const char *eff_page = st->owned_page_path ? st->owned_page_path : st->page_path;
+    if (eff_page) {
       char css_path[PATH_MAX];
-      snprintf(css_path, sizeof(css_path), "%s", st->page_path);
+      snprintf(css_path, sizeof(css_path), "%s", eff_page);
       char *slash = strrchr(css_path, '/');
       char *dot = strrchr(slash ? slash + 1 : css_path, '.');
       if (dot) {
         *dot = 0;
         snprintf(css_path, sizeof(css_path), "%s.css", css_path);
       } else {
-        snprintf(css_path, sizeof(css_path), "%s.css", st->page_path);
+        snprintf(css_path, sizeof(css_path), "%s.css", eff_page);
       }
       uint8_t *data = NULL;
       size_t len = 0;
@@ -2345,6 +2828,29 @@ typedef struct {
  * (C99 store namespace "default"; M3 首版同格式的转义安全实现)。 */
 static hn_store_entry_t sys_store[HN_STORE_MAX_ENTRIES];
 static int sys_store_count = 0;
+/* A2UI/declarative action outbox (in-memory per host instance; drained via daemon op poll_actions). */
+#define HN_ACTION_Q_MAX 64
+static char *action_q[HN_ACTION_Q_MAX];
+static int action_q_n = 0;
+
+static void drain_actions_respond(void) {
+  static char abuf[262144];
+  size_t u = (size_t)snprintf(abuf, sizeof(abuf), "{\"ok\":true,\"actions\":[");
+  for (int i = 0; i < action_q_n && u + 10240 < sizeof(abuf); i++) {
+    int n = snprintf(abuf + u, sizeof(abuf) - u, "%s%s", i ? "," : "", action_q[i] ? action_q[i] : "{}");
+    if (n > 0) u += (size_t)n;
+    free(action_q[i]);
+  }
+  action_q_n = 0;
+  snprintf(abuf + u, sizeof(abuf) - u, "]}");
+  daemon_respond(abuf);
+}
+
+static void action_q_push(const char *entry_json) {
+  if (action_q_n >= HN_ACTION_Q_MAX) return; /* drop oldest-free (keep cap bounded) */
+  action_q[action_q_n++] = strdup(entry_json);
+}
+
 
 /* M3 host-side sys:// policy.
  * Base policy (host CLI --sys-policy / env HN_SYS_POLICY; default allow all for C99
@@ -2360,7 +2866,111 @@ static int sys_policy_n = 0;
 static bool sys_route_match(const char *route, const char *a) {
   size_t al = strlen(a);
   if (strcmp(a, "*") == 0) return true;
-  return strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/');
+  return strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/' || route[al] == '?');
+}
+
+/* Host-enforced manifest capability policy (independent of guest set_policy FFI).
+ * Parsed directly from page <meta> tags by host so guest cannot widen it via hn:os calls. */
+static int m_sys_mode = 1; /* 0 deny, 1 all, 2 list */
+static char m_sys_routes[16][32];
+static int m_sys_n = 0;
+static bool m_kv_deny = false;
+static bool m_clip_deny = false;
+static bool m_notify_deny = false;
+
+static void trim_inplace(char *s) {
+  while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') memmove(s, s + 1, strlen(s));
+  size_t n = strlen(s);
+  while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0;
+}
+
+static bool meta_content_for(const char *html, const char *meta_name, char *out, size_t cap) {
+  out[0] = 0;
+  const char *p = html;
+  while ((p = strstr(p, "<meta")) != NULL) {
+    const char *end = strchr(p, '>');
+    if (!end) break;
+    char tag[1024];
+    size_t tl = (size_t)(end - p);
+    if (tl >= sizeof(tag)) tl = sizeof(tag) - 1;
+    memcpy(tag, p, tl);
+    tag[tl] = 0;
+    char nbuf[128] = {0}, cbuf[512] = {0};
+    json_field_str(tag, "name", nbuf, sizeof(nbuf)); /* JSON parser needs quotes: also support HTML attrs below */
+    /* HTML attribute scan for name= and content= (single or double quotes) */
+    const char *get_attr = tag;
+    nbuf[0] = 0; cbuf[0] = 0;
+    for (const char *q = tag; *q; q++) {
+      bool is_name = strncmp(q, "name=", 5) == 0;
+      bool is_content = strncmp(q, "content=", 8) == 0;
+      if (is_name || is_content) {
+        const char *v = q + (is_name ? 5 : 8);
+        if (*v != '"' && *v != '\'') continue;
+        char qc = *v++;
+        char tmp[512] = {0};
+        size_t i = 0;
+        while (*v && *v != qc && i < sizeof(tmp) - 1) tmp[i++] = *v++;
+        tmp[i] = 0;
+        if (is_name) snprintf(nbuf, sizeof(nbuf), "%s", tmp);
+        else snprintf(cbuf, sizeof(cbuf), "%s", tmp);
+      }
+    }
+    (void)get_attr;
+    if (strcmp(nbuf, meta_name) == 0) {
+      snprintf(out, cap, "%s", cbuf);
+      return true;
+    }
+    p = end + 1;
+  }
+  return false;
+}
+
+static void manifest_policy_load(const char *html) {
+  m_sys_mode = 1; m_sys_n = 0;
+  m_kv_deny = false; m_clip_deny = false; m_notify_deny = false;
+  if (!html) return;
+  char v[512];
+  if (meta_content_for(html, "hn-system", v, sizeof(v))) {
+    trim_inplace(v);
+    for (char *p = v; *p; p++) *p = (char)tolower((unsigned char)*p);
+    if (strcmp(v, "deny") == 0 || strcmp(v, "none") == 0 || strcmp(v, "") == 0) {
+      m_sys_mode = 0;
+    } else if (strcmp(v, "*") == 0) {
+      m_sys_mode = 1;
+    } else {
+      sys_parse_list(v, m_sys_routes, &m_sys_n);
+      m_sys_mode = m_sys_n > 0 ? 2 : 0;
+    }
+  }
+  if (meta_content_for(html, "hn-kv", v, sizeof(v))) {
+    trim_inplace(v);
+    m_kv_deny = (strcasecmp(v, "deny") == 0 || strcasecmp(v, "none") == 0);
+  }
+  if (meta_content_for(html, "hn-clipboard", v, sizeof(v))) {
+    trim_inplace(v);
+    m_clip_deny = (strcasecmp(v, "deny") == 0 || strcasecmp(v, "none") == 0);
+  }
+  if (meta_content_for(html, "hn-notify", v, sizeof(v))) {
+    trim_inplace(v);
+    m_notify_deny = (strcasecmp(v, "deny") == 0 || strcasecmp(v, "none") == 0);
+  }
+}
+
+/* Returns NULL if allowed, else static reason string ("manifest hn-kv" etc.). */
+static const char *manifest_policy_deny_reason(const char *route) {
+  if (m_kv_deny && (strncmp(route, "store", 5) == 0)) return "manifest hn-kv";
+  if (m_clip_deny && (strncmp(route, "clipboard", 9) == 0)) return "manifest hn-clipboard";
+  if (m_notify_deny && (strncmp(route, "notify", 6) == 0)) return "manifest hn-notify";
+  if (m_sys_mode == 1) return NULL;
+  if (m_sys_mode == 0) return "manifest hn-system";
+  for (int i = 0; i < m_sys_n; i++) {
+    const char *a = m_sys_routes[i];
+    size_t al = strlen(a);
+    if (strncmp(route, a, al) == 0 && (route[al] == 0 || route[al] == '/' || route[al] == '?')) {
+      return NULL;
+    }
+  }
+  return "manifest hn-system";
 }
 
 static bool sys_policy_allows(const char *route) {
@@ -2913,19 +3523,110 @@ static char *sys_fragment(const char *route, const char *form_body) {
              sys_clip_set(v);
     snprintf(out, HN_SYS_FRAG_CAP,
              ok ? "<span>copied</span>" : "<span>clip unavailable</span>");
+  } else if (route_is(route, "action")) {
+    /* Declarative action emission: name, source (component id), ctx (URL-encoded JSON object).
+     * Queued in host and returned by daemon poll_actions; never executes code in engine. */
+    char nm[256] = {0}, src[128] = {0}, ctx_enc[4096] = {0};
+    qparam(q, "name", nm, sizeof(nm));
+    qparam(q, "source", src, sizeof(src));
+    qparam(q, "ctx", ctx_enc, sizeof(ctx_enc));
+    char nm_d[256], src_d[128], ctx_d[4096];
+    snprintf(nm_d, sizeof(nm_d), "%s", nm);
+    snprintf(src_d, sizeof(src_d), "%s", src);
+    if (ctx_enc[0]) snprintf(ctx_d, sizeof(ctx_d), "%s", ctx_enc); else snprintf(ctx_d, sizeof(ctx_d), "{}");
+    /* Validate ctx_d parses as JSON object or array, otherwise wrap as escaped string */
+    char ctx_esc[4096 * 2]; ctx_esc[0] = 0;
+    size_t ctx_esc_len = 0;
+    json_escape_into(ctx_d, ctx_esc, sizeof(ctx_esc));
+    char nm_esc[512], src_esc[256];
+    json_escape_into(nm_d, nm_esc, sizeof(nm_esc));
+    json_escape_into(src_d, src_esc, sizeof(src_esc));
+    char entry[10000];
+    /* ctx_d is JSON object if starts with { */
+    int ctx_is_json = ctx_d[0] == '{';
+    snprintf(entry, sizeof(entry),
+             "{\"name\":\"%s\",\"source\":\"%s\",\"ctx\":%s}",
+             nm_esc, src_esc, ctx_is_json ? ctx_d : "{}");
+    if (!ctx_is_json) {
+      /* fallback: keep raw escaped string in context._raw */
+      snprintf(entry, sizeof(entry),
+               "{\"name\":\"%s\",\"source\":\"%s\",\"ctx\":{\"_raw\":\"%s\"}}",
+               nm_esc, src_esc, ctx_esc);
+      (void)ctx_esc_len;
+    }
+    action_q_push(entry);
+    fprintf(stderr, "[hn:os] action emit name=%s source=%s\n", nm_d, src_d);
+    snprintf(out, HN_SYS_FRAG_CAP, "<span></span>");
   } else if (route_is(route, "open")) {
     char target[2048] = {0};
     int have = qparam(q, "url", target, sizeof(target)) ||
                qparam(form_body, "url", target, sizeof(target));
-    if (have)
-      fprintf(stderr, "[hn:os] system.open: %s (no-op; GUI launch disabled)\n",
-              target);
-    snprintf(out, HN_SYS_FRAG_CAP, "<span></span>");
+    /* Only allow safe external URL schemes; never pass flags (-a / -e) or arbitrary executable paths. */
+    bool safe_scheme = strncmp(target, "https://", 8) == 0 || strncmp(target, "http://", 7) == 0 ||
+                       strncmp(target, "mailto:", 7) == 0 || strncmp(target, "file://", 7) == 0;
+    if (have && safe_scheme) {
+      if (getenv("HN_GUI_DRYRUN")) {
+        fprintf(stderr, "[hn:os] system.open: (dry-run) would launch %s\n", target);
+        snprintf(out, HN_SYS_FRAG_CAP, "<span>opened</span>");
+      } else {
+#ifdef __APPLE__
+      pid_t pid = fork();
+      if (pid == 0) {
+        execl("/usr/bin/open", "open", target, (char *)NULL);
+        _exit(127);
+      }
+      fprintf(stderr, "[hn:os] system.open: launched %s (pid=%d)\n", target, (int)pid);
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>opened</span>");
+#else
+      fprintf(stderr, "[hn:os] system.open: unsupported platform for url %s\n", target);
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>open unsupported</span>");
+#endif
+      }
+    } else {
+      fprintf(stderr, "[hn:os] system.open: rejected unsafe or missing url (allow http/https/mailto/file)\n");
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>open denied</span>");
+    }
   } else if (route_is(route, "notify")) {
-    char text[2048] = {0};
+    char text[1024] = {0};
+    char title[256] = "html-native";
     qparam(q, "text", text, sizeof(text));
-    fprintf(stderr, "[hn:os] system.notify: %s\n", text);
-    snprintf(out, HN_SYS_FRAG_CAP, "<span></span>");
+    qparam(q, "title", title, sizeof(title));
+    qparam(form_body, "text", text, sizeof(text));
+    qparam(form_body, "title", title, sizeof(title));
+#ifdef __APPLE__
+    if (text[0] && getenv("HN_GUI_DRYRUN")) {
+      fprintf(stderr, "[hn:os] system.notify: (dry-run) would notify %s\n", text);
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>notified</span>");
+    } else if (text[0]) {
+      /* Escape backslashes and double quotes for AppleScript literal. */
+      char te[2048], he[512];
+      size_t tj = 0, hj = 0;
+      for (const char *p = text; *p && tj + 2 < sizeof(te); p++) {
+        if (*p == '\\' || *p == '"') te[tj++] = '\\';
+        if (*p != '\n' && *p != '\r') te[tj++] = *p;
+      }
+      te[tj] = 0;
+      for (const char *p = title; *p && hj + 2 < sizeof(he); p++) {
+        if (*p == '\\' || *p == '"') he[hj++] = '\\';
+        if (*p != '\n' && *p != '\r') he[hj++] = *p;
+      }
+      he[hj] = 0;
+      char script[2700];
+      snprintf(script, sizeof(script), "display notification \"%s\" with title \"%s\"", te, he);
+      pid_t pid = fork();
+      if (pid == 0) {
+        execl("/usr/bin/osascript", "osascript", "-e", script, (char *)NULL);
+        _exit(127);
+      }
+      fprintf(stderr, "[hn:os] system.notify: sent notification title=%s\n", title);
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>notified</span>");
+    } else {
+      snprintf(out, HN_SYS_FRAG_CAP, "<span>missing text</span>");
+    }
+#else
+    fprintf(stderr, "[hn:os] system.notify: %s (unsupported platform)\n", text);
+    snprintf(out, HN_SYS_FRAG_CAP, "<span>notify unsupported</span>");
+#endif
   } else {
     free(out);
     return NULL;
@@ -3052,6 +3753,13 @@ static wasm_trap_t *cb_system_request(void *env, wasmtime_caller_t *caller,
     return NULL;
   }
   st->sys_requests++;
+  const char *mdeny = manifest_policy_deny_reason(url + 6);
+  if (mdeny) {
+    st->sys_denied++;
+    fprintf(stderr, "[hn:os] system.request: denied by host policy (%s): sys://%s\n", mdeny, url + 6);
+    results[0].of.i32 = HN_ERR_DENIED;
+    return NULL;
+  }
   if (!sys_policy_allows(url + 6)) {
     st->sys_denied++;
     fprintf(stderr, "[hn:os] system.request: denied by host policy: %s\n", url);
@@ -3659,6 +4367,12 @@ static bool parse_i64(const char *s, int64_t *out) {
 
 /* Returns 0 to continue, 1 for --help, 2 for usage error. */
 static int parse_args(hn_host_t *st, int argc, char **argv) {
+  /* Store memory limiter is zero-overhead at runtime -> default ON (512 MiB).
+   * Epoch interruption adds per-block checks (~2x raster cost) -> opt-in via --exec-budget-ms / HN_EXEC_BUDGET_MS. */
+  st->max_memory_bytes = 512ULL * 1024ULL * 1024ULL;
+  st->exec_budget_ms = 0;
+  if (getenv("HN_MAX_MEMORY_MB")) { int mb = atoi(getenv("HN_MAX_MEMORY_MB")); if (mb >= 0) st->max_memory_bytes = (uint64_t)mb * 1024ULL * 1024ULL; }
+  if (getenv("HN_EXEC_BUDGET_MS")) { int ms = atoi(getenv("HN_EXEC_BUDGET_MS")); if (ms >= 0) st->exec_budget_ms = ms; }
   st->width = HN_DEFAULT_WIDTH;
   st->height = HN_DEFAULT_HEIGHT;
   st->frames = HN_DEFAULT_FRAMES;
@@ -3705,7 +4419,7 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       st->tls_ca_path = argv[++i];
     } else if (strcmp(a, "--tls-insecure") == 0) {
       st->tls_insecure = true;
-    } else if (strcmp(a, "--daemon") == 0) {
+    } else if (strcmp(a, "--daemon") == 0 || strcmp(a, "--ipc") == 0) {
       st->daemon = true;
     } else if (strcmp(a, "--events") == 0 && i + 1 < argc) {
       st->events_path = argv[++i];
@@ -3713,6 +4427,12 @@ static int parse_args(hn_host_t *st, int argc, char **argv) {
       st->allow_host = argv[++i];
     } else if (strcmp(a, "--window") == 0) {
       st->window_mode = true;
+    } else if (strcmp(a, "--max-memory-mb") == 0 && i + 1 < argc) {
+      int32_t mb = 0; if (!parse_i32(argv[++i], &mb) || mb < 0) return 2;
+      st->max_memory_bytes = (uint64_t)mb * 1024ULL * 1024ULL;
+    } else if (strcmp(a, "--exec-budget-ms") == 0 && i + 1 < argc) {
+      int32_t ms = 0; if (!parse_i32(argv[++i], &ms) || ms < 0) return 2;
+      st->exec_budget_ms = ms;
     } else if (strcmp(a, "--timeout-ms") == 0 && i + 1 < argc) {
       if (!parse_i64(argv[++i], &st->timeout_ms)) return 2;
     } else if (strcmp(a, "--bench") == 0) {
@@ -3767,6 +4487,12 @@ static bool resolve_default_wasm(char *out, size_t out_sz) {
   size_t exe_sz = 0;
   if (!get_self_path(exe, sizeof(exe), &exe_sz)) return false;
   char *dir = dirname(exe);
+  /* Self-contained release layout:
+   *   <pkg>/bin/hn-host + <pkg>/share/hn/engine.wasm
+   *   <pkg>/libexec/hn-engine/engine.wasm */
+  char release_p[PATH_MAX];
+  snprintf(release_p, sizeof(release_p), "%s/../share/hn/engine.wasm", dir);
+  if (access(release_p, R_OK) == 0) { snprintf(out, out_sz, "%s", release_p); return true; }
   /* host/build/hn-host -> repo root is two levels up; also try one level. */
   char cand[PATH_MAX];
   snprintf(cand, sizeof(cand), "%s", dir);
@@ -3787,6 +4513,9 @@ static bool resolve_default_wasm(char *out, size_t out_sz) {
 /* main host entry                                                           */
 
 static int run_guest(hn_host_t *st) {
+#ifdef SIGCHLD
+  signal(SIGCHLD, SIG_IGN);
+#endif
   int rc = 0;
   char *wasm_file = NULL;
   uint8_t *wasm_bytes = NULL;
@@ -3822,6 +4551,7 @@ static int run_guest(hn_host_t *st) {
     memcpy(st->page, st->html, st->page_len);
   }
   st->page_fnv = fnv1a64(st->page, st->page_len);
+  manifest_policy_load((const char *)st->page);
   if (st->events_path) {
     char serr[512];
     if (!script_parse_file(st, serr, sizeof(serr))) {
@@ -3898,7 +4628,9 @@ static int run_guest(hn_host_t *st) {
   }
   st->wasm_read_ms = ns_to_ms(now_ns() - t0);
 
-  engine = wasm_engine_new();
+  wasm_config_t *cfg = wasm_config_new();
+  if (cfg && st->exec_budget_ms > 0) wasmtime_config_epoch_interruption_set(cfg, true);
+  engine = wasm_engine_new_with_config(cfg);
   if (!engine) {
     fprintf(stderr, "[host] wasm_engine_new failed\n");
     rc = 1;
@@ -3922,6 +4654,12 @@ static int run_guest(hn_host_t *st) {
     goto cleanup;
   }
   wasmtime_context_t *ctx = wasmtime_store_context(store);
+  st->wasm_ctx = ctx;
+  st->engine_ref = engine;
+  if (st->max_memory_bytes > 0) {
+    wasmtime_store_limiter(store, (int64_t)st->max_memory_bytes, -1, -1, -1, -1);
+  }
+  if (st->exec_budget_ms > 0) refresh_epoch_deadline(st);
   wasi_config_t *wasi = wasi_config_new();
   if (!wasi) {
     fprintf(stderr, "[host] wasi_config_new failed\n");
@@ -3982,6 +4720,10 @@ static int run_guest(hn_host_t *st) {
        false, cb_window_set_click_through},
       {"hn:os/window", "cursor", {WASM_I32, 0, 0, 0}, 1, WASM_I32, false,
        cb_window_cursor},
+      {"hn:os/window", "caret_rect", {WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0}, 4, WASM_I32, true,
+       cb_window_caret_rect},
+      {"hn:os/util", "regex_match", {WASM_I32, WASM_I32, WASM_I32, WASM_I32, 0}, 4, WASM_I32, true,
+       cb_util_regex_match},
       {"hn:os/window", "close", {0, 0, 0, 0}, 0, WASM_I32, false,
        cb_window_close},
       {"hn:os/event", "next", {WASM_I32, WASM_I32, WASM_I32, 0}, 3, WASM_I32,
@@ -3994,6 +4736,8 @@ static int run_guest(hn_host_t *st) {
        cb_app_publish_dom},
       {"hn:os/app", "publish_title", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_title},
+      {"hn:os/app", "reload_ack", {WASM_I32, 0, 0, 0}, 1, WASM_I32, true,
+       cb_app_reload_ack},
       {"hn:os/app", "publish_values", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
        cb_app_publish_values},
       {"hn:os/app", "publish_dump", {WASM_I32, WASM_I32, 0, 0}, 2, WASM_I32, true,
@@ -4085,8 +4829,19 @@ static int run_guest(hn_host_t *st) {
     goto cleanup;
   }
   fprintf(stderr, "[host] running _start...\n");
+  pthread_t epoch_tid;
+  bool epoch_thread_started = false;
+  st->epoch_stop = false;
+  if (st->exec_budget_ms > 0) {
+    refresh_epoch_deadline(st);
+    if (pthread_create(&epoch_tid, NULL, epoch_ticker_main, st) == 0) epoch_thread_started = true;
+  }
   t0 = now_ns();
   werr = wasmtime_func_call(ctx, &start.of.func, NULL, 0, NULL, 0, &trap);
+  if (epoch_thread_started) {
+    st->epoch_stop = true;
+    pthread_join(epoch_tid, NULL);
+  }
   st->run_ms = ns_to_ms(now_ns() - t0);
   if (werr) {
     print_wasmtime_error(werr, "call _start");
@@ -4205,6 +4960,7 @@ cleanup:
 /* Standalone C entry point (also callable from a MoonBit native shim). */
 int hn_host_main(int argc, char **argv) {
   if (getenv("HN_SYS_POLICY")) sys_base_set(getenv("HN_SYS_POLICY"));
+  if (getenv("HN_MAX_MEMORY_MB")) setenv("HN_MAX_MEMORY_MB", getenv("HN_MAX_MEMORY_MB"), 1);
   hn_host_t st;
   memset(&st, 0, sizeof(st));
   const char *argv0 = (argc > 0 && argv[0]) ? argv[0] : "hn-host";
@@ -4221,6 +4977,8 @@ int hn_host_main(int argc, char **argv) {
   free(st.page);
   free(st.frame);
   free(st.sidecar);
+  free(st.owned_page_path);
+  free(st.owned_extra_css);
   return rc;
 }
 

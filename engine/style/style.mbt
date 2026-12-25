@@ -1008,6 +1008,9 @@ priv struct RuleIndex {
   by_id : Map[String, Array[Int]]
   universal : Array[Int]
   mut next_order : Int
+  mut hover_simple : Bool
+  mut active_simple : Bool
+  mut focus_simple : Bool
 }
 
 fn RuleIndex::new() -> RuleIndex {
@@ -1019,6 +1022,9 @@ fn RuleIndex::new() -> RuleIndex {
     by_id: Map([]),
     universal: [],
     next_order: 0,
+    hover_simple: true,
+    active_simple: true,
+    focus_simple: true,
   }
 }
 
@@ -1077,6 +1083,13 @@ fn RuleIndex::add_rules(
     for sel in rule.selectors {
       let sp = @css.selector_specificity(sel)
       let c = sel.parts[sel.parts.length() - 1].compound
+      let has_h = sel_has_pseudo_kind(c, 0)
+      let has_a = sel_has_pseudo_kind(c, 1)
+      let has_f = sel_has_pseudo_kind(c, 2)
+      let simple_compound = sel.parts.length() == 1 && !compound_has_complex_pseudo(c)
+      if has_h && !simple_compound { self.hover_simple = false }
+      if has_a && !simple_compound { self.active_simple = false }
+      if has_f && !simple_compound { self.focus_simple = false }
       let si = self.sels.length()
       self.sels.push({ sel, rule_pos: pos, spec: sp })
       match c.id {
@@ -1093,6 +1106,28 @@ fn RuleIndex::add_rules(
       }
     }
   }
+}
+
+fn sel_has_pseudo_kind(c : @css.CompoundSelector, kind : Int) -> Bool {
+  for p in c.pseudos {
+    match p {
+      @css.PseudoClass::Hover => if kind == 0 { return true }
+      @css.PseudoClass::Active => if kind == 1 { return true }
+      @css.PseudoClass::Focus | @css.PseudoClass::FocusVisible | @css.PseudoClass::FocusWithin => if kind == 2 { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+fn compound_has_complex_pseudo(c : @css.CompoundSelector) -> Bool {
+  for p in c.pseudos {
+    match p {
+      @css.PseudoClass::Not(_) | @css.PseudoClass::Is(_) | @css.PseudoClass::Where(_) => return true
+      _ => ()
+    }
+  }
+  false
 }
 
 fn append_class_candidates(
@@ -1536,6 +1571,7 @@ fn compute_styles_core(
   doc : @dom.Document,
   external : Array[@css.Stylesheet],
   env : StyleEnv,
+  reuse_idx? : RuleIndex,
 ) -> ComputedStyles {
   let sheets : Array[@css.Stylesheet] = []
   let diags : Array[@css.Diagnostic] = []
@@ -1569,10 +1605,14 @@ fn compute_styles_core(
     }
   }
   let viewport = env.viewport
-  let index = RuleIndex::new()
-  index.add_rules(ua_stylesheet().rules, 0, viewport)
-  for sh in sheets {
-    index.add_rules(sh.rules, 1, viewport)
+  let index = match reuse_idx {
+    Some(ri) => ri
+    None => {
+      let ri = RuleIndex::new()
+      ri.add_rules(ua_stylesheet().rules, 0, viewport)
+      for sh in sheets { ri.add_rules(sh.rules, 1, viewport) }
+      ri
+    }
   }
   let mut ctx = @css.PseudoContext::new()
   if env.hovered >= 0 {
@@ -1626,6 +1666,25 @@ pub fn compute_document_styles(doc : @dom.Document, env : StyleEnv) -> ComputedS
 }
 
 // 便捷：外部 CSS 文本按顺序解析后参与级联（再叠加内嵌 <style>）。
+let page_index_cache : Ref[(Array[String], String, Double, Double, RuleIndex)?] = { val: None }
+
+fn str_array_eq(a : Array[String], b : Array[String]) -> Bool {
+  if a.length() != b.length() { return false }
+  for i = 0; i < a.length(); i = i + 1 { if a[i] != b[i] { return false } }
+  true
+}
+
+fn inline_style_signature(doc : @dom.Document) -> String {
+  let sb = StringBuilder()
+  for b in @html.style_blocks(doc) {
+    sb.write_string(b.text)
+    sb.write_char('|')
+    sb.write_string(b.media.unwrap_or(""))
+    sb.write_char('\n')
+  }
+  sb.to_string()
+}
+
 pub fn compute_page_styles(
   doc : @dom.Document,
   external_css : Array[String],
@@ -1635,10 +1694,102 @@ pub fn compute_page_styles(
   for src in external_css {
     sheets.push(@css.parse_stylesheet(src))
   }
-  compute_styles_core(doc, sheets, env)
+  let inline_key = inline_style_signature(doc)
+  match page_index_cache.val {
+    Some((ex_prev, inl_prev, vw, vh, ri)) =>
+      if vw == env.viewport.width && vh == env.viewport.height && inl_prev == inline_key && str_array_eq(ex_prev, external_css) {
+        return compute_styles_core(doc, sheets, env, reuse_idx=ri)
+      }
+    None => ()
+  }
+  let result = compute_styles_core(doc, sheets, env)
+  // Build fresh index for reuse on next calls with identical stylesheet inputs.
+  let ri_new = RuleIndex::new()
+  ri_new.add_rules(ua_stylesheet().rules, 0, env.viewport)
+  for sh in sheets { ri_new.add_rules(sh.rules, 1, env.viewport) }
+  for b in @html.style_blocks(doc) {
+    let src = match b.media {
+      Some(m) => if m.trim().is_empty() { b.text } else { "@media " + m + " { " + b.text + " }" }
+      None => b.text
+    }
+    ri_new.add_rules(@css.parse_stylesheet(src).rules, 1, env.viewport)
+  }
+  page_index_cache.val = Some((external_css.copy(), inline_key, env.viewport.width, env.viewport.height, ri_new))
+  result
+}
+
+/// 值拷贝克隆 ComputedStyles（防止动画/过渡采样原地修改基础样式缓存）。
+pub fn ComputedStyles::clone_values(self : ComputedStyles) -> ComputedStyles {
+  let arr : Array[ComputedStyle?] = []
+  for item in self.styles {
+    match item {
+      Some(cs) => arr.push(Some({ ..cs, }))
+      None => arr.push(None)
+    }
+  }
+  { styles: arr, node_count: self.node_count, diagnostics: self.diagnostics, keyframes: self.keyframes }
 }
 
 // 默认 env（1024x768、无伪类状态）的快捷入口。
 pub fn compute_document_styles_default(doc : @dom.Document) -> ComputedStyles {
   compute_document_styles(doc, StyleEnv::new())
+}
+
+
+/// 局部伪类样式重算：仅当相关伪类规则均为简单单部分选择器（无 `A:hover B` 后代穿透）时，
+/// 对 nodes 列表中的元素按文档序重新执行 compute_element，其余样式保持不变。
+/// 返回 false 表示存在复杂选择器需全量重算。
+pub fn recompute_pseudo_nodes(
+  doc : @dom.Document,
+  external_css : Array[String],
+  styles : ComputedStyles,
+  env : StyleEnv,
+  nodes : Array[Int],
+) -> Bool {
+  let sheets : Array[@css.Stylesheet] = []
+  for src in external_css {
+    sheets.push(@css.parse_stylesheet(src))
+  }
+  let inline_key = inline_style_signature(doc)
+  let mut use_ri : RuleIndex? = None
+  match page_index_cache.val {
+    Some((ex_prev, inl_prev, vw, vh, cached)) =>
+      if vw == env.viewport.width && vh == env.viewport.height && inl_prev == inline_key && str_array_eq(ex_prev, external_css) && cached.compiled.length() > 0 {
+        use_ri = Some(cached)
+      }
+    None => ()
+  }
+  let ri = match use_ri {
+    Some(r) => r
+    None => {
+      for b in @html.style_blocks(doc) {
+        let src = match b.media {
+          Some(m) => if m.trim().is_empty() { b.text } else { "@media " + m + " { " + b.text + " }" }
+          None => b.text
+        }
+        sheets.push(@css.parse_stylesheet(src))
+      }
+      let fresh = RuleIndex::new()
+      fresh.add_rules(ua_stylesheet().rules, 0, env.viewport)
+      for sh in sheets { fresh.add_rules(sh.rules, 1, env.viewport) }
+      fresh
+    }
+  }
+  if (env.hovered >= 0 && !ri.hover_simple) || (env.active >= 0 && !ri.active_simple) || (env.focused >= 0 && !ri.focus_simple) {
+    return false
+  }
+  let root_font = if doc.html >= 0 {
+    match styles.get(doc.html) { Some(hs) => hs.font_size; None => env.root_font_size }
+  } else { env.root_font_size }
+  let list = nodes.copy()
+  list.sort()
+  for id in list {
+    if !doc.is_element(id) { continue }
+    let p = doc.parent(id)
+    let parent : ComputedStyle? = if p >= 0 && doc.is_element(p) { styles.get(p) } else { None }
+    let cctx = @css.PseudoContext::new().with_hover(env.hovered).with_active(env.active).with_focus(env.focused)
+    let st = compute_element(doc, id, parent, ri, cctx, env, root_font)
+    styles.styles[id] = Some(st)
+  }
+  true
 }

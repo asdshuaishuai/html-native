@@ -12,11 +12,11 @@ import hashlib, os, re, subprocess, sys
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
-OUT = "demos/font-wasm/screenshots"
+OUT = os.environ.get("FONT_GATE_OUT", "/tmp/hn_font_gate")
 os.makedirs(OUT, exist_ok=True)
 HOST = os.environ.get("HN_HOST", "host/build/hn-host")
 ENGINE = os.environ.get("HN_ENGINE", "engine/_build/wasm/release/build/cmd/engine/engine.wasm")
-APP_ROOT = "/System/Library/Fonts/Supplemental"
+APP_ROOT = os.environ.get("FONT_FIXTURE_DIR", os.path.join(ROOT, "demos/font-wasm/fixtures"))
 base = open("demos/font-wasm/fallback.html", encoding="utf-8").read()
 PASS = FAIL = 0
 def check(name, cond):
@@ -71,7 +71,7 @@ check("auto == wasm (hn-font implies wasm)", a == w)
 d = hashlib.sha256(open(f"{OUT}/gate_default.png", "rb").read()).hexdigest()
 check("default (builtin font) differs from host", d != h)
 # rare glyph: Noto subset 缺字（龘 不在 GB2312）→ 宿主单字符回退
-ok, log = render("demos/font-wasm/rare.html", f"{OUT}/gate_rare.png", "/tmp/fontgate/rare.log")
+ok, log = render("demos/font-wasm/rare.html", f"{OUT}/gate_rare.png", "/tmp/fontgate/rare.log", APP_ROOT)
 check("rare: render ok", ok and os.path.getsize(f"{OUT}/gate_rare.png") > 0)
 check("rare: builtin wasm fonts loaded", "text: wasm fonts loaded: default-400" in log)
 check("rare: glyph ink (host fallback for missing glyph)", ink(f"{OUT}/gate_rare.png") > 200)

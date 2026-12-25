@@ -213,6 +213,10 @@ fn w_style(doc : @dom.Document, id : Int) -> StyleView {
     column_gap: 0,
     width,
     height,
+    min_width: -1,
+    min_height: -1,
+    max_width: -1,
+    max_height: -1,
     padding_left,
     padding_top,
     padding_right,
@@ -824,4 +828,70 @@ test "layout flex: column wrap + wrap-reverse row" {
   w_assert_box(w_box(layout, w_id(doc, "d")), 0, 110, 40, 10)
   w_assert_box(w_box(layout, w_id(doc, "e")), 40, 110, 40, 10)
   w_assert_box(w_box(layout, w_id(doc, "f")), 0, 100, 40, 10)
+}
+
+test "flex-shrink: proportionally shrinks items when space is insufficient and respects shrink=0" {
+  let doc = @html.parse("<div id=\"row\" style=\"display:flex;width:300px\"><div id=\"a\" style=\"width:200px;flex-shrink:1\"></div><div id=\"b\" style=\"width:200px;flex-shrink:2\"></div><div id=\"fixed\" style=\"width:50px;flex-shrink:0\"></div></div>")
+  let ra = doc.by_id("row").unwrap()
+  let a = doc.by_id("a").unwrap()
+  let b = doc.by_id("b").unwrap()
+  let fx = doc.by_id("fixed").unwrap()
+  let get_style = fn(id : Int) -> StyleView {
+    let s = StyleView::default()
+    if id == ra {
+      { ..s, display: "flex", flex_direction: "row", flex_wrap: "nowrap", width: 300 }
+    } else if id == a {
+      { ..s, width: 200, flex_shrink: 1.0 }
+    } else if id == b {
+      { ..s, width: 200, flex_shrink: 2.0 }
+    } else {
+      { ..s, width: 50, flex_shrink: 0.0 }
+    }
+  }
+  let measure = fn(_t : String, _s : StyleView) -> TextMetrics { { width: 10, height: 16, ascent: 12, descent: 4 } }
+  let l = layout_document(doc, 400, 300, get_style, measure)
+  let wa = l.boxes.get(a).unwrap().w
+  let wb = l.boxes.get(b).unwrap().w
+  let wf = l.boxes.get(fx).unwrap().w
+  // Total fixed base = 200 + 200 + 50 = 450, avail = 300 → deficit 150.
+  // Shrink weights: 1*200=200 (a), 2*200=400 (b), fixed=0 → a shrinks by 50 -> 150, b shrinks by 100 -> 100, fixed stays 50.
+  assert_eq(wf, 50)
+  assert_eq(wa, 150)
+  assert_eq(wb, 100)
+  assert_eq(wa + wb + wf, 300)
+}
+
+test "min-width blocks over-shrinking and max-width caps flex-grow" {
+  let doc = @html.parse("<div id=\"row\" style=\"display:flex;width:300px\"><div id=\"shrink\"></div><div id=\"nobreak\"></div></div>" +
+                        "<div id=\"grow_row\" style=\"display:flex;width:500px\"><div id=\"g1\"></div><div id=\"g2\"></div></div>")
+  let row = doc.by_id("row").unwrap()
+  let sh = doc.by_id("shrink").unwrap()
+  let nb = doc.by_id("nobreak").unwrap()
+  let grow_row = doc.by_id("grow_row").unwrap()
+  let g1 = doc.by_id("g1").unwrap()
+  let g2 = doc.by_id("g2").unwrap()
+  let get_style = fn(id : Int) -> StyleView {
+    let s = StyleView::default()
+    if id == row {
+      { ..s, display: "flex", width: 200 }
+    } else if id == sh {
+      { ..s, width: 200, flex_shrink: 1.0, min_width: 120 }
+    } else if id == nb {
+      { ..s, width: 200, flex_shrink: 1.0 }
+    } else if id == grow_row {
+      { ..s, display: "flex", width: 500 }
+    } else if id == g1 {
+      { ..s, width: 50, flex_grow: 1.0, max_width: 180 }
+    } else {
+      { ..s, width: 50, flex_grow: 1.0 }
+    }
+  }
+  let measure = fn(_t : String, _s : StyleView) -> TextMetrics { { width: 10, height: 16, ascent: 12, descent: 4 } }
+  let l = layout_document(doc, 600, 400, get_style, measure)
+  // shrink: 容器宽 200，缺口 200。sh 下限 min-width=120（最多减 80），首轮各减 100 使 sh 触下限冻结在 120，剩余 20 重分配给 nb → nb=80。
+  assert_eq(l.boxes.get(sh).unwrap().w, 120)
+  assert_eq(l.boxes.get(nb).unwrap().w, 80)
+  // grow: 总可用 500，g1 到 max_width 180 后冻结，剩余 320 全给 g2（180+320=500）
+  assert_eq(l.boxes.get(g1).unwrap().w, 180)
+  assert_eq(l.boxes.get(g2).unwrap().w, 320)
 }

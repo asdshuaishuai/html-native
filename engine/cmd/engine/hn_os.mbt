@@ -166,3 +166,13 @@ pub fn app_publish_title(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os
 #unsafe_skip_stub_check
 #borrow(data)
 pub fn app_publish_values(data : FixedArray[Byte], len : Int32) -> Int32 = "hn:os/app" "publish_values"
+
+#unsafe_skip_stub_check
+pub fn app_reload_ack(ok : Int32) -> Int32 = "hn:os/app" "reload_ack"
+
+#unsafe_skip_stub_check
+pub fn window_caret_rect(x : Int32, y : Int32, w : Int32, h : Int32) -> Int32 = "hn:os/window" "caret_rect"
+
+#unsafe_skip_stub_check
+#borrow(pat, text)
+pub fn regex_match(pat : FixedArray[Byte], pat_len : Int32, text : FixedArray[Byte], text_len : Int32) -> Int32 = "hn:os/util" "regex_match"

@@ -33,7 +33,7 @@ MANIFEST = PARITY_DIR / "manifest.tsv"
 GOLDEN_DIR = PARITY_DIR / "golden"
 OUT_DIR = PARITY_DIR / "out"
 RAW_DIR = OUT_DIR / "raw"
-REPORT = PARITY_DIR / "REPORT.md"
+REPORT = Path(os.environ.get("HN_PARITY_REPORT", str(PARITY_DIR / "REPORT.md")))
 PROVENANCE = GOLDEN_DIR / "provenance.tsv"
 SHA256SUMS = GOLDEN_DIR / "SHA256SUMS"
 

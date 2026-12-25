@@ -321,10 +321,10 @@ def check_sys(S):
         S.check("sys: clipboard/get shape", clip_get.startswith('<div id="clip">') and clip_get.endswith("</div>"),
                 clip_get)
 
-    S.check("sys: open -> <span></span>", s.get("open", (None, None))[1] == "<span></span>", s.get("open"))
-    S.check("sys: notify -> <span></span>", s.get("notify", (None, None))[1] == "<span></span>", s.get("notify"))
-    S.check("sys: open logged as no-op", "[hn:os] system.open: https://example.com/ (no-op" in r.stderr)
-    S.check("sys: notify logged to stderr", "[hn:os] system.notify: hello hn" in r.stderr)
+    S.check("sys: open (safe https) -> opened", s.get("open", (None, None))[1] == "<span>opened</span>", s.get("open"))
+    S.check("sys: notify (non-empty text) -> notified", s.get("notify", (None, None))[1] == "<span>notified</span>", s.get("notify"))
+    S.check("sys: open dry-run launched URL logged", "system.open: (dry-run) would launch https://example.com/" in r.stderr)
+    S.check("sys: notify dry-run text logged", "system.notify: (dry-run) would notify hello hn" in r.stderr)
 
     for tag, what in [
         ("unknown", "sys://nope"),

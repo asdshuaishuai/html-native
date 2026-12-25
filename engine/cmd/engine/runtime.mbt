@@ -154,7 +154,7 @@ fn node_overflow_hidden(styles : @style.ComputedStyles, id : Int) -> Bool {
   match styles.get(id) {
     Some(cs) => {
       let o = cs.overflow.to_string()
-      o == "hidden" || o == "clip"
+      o == "hidden" || o == "clip" || o == "scroll" || o == "auto"
     }
     None => false
   }
@@ -230,7 +230,20 @@ fn hit_at(
     }
     i -= 1
   }
-  @layout.hit_test(doc, layout, x, y, fn(id : Int) -> Bool { node_overflow_hidden(styles, id) })
+  if scene3d_multi_entries.val.length() > 0 {
+    let hm = hit_test_scene3d_multi(doc, styles, x, y)
+    if hm >= 0 { return hm }
+  }
+  if html3d_panels.length() > 0 {
+    let h3 = hit_test_html3d(doc, styles, x, y)
+    if h3 >= 0 { return h3 }
+  }
+  let base_hit = @layout.hit_test(doc, layout, x, y, fn(id : Int) -> Bool { node_overflow_hidden(styles, id) })
+  if drawable_placed.length() > 0 {
+    drawable_route_hit(doc, x, y, base_hit)
+  } else {
+    base_hit
+  }
 }
 
 fn is_focusable(doc : @dom.Document, id : Int) -> Bool {
@@ -238,7 +251,7 @@ fn is_focusable(doc : @dom.Document, id : Int) -> Bool {
     return false
   }
   let t = doc.tag(id)
-  if t == "input" || t == "textarea" || t == "select" || t == "button" || t == "a" {
+  if t == "input" || t == "textarea" || t == "select" || t == "button" || t == "a" || t == "summary" {
     return true
   }
   doc.has_attr(id, "tabindex")
@@ -278,36 +291,5 @@ fn compute_and_paint(
   use_cache : Bool,
   external_css : Array[String],
 ) -> (@style.ComputedStyles, @layout.Layout) {
-  let t0 = now_ms()
-  let styles = @style.compute_page_styles(
-    doc,
-    external_css,
-    @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused),
-  )
-  apply_style_animations(doc, styles, anim_ms)
-  apply_style_transitions(doc, styles, anim_ms)
-  let t1 = now_ms()
-  // 布局期 get_style 会被反复调用（盒/子项/度量）；缓存 StyleView 避免重复长度换算。
-  let layout_style_cache : Map[Int, @layout.StyleView] = Map([])
-  let get_layout_style = fn(id : Int) -> @layout.StyleView {
-    match layout_style_cache.get(id) {
-      Some(v) => v
-      None => {
-        let v = match styles.get(id) {
-          Some(cs) => to_layout_style(cs, w, h)
-          None => @layout.StyleView::default()
-        }
-        layout_style_cache.set(id, v)
-        v
-      }
-    }
-  }
-  let layout = @layout.layout_document(doc, w, h, get_layout_style, measure_text_styled)
-  let t2 = now_ms()
-  paint_document(doc, styles, layout, canvas, w, h, images, anim_ms, use_cache)
-  if perf_log.val {
-    let t3 = now_ms()
-    log_str("perf: style_ms=" + (t1 - t0).to_string() + " layout_ms=" + (t2 - t1).to_string() + " paint_ms=" + (t3 - t2).to_string())
-  }
-  (styles, layout)
+  compute_and_paint_cached(doc, images, canvas, w, h, hovered, active, focused, anim_ms, use_cache, external_css)
 }

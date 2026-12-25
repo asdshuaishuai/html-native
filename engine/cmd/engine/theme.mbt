@@ -86,7 +86,7 @@ let base_css =
   #|  font-weight: 600; font-size: 12; text-align: center; transition: 160ms; cursor: pointer; }
   #|.btn:hover { background: var(--accent-2); }
   #|.btn:active { opacity: 0.85; }
-  #|ææ¬æ¡input:not([type=checkbox]):not([type=radio]), textarea { border: 1 solid var(--line); border-radius: 8; padding: 7 10;
+  #|input:not([type=checkbox]):not([type=radio]), textarea { border: 1 solid var(--line); border-radius: 8; padding: 7 10;
   #|  color: var(--ink); font-size: 13; }
   #|input:focus, textarea:focus { border-color: var(--accent); }
   #|input[type=checkbox], input[type=radio] { margin: 0 3 0 1; }

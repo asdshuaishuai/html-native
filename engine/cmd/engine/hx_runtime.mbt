@@ -469,6 +469,21 @@ pub fn hx_run_load(doc : @dom.Document) -> Bool {
   changed
 }
 
+/// 表单 input/change 事件触发 hx：若焦点元素或其祖先绑定了 hx-trigger="input"/"change" 则执行请求。
+pub fn hx_event_trigger(doc : @dom.Document, node : Int, kind : String) -> Bool {
+  if node < 0 || !doc.is_attached(node) { return false }
+  let carrier = @hx.find_event_carrier(doc, node, kind)
+  if carrier < 0 { return false }
+  let url = carrier_url(doc, carrier)
+  if url == "" { return false }
+  let is_http = (url.has_prefix("http://") || url.has_prefix("https://"))
+  if hx_interactive.val && is_http {
+    let _ = hx_every_start(doc, carrier)
+    return false
+  }
+  return hx_perform_node(doc, carrier)
+}
+
 /// 点击命中：找最近 hx 载体；仅当 trigger 含 click（或默认 click）才执行。
 pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
   if hit < 0 {
@@ -785,6 +800,8 @@ pub fn publish_dom_values(doc : @dom.Document) -> Unit {
             sb.write_string(v)
             sb.write_string("\t")
             sb.write_string(sanitize_text(val))
+            sb.write_string("\t")
+            sb.write_string(if doc.has_attr(id, "checked") { "1" } else { "0" })
             sb.write_string("\n")
           }
         }
@@ -834,4 +851,28 @@ pub fn publish_dom_outline(doc : @dom.Document) -> Unit {
   let s = sb.to_string()
   let b = to_byte_array(s)
   let _ = app_publish_dom(b, b.length())
+}
+
+/// 热更新换页前清理未完成的 HTTP job 与权限门，防止旧请求写进新 DOM。
+pub fn reset_for_reload() -> Unit {
+  for job in hx_jobs.val {
+    net_close(job.fd)
+  }
+  hx_jobs.val = []
+  set_system_allow("*")
+  hx_kv_deny.val = false
+  hx_clipboard_deny.val = false
+  hx_notify_deny.val = false
+}
+
+/// Enter 提交指定载体（不受 hx-trigger 是否含 click 限制，原生 Enter 提交语义）。
+pub fn hx_perform_submit(doc : @dom.Document, carrier : Int) -> Bool {
+  if carrier < 0 || !doc.is_attached(carrier) { return false }
+  let url = carrier_url(doc, carrier)
+  if url == "" { return false }
+  if hx_interactive.val && (url.has_prefix("http://") || url.has_prefix("https://")) {
+    let _ = hx_every_start(doc, carrier)
+    return false
+  }
+  hx_perform_node(doc, carrier)
 }

@@ -106,6 +106,7 @@ static struct {
   id win;
   id view;
   id delegate;
+  id input_ctx;
   int32_t w, h;
   int32_t flags;
   int open;
@@ -302,6 +303,7 @@ static void hn_view_mouse_dragged(id self, SEL cmd, id ev) {
 }
 
 static void hn_view_mouse_down(id self, SEL cmd, id ev) {
+  if (g.win) MSG1(void, g.win, "makeFirstResponder:", self);
   (void)self;
   (void)cmd;
   double x, y;
@@ -379,22 +381,178 @@ static void hn_view_scroll_wheel(id self, SEL cmd, id ev) {
   hn_emit(HN_EV_SCROLL, x, y, -dx, -dy, 0, hn_mods_from_event(ev), NULL, 0);
 }
 
-static void hn_view_key_down(id self, SEL cmd, id ev) {
+/* ---- NSTextInputClient (IME composition via interpretKeyEvents) ---- */
+#define HN_EV_IME 12
+#define NS_RANGE_NOT_FOUND (~(HN_NSUInt)0)
+typedef unsigned long HN_NSUInt;
+typedef struct { HN_NSUInt location; HN_NSUInt length; } HN_NSRange;
+
+typedef CGRect NSRect;
+static bool g_has_marked = false;
+static int32_t g_caret_x = -1, g_caret_y = -1, g_caret_w = 0, g_caret_h = 20;
+static bool g_ime_inserted_or_marked = false;
+
+static id hn_obj_str(id obj) {
+  if (!obj) return NULL;
+  const char *cls_name = class_getName(object_getClass(obj));
+  if (cls_name && strstr(cls_name, "NSString")) return obj;
+  /* NSAttributedString -> string */
+  if (class_getInstanceMethod(object_getClass(obj), sel_registerName("string")) != NULL) {
+    return MSG0(id, obj, "string");
+  }
+  return NULL;
+}
+
+static void hn_emit_ime_text(int mode, id text_obj) {
+  id s = hn_obj_str(text_obj);
+  const char *u8 = s ? ((const char *(*)(id, SEL))objc_msgSend)(s, sel_registerName("UTF8String")) : NULL;
+  size_t len = u8 ? strlen(u8) : 0;
+  uint8_t buf[HN_EVENT_TEXT_MAX];
+  if (len > HN_EVENT_TEXT_MAX) len = HN_EVENT_TEXT_MAX;
+  if (len > 0) memcpy(buf, u8, len);
+  hn_emit(HN_EV_IME, 0, 0, 0, 0, mode, 0, len ? buf : NULL, len);
+}
+
+static id hn_view_input_context(id self) {
   (void)self;
+  if (!g.input_ctx) {
+    Class cls = objc_getClass("NSTextInputContext");
+    if (cls) {
+      id obj = MSG0(id, cls, "alloc");
+      g.input_ctx = MSG1(id, obj, "initWithClient:", g.view);
+    }
+  }
+  return g.input_ctx;
+}
+
+static void hn_view_insert_text(id self, SEL cmd, id string, HN_NSRange replacement_range) {
+  (void)self; (void)cmd; (void)replacement_range;
+  g_ime_inserted_or_marked = true;
+  g_has_marked = false;
+  hn_emit_ime_text(1, string); /* key=1 -> insertText commit */
+}
+
+static void hn_view_set_marked_text(id self, SEL cmd, id string, HN_NSRange selected_range, HN_NSRange replacement_range) {
+  (void)self; (void)cmd; (void)selected_range; (void)replacement_range;
+  g_ime_inserted_or_marked = true;
+  id s = hn_obj_str(string);
+  unsigned long len = s ? MSG0(unsigned long, s, "length") : 0;
+  if (len == 0) {
+    g_has_marked = false;
+    hn_emit_ime_text(2, NULL); /* empty marked text -> end composition */
+  } else {
+    g_has_marked = true;
+    hn_emit_ime_text(0, string);
+  }
+}
+
+static void hn_view_unmark_text(id self, SEL cmd) {
+  (void)self; (void)cmd;
+  g_ime_inserted_or_marked = true;
+  if (g_has_marked) {
+    g_has_marked = false;
+    hn_emit_ime_text(2, NULL); /* key=2 -> unmarkText */
+  }
+}
+
+static bool hn_view_has_marked_text(id self, SEL cmd) {
+  (void)self; (void)cmd;
+  return g_has_marked;
+}
+
+static HN_NSRange hn_view_marked_range(id self, SEL cmd) {
+  (void)self; (void)cmd;
+  if (g_has_marked) {
+    HN_NSRange r = {0, 0};
+    return r;
+  }
+  HN_NSRange r = {NS_RANGE_NOT_FOUND, 0};
+  return r;
+}
+
+static HN_NSRange hn_view_selected_range(id self, SEL cmd) {
+  (void)self; (void)cmd;
+  HN_NSRange r = {0, 0};
+  return r;
+}
+
+static id hn_view_attributed_substring(id self, SEL cmd, HN_NSRange range, HN_NSRange *actual) {
+  (void)self; (void)cmd; (void)range;
+  if (actual) { actual->location = NS_RANGE_NOT_FOUND; actual->length = 0; }
+  return NULL;
+}
+
+static unsigned long hn_view_character_index(id self, SEL cmd, CGPoint point) {
+  (void)self; (void)cmd; (void)point;
+  return 0;
+}
+
+static CGRect hn_view_first_rect(id self, SEL cmd, HN_NSRange range, HN_NSRange *actual) {
+  (void)self; (void)cmd; (void)range;
+  if (actual) { actual->location = 0; actual->length = 0; }
+  if (!g.win || !g.view) { CGRect z = { {0, 0}, {0, 0} }; return z; }
+  CGFloat vx = 80.0, vy = 40.0, vw = 4.0, vh = 22.0;
+  if (g_caret_x >= 0) {
+    vx = (CGFloat)g_caret_x;
+    /* Content CSS px has y down from top; unflipped NSView has y up from bottom. */
+    vy = (CGFloat)g.h - (CGFloat)g_caret_y - (CGFloat)g_caret_h;
+    vw = (CGFloat)(g_caret_w > 0 ? g_caret_w : 4);
+    vh = (CGFloat)(g_caret_h > 0 ? g_caret_h : 20);
+  }
+  NSRect local = { { vx, vy }, { vw, vh } };
+  NSRect screen = ((NSRect(*)(id, SEL, NSRect))objc_msgSend)(g.win, sel_registerName("convertRectToScreen:"), local);
+  CGRect out = { { screen.origin.x, screen.origin.y }, { screen.size.width, screen.size.height } };
+  return out;
+}
+
+static void hn_view_do_command_by_selector(id self, SEL cmd, SEL selector) {
+  (void)self; (void)cmd;
+  /* Basic editing commands during composition: handled via doCommandBySelector or interpreted as keys.
+   * Forward common selector names to key codes for commit/backspace/cancel. */
+  const char *n = sel_getName(selector);
+  if (n && (strcmp(n, "deleteBackward:") == 0 || strcmp(n, "moveLeft:") == 0 ||
+            strcmp(n, "moveRight:") == 0 || strcmp(n, "insertNewline:") == 0)) {
+    int32_t kc = 4;
+      if (strcmp(n, "moveLeft:") == 0) kc = 6;
+      else if (strcmp(n, "moveRight:") == 0) kc = 7;
+      else if (strcmp(n, "insertNewline:") == 0) kc = 2;
+      hn_emit(HN_EV_KEY_DOWN, 0, 0, 0, 0, kc, 0, NULL, 0);
+  }
+}
+
+static void hn_view_key_down(id self, SEL cmd, id ev) {
   (void)cmd;
   unsigned short kc = MSG0(unsigned short, ev, "keyCode");
   int32_t mods = hn_mods_from_event(ev);
+  int meta = (mods & HN_MOD_META) != 0;
+  if (kc == KVK_ESCAPE && !g_has_marked) {
+    hn_request_close("esc");
+    return;
+  } else if (meta && kc == KVK_ANSI_W) {
+    hn_request_close("cmd-w");
+    return;
+  } else if (meta && kc == KVK_ANSI_Q) {
+    hn_request_close("cmd-q");
+    return;
+  }
+  /* Route through IME (NSTextInputClient). Only swallow keyDown if IME consumed it
+   * (started/updated composition or inserted text) or it is a plain printable key without Ctrl/Meta. */
+  g_ime_inserted_or_marked = false;
+  Class arr_cls = objc_getClass("NSArray");
+  id arr = ((id(*)(id, SEL, id))objc_msgSend)((id)arr_cls, sel_registerName("arrayWithObject:"), ev);
+  MSG1(void, self, "interpretKeyEvents:", arr);
+  if (g_ime_inserted_or_marked || g_has_marked) {
+    return;
+  }
+  /* Fallback: non-text navigation / shortcut keys. */
   int32_t key = hn_key_from_native(kc);
   uint8_t text[HN_EVENT_TEXT_MAX];
   size_t tlen = hn_key_text(ev, key, mods, text, sizeof(text));
-  hn_emit(HN_EV_KEY_DOWN, 0, 0, 0, 0, key, mods, tlen ? text : NULL, tlen);
-  int meta = (mods & HN_MOD_META) != 0;
-  if (kc == KVK_ESCAPE) {
-    hn_request_close("esc");
-  } else if (meta && kc == KVK_ANSI_W) {
-    hn_request_close("cmd-w");
-  } else if (meta && kc == KVK_ANSI_Q) {
-    hn_request_close("cmd-q");
+  if (mods & (HN_MOD_CTRL | HN_MOD_META) || tlen == 0 || kc == KVK_ESCAPE) {
+    hn_emit(HN_EV_KEY_DOWN, 0, 0, 0, 0, key, mods, NULL, 0);
+  } else {
+    /* Printable ASCII key already handled by insertText normally; emit as KEY_DOWN only if insertText didn't fire. */
+    hn_emit(HN_EV_KEY_DOWN, 0, 0, 0, 0, key, mods, text, tlen);
   }
 }
 
@@ -450,6 +608,18 @@ static Class hn_ensure_view_class(void) {
   class_addMethod(c, hn_sel("keyUp:"), (IMP)hn_view_key_up, "v@:@");
   class_addMethod(c, hn_sel("flagsChanged:"), (IMP)hn_view_flags_changed,
                   "v@:@");
+  /* NSTextInputClient protocol (basic non-dynamic subclass methods suffice on AppKit) */
+  class_addMethod(c, hn_sel("inputContext"), (IMP)hn_view_input_context, "@:@");
+  class_addMethod(c, hn_sel("insertText:replacementRange:"), (IMP)hn_view_insert_text, "v@:@{NSRange=QQ}");
+  class_addMethod(c, hn_sel("setMarkedText:selectedRange:replacementRange:"), (IMP)hn_view_set_marked_text, "v@:@{NSRange=QQ}{NSRange=QQ}");
+  class_addMethod(c, hn_sel("unmarkText"), (IMP)hn_view_unmark_text, "v@:");
+  class_addMethod(c, hn_sel("hasMarkedText"), (IMP)hn_view_has_marked_text, "B@:");
+  class_addMethod(c, hn_sel("markedRange"), (IMP)hn_view_marked_range, "{NSRange=QQ}@:");
+  class_addMethod(c, hn_sel("selectedRange"), (IMP)hn_view_selected_range, "{NSRange=QQ}@:");
+  class_addMethod(c, hn_sel("attributedSubstringForProposedRange:actualRange:"), (IMP)hn_view_attributed_substring, "@:@{NSRange=QQ}^{NSRange=QQ}");
+  class_addMethod(c, hn_sel("characterIndexForPoint:"), (IMP)hn_view_character_index, "Q@:{CGPoint=dd}");
+  class_addMethod(c, hn_sel("firstRectForCharacterRange:actualRange:"), (IMP)hn_view_first_rect, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{NSRange=QQ}^{NSRange=QQ}");
+  class_addMethod(c, hn_sel("doCommandBySelector:"), (IMP)hn_view_do_command_by_selector, "v@::");
   objc_registerClassPair(c);
   return c;
 }
@@ -823,4 +993,17 @@ int hn_window_pump(int timeout_ms) {
   }
   hn_pool_pop(pool);
   return dispatched;
+}
+
+void hn_window_set_ime_caret(int32_t x, int32_t y, int32_t w, int32_t h) {
+  g_caret_x = x; g_caret_y = y; g_caret_w = w; g_caret_h = h;
+}
+
+int hn_window_get_position(int32_t *out_x, int32_t *out_y) {
+  if (!g.open || !g.win) return 0;
+  CGRect fr = MSG0(CGRect, g.win, "frame");
+  double ph = hn_primary_screen_height();
+  *out_x = (int32_t)(fr.origin.x);
+  *out_y = (int32_t)(ph - fr.origin.y - fr.size.height);
+  return 1;
 }

@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
   "hn/engine/dom" @dom,
   "hn/engine/html" @html,
   "hn/engine/render" @render,
@@ -11,6 +12,7 @@ import {
   "hn/engine/net" @net,
   "hn/engine/hx" @hx,
   "hn/engine/font" @font,
+  "hn/engine/drawable" @drawable,
 }
 
 pkgtype(kind: "executable")

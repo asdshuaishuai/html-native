@@ -21,12 +21,15 @@ fn load_page() -> String {
 
 /// 读取 app 根下资源；失败返回 None。name 为相对路径（UTF-8）。
 fn load_asset(name : String) -> Bytes? {
+  // 字体文件通常 >2MB；直接以大缓冲起步，避免 32KB→2.3MB 的二次全量读盘拷贝。
+  let initial_cap = if name.has_prefix("@default-") || name.to_lower().ends_with(".ttf") ||
+    name.to_lower().ends_with(".otf") || name.to_lower().ends_with(".ttc") { 4 * 1024 * 1024 } else { 32768 }
   let name_bytes = @utf8.encode(name)
   let nb : FixedArray[Byte] = FixedArray::make(name_bytes.length(), 0)
   for i = 0; i < name_bytes.length(); i = i + 1 {
     nb[i] = name_bytes[i]
   }
-  let mut cap = 32768
+  let mut cap = initial_cap
   let mut attempt = 0
   while attempt < 5 {
     let buf : FixedArray[Byte] = FixedArray::make(cap, 0)

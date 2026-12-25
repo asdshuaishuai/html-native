@@ -152,6 +152,110 @@
 >
 > 缓冲语义：`page`/`asset` 返回完整长度；`out_cap` 不足时只拷贝前 `out_cap` 字节（返回完整长度供 guest 扩容重试）。错误码：`-1` 不存在、`-2` 路径越界/非法、`-3` IO 错误。`frame.present` 校验 `rgba_len == width * height * 4`，成功返回 0。
 
+## HTML-in-Canvas（`content="drawable"`，Phase 1 首切片已落地）
+
+按 Chrome 157 转正口径实现**无页面 JS**的声明式 HTML-in-Canvas（架构见 [docs/adr-002-html-in-canvas.md](../docs/adr-002-html-in-canvas.md)）：
+
+```html
+<canvas id="stage" content="drawable" width="680" height="420">
+  <div id="card" drawable hn-draw="16 16" style="width:280px;padding:14px">
+    <input id="q" placeholder="画布内输入" />
+    <button hx-get="sys://host" hx-target="#outOuter">按钮</button>
+  </div>
+</canvas>
+```
+
+- **语法**：`<canvas content="drawable">`（开启，旧 `layoutsubtree` 不采用）+ 直接子元素 `drawable` 属性；`hn-draw` 声明放置参数，对应 `drawElementImage` 重载（`dx dy`、`dx dy dw dh`、`sx sy sw sh dx dy`、`sx sy sw sh dx dy dw dh`；缺省为 `0 0`）。
+- **行为**：`drawable` 子树脱离普通文档流独立布局/绘制为离屏快照（忽略根自身 CSS transform、裁剪到目标矩形）；由引擎内部根据子树 DOM/属性/文本/计算样式与局部 hover/active/focus 计算签名（对应 `PaintEvent.changedElements`），签名未变的子树跨帧复用快照，画布外普通页面重绘不影响它们。
+- **命中与交互**：鼠标事件经放置变换的逆矩阵映射回子树局部坐标，走既有 `hit_test` → 真实 DOM 节点，因此画布内 `:hover/:focus`、input 聚焦键入、hx 点击请求（包括 `hx-target` 指向画布外元素）均直接可用。
+- **演示与验证**：`demos/html-in-canvas/demo.html`；探针 `bash spikes/drawable/run_e2e.sh`（7 断言，已纳入 `spikes/verify_all.sh`）。
+- **当前切片未含（后续 Phase 1 子项）**：滚轮滚动子树、select 弹层在画布内的层叠投影、3D `<hn-mesh hn-tex="#id">` 活纹理与 `updateElementGeometry`（Phase 2）。注意：`drawable` 子树在源 DOM 中位于 `<canvas>` 下，文本排版按 canvas 尺寸作为 vw/vh 上下文。
+
+## 窗口位置记忆与输入正则校验（2026-12-25）
+
+- **窗口位置记忆**：macOS 真窗在关闭时（以及位置移动后每 500ms 轮询）把当前位置写入 `~/.html-native/geometry/<页面路径哈希>.json`；下次打开时若页面未显式声明 `@x,y` 且未设 `HN_WINDOW_POS` 探针钉位，则自动恢复到上次位置。优先级：`HN_WINDOW_POS` > 页面显式 `@x,y`（有声明时优先尊重页面）> 记忆文件（页面无 `@x,y` 时）> 屏幕居中；窗口尺寸保持 manifest 声明值以匹配固定帧缓冲。
+- **`pattern` 正则属性**：`<input>`/`<textarea>` 支持标准 HTML `pattern` 正则属性，提交时与 `required` 一并校验（不匹配则拦截并标红框、聚焦首个无效项）。host 提供新导入 `hn:os/util regex_match`（POSIX ERE 全串匹配，自动把常见 JS 简写 `\d`、`\w`、`\s` 展开为标准字符类，正则语法错误返回不匹配）。
+- **A2UI `validationRegexp`**：`TextField` 的官方 `validationRegexp` 属性自动编译为 HTML `pattern`，复用上述校验链路。
+- 验证：`spikes/interaction/run_geom_and_pattern_e2e.py`（7/7，已纳入 `verify_all.sh`），在隔离 HOME 中用真实 Cocoa 窗口跨进程验证位置落盘、恢复与优先级。
+
+## `<select>` 下拉弹层与必填校验视觉反馈（2026-12-25）
+
+- **下拉弹层**：点击 `<select>` 在原位置下方（空间不足时翻转到上方）绘制原生下拉浮层列表（高亮当前选中项、显示勾选标记）；鼠标悬停移动高亮、点击某一行完成选中并关闭弹层（自动触发 `change` hx 与表单值快照更新）；键盘 `Up/Down` 移动高亮、`Enter` 确认选择、`Esc` 取消关闭（`key_name` 支持 `"escape"`）；点击弹层与控件外部自动收起；弹层打开期间点击不会穿透到底层元素。
+- **`required` 失败红框**：`required` 提交校验失败时给所有无效必填输入框绘制红色边框（`#ff4d4f`），输入非空内容后自动清除。
+- **截图时序修复（`pending_shot`）**：修复 daemon 模式下 `event` 返回后立即 `shot` 截到重绘前旧帧的问题——当 `shot` 到达时若刚有事件被消费（脏帧尚未 `present`），host 暂挂该截图请求，等下一次 `frame.present` 写屏后写出最新帧再回包（200ms 无重绘超时兜底写当前帧，不死等）。
+- 验证：`spikes/interaction/run_select_popup_e2e.py`（7/7，已纳入 `verify_all.sh`），含像素级高亮条显隐与红框显隐断言。
+
+## 表单约束与 `hx-trigger="input/change"`（2026-12-25）
+
+- **`maxlength`**：输入框/文本域按 Unicode 码点数限制最大长度（含通过 `input` 注入事件的路径），中文与 emoji 均按完整码点计。
+- **`required` 原生校验与 Enter 提交**：在 input 中按 Enter 提交时检查祖先 `<form>` 内的 `required` 控件（文本空值、未勾选 checkbox/radio），第一个无效项获得焦点并阻止提交（日志 `form: validation failed required id=...`）；全部有效时若当前控件自身无 `hx-get`/`hx-post`，自动查找所在 `<form>` 内第一个带 `hx` 的提交控件执行（原生表单提交语义）。
+- **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
+- 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
+
+## 沙箱资源与执行限额（2026-12-25）
+
+- **线性内存上限**：默认 **512MB** 启用（`--max-memory-mb` / `HN_MAX_MEMORY_MB` 可调整，0 为关闭），对正常运行无性能损耗。
+- **执行超时中断**：`--exec-budget-ms N`（或 `HN_EXEC_BUDGET_MS=N`）启用基于 Wasmtime epoch 的超时中断：guest 连续在纯 wasm 中运行超过 N ms 不调用 host 即被 `interrupt` trap 终止；调用 host 事件/时间接口会自动续期，正常交互和定时轮询不受影响（默认关闭以保证光栅 60fps 零插桩开销）。
+
+## 表单与选择器补充（2026-12-25）
+
+- `<label for="id">` 点击原生激活关联的 input（checkbox/radio 切换焦点等），支持无 JS 用 CSS `:checked` + `~` 实现 Tab 切换与弹层开关。
+- `input[type="range"]` 绘制轨道与滑块（读取 `min`/`max`/`value` 比例）；daemon `event` 支持 `kind="input"` 或 `kind="change"`（参数 `target` 为元素 id，`value` 为新值），可在引擎 DOM 中直接设置 input/textarea/select 的值并刷新快照。
+- daemon `eval` 支持 `document.getElementById("id").checked`（返回 `"true"`/`"false"` 字符串），`.value` 读取对含空字符串的值同样准确。
+
+## flex-shrink 弹性收缩与 min/max 尺寸约束（2026-12-25）
+
+布局引擎已支持 CSS `flex-shrink`（row 与 column 主轴）与 `min-width`/`min-height`/`max-width`/`max-height`：
+- **收缩（shrink）**：flex 子项总主轴尺寸超过容器可用空间（扣除 `gap`）时，按 `flex_shrink × 当前尺寸` 权重分配收缩量；`flex-shrink: 0` 的项保持原尺寸；触达 `min-width`/`min-height`（默认 0）下限的项被冻结，剩余缺口继续在未冻结项之间按权重分配，直到主轴总长收回到可用空间内。
+- **增长上限（max-*）**：`flex-grow` 分配同样支持 `max-width`/`max-height` 上限，达到上限的子项提前冻结，多出来的剩余空间自动分给尚未达到上限的其他 `flex-grow` 项（总空间仍被精确分完）。
+- **普通块/固定盒钳制**：`box_w_of`/`box_h_of` 与布局入口同时应用 min/max 钳制（支持 px 与百分比经 `LengthContext` 换算，含 border-box/content-box 口径换算）。
+
+## 3D HTML 活纹理（`<hn-mesh hn-tex="#id">`，2026-12-24）
+
+将任意 DOM 子树作为 3D 平面的活纹理渲染并支持交互命中（无页面 JS）：
+
+```html
+<hn-mesh geo="plane" hn-tex="#panel" plane-w="2.6" rotate="0 20 0" camera="0 0 3.6" fov="45" style="width:840px;height:440px"></hn-mesh>
+<div id="panel" style="width:360px">…含 input 与 hx 按钮…</div>
+```
+
+- **活纹理渲染**：引用目标 `id`（`#id` 或裸 `id`）的 DOM 子树被独立排版渲染成快照并贴到 3D 平面上；支持 `rotate="rx ry rz"`、`position="x y z"`、`camera="ex ey ez"`、`fov`、`plane-w`/`plane-h`（默认宽 2.4、高按贴图宽高比）、`tex-width`/`tex-height`（快照像素尺寸）、`hn-spin`/`hn-spin-x`。
+- **源子树去重**：被任一 `hn-tex` 引用的源 DOM 节点自动从普通 2D 页面流中跳过布局与绘制（无需再写 `left:-5000px` 隐藏），但在快照中正常绘制。
+- **缓存与命中**：按 `(快照尺寸, 子树签名)` 缓存纹理；鼠标事件通过相机射线与 3D 平面精确求交得到交点，再映射为快照局部坐标走 `hit_test_subtree`——点击 3D 面板里的按钮触发 `hx`（支持换入页面其他位置的 DOM）、点击输入框聚焦并键入文本均可用。
+- 演示与探针：`demos/html3d-tex.html`、`bash spikes/html3d/run_e2e.sh`（6 断言，已纳入 `verify_all.sh`）。
+
+### `<hn-scene>` 多网格混排与遮挡（同日补充）
+
+当 `<hn-scene>` 包含 ≥2 个 `<hn-mesh>` 或任一 `<hn-mesh>` 带 `hn-tex` 时，进入多网格场景渲染器（`engine/cmd/engine/scene3d_multi.mbt`）：
+- 普通几何体（`geo="box|sphere|cylinder|plane"`、`src="*.obj"`）与多个 `<hn-mesh geo="plane" hn-tex="#id">` HTML 面板共享同一相机与深度缓冲，每个 mesh 支持独立的 `position="x y z"`、`rotate="rx ry rz"`、`plane-w`/`plane-h`、`color` 与 `hn-spin`；`<hn-scene>` 上支持 `camera`/`target`/`fov`/`hn-spin` 与 `<hn-light>`。
+- **全场景射线求交与遮挡**：点击通过 Möller–Trumbore 算法遍历场景所有网格三角形求最近交点 `t`；只有最近命中的网格是 HTML 面板时才用其 UV 映射到对应 DOM 元素（普通几何体挡在面板前会**拦截点击、绝不穿透**）。
+- 验证：`demos/scene3d/multi.html`（双 HTML 面板各自独立交互）、`demos/scene3d/multi-occlude.html`（球体遮挡面板按钮）、探针 `bash spikes/html3d/run_multi_e2e.sh`（6 断言，已纳入 `verify_all.sh`）。
+
+## IME 中文输入法组合输入（2026-12-25）
+
+- **macOS 真窗**：`hn_window_macos.c` 的 view 实现 `NSTextInputClient`（`interpretKeyEvents` / `insertText` / `setMarkedText` / `unmarkText` / `hasMarkedText` / `markedRange` 等），按键优先交给系统输入法处理，组合文字与最终上屏文本通过新事件 `EV_IME(12)` 回传引擎。
+- **组合预览与上屏分离**：组合期间输入框 `value` 保持不变，未上屏拼音/候选串只在画面里叠加显示并加下划线；确认（`insertText`）后才写进 `value` 并触发后续绘制/hx 表单值。`Esc` 在存在组合串时交给输入法取消组合，不在组合中时关闭窗口。
+- **候选窗锚点跟随光标**：新增导入 `hn:os/window caret_rect(x, y, w, h)`（窗口内容 CSS 像素坐标）。引擎每次 present 后计算聚焦输入框的光标矩形——普通 2D 流（含滚动偏移）、`canvas content="drawable"` 缩放放置（逆/正放置矩阵）或 3D HTML 面板（`model * view_proj` 正投影）——传给宿主；AppKit `firstRectForCharacterRange:` 用 `convertRectToScreen:` 把它返回给系统输入法，使候选条紧贴光标。验证：`spikes/interaction/run_caret_e2e.py`（10/10，覆盖 2D/Canvas/3D 并核对宿主 `stats` 收到的坐标）。
+- **可测接口（无需真人敲键盘）**：daemon `event` 支持 `kind="ime"`（`value` 文本；默认仅更新组合预览，传 `"commit":true` 或 `"mode":1` 上屏提交）；`--events` 脚本支持 `ime <text>`（预览）、`commit <text>`（上屏）与 `ime-end`（结束组合）。验证：`spikes/interaction/run_ime_e2e.py`（7/7）。
+
+## 输入默认动作、滚轮滚动与 host 强制权限（2026-12-24）
+
+- **表单原生默认动作**：点击或 Space 切换 `input[type=checkbox]` 的 `checked`（支持 `:checked` 选择器与表单编码）；radio 同名组互斥；点击 `<summary>` 切换父 `<details>` 的 `open`（未展开时非 `summary` 子树不布局、不绘制、不参与焦点遍历）。
+- **文本光标与码点编辑**：`input`/`textarea` 支持 `Left`/`Right`/`Home`/`End` 移动光标、`Backspace`/`Delete` 按 Unicode 码点删光标前/后字符（含 emoji 代理对安全），真实鼠标点击按文本宽度定位光标并在绘制时显示光标竖线（按 `target` id 注入点击时光标默认置于文本末尾，符合准备输入语义）；daemon JSON 解析支持 `\uXXXX` 及 UTF-16 代理对转义（中文/emoji 文本注入无乱码）。验证：`spikes/interaction/run_cursor_e2e.py`（7/7）。
+- **键盘**：`Tab` / `Shift+Tab` 在可聚焦元素（含 `summary`、带 `tabindex` 者）间正/反向循环；`Enter` 在聚焦的 `input`/`select`/`button` 上触发其自身或祖先 `hx` 载体请求。daemon `event` 支持 `kind="key"`（参数 `key_name`: `tab`/`enter`/`space`/`backspace`/`up`/`down`，或数值 `key` 与 `mods`）。
+- **滚轮滚动**：`overflow: scroll | auto` 的容器响应 `EV_SCROLL`（在 `(x,y)` 处命中的最近滚动容器），通过布局坐标偏移实现（文本 run、内联片段、子盒同步平移，容器自身不动；嵌套滚动容器偏移按祖先链正确叠加），并支持 `overflow: scroll/auto/hidden` 命中裁剪与滚动条绘制；`canvas content="drawable"` 快照内子树的滚动同样支持。
+- **页面权限默认拒绝（2026-12-25）**：完整引擎下，未声明 `<meta name="hn-system" content="...">` 的页面默认拒绝所有 `sys://` 访问（需显式声明如 `host,uptime`、`store`、`action`）；host 基策略 `--sys-policy` 作为外层边界取交集。`sys://open`（仅 http/https/mailto/file）与 `sys://notify` 在 macOS 上为真实系统调用。
+- **host 强制权限**：host 直接从页面 `<meta>` 解析 `hn-system`/`hn-kv`/`hn-clipboard`/`hn-notify` 并在 `system.request` 入口强制执行（guest 调用 `set_policy("*")` 也无法绕过 manifest 限制）；热更换页时自动重载新页面的权限声明。
+- 验证：`bash spikes/interaction/run_e2e.sh`（8/8）与 `bash spikes/security/run_host_policy_test.sh`（已纳入 `verify_all.sh`）。
+
+## 同进程热更新与真窗可观测（2026-12-24）
+
+- daemon `update`（以及源文件 mtime 变化触发的 watcher）在**同一进程与同一窗口内**重解析 HTML/CSS，pid 与窗口句柄保持不变；按 `id`（优先）或 `name` 保留 input/textarea/select 的当前值，重执行 `hx-trigger="load"`，清理旧动画状态并失效画布 `drawable` 快照缓存（字体缓存保留）。
+- 完成重绘并 `present` 后，guest 调用新增导入 `hn:os/app reload_ack(ok)`；host 收到 ack 才向客户端返回 `{"ok":true,"reloaded":true,"in_place":true}`，保证后续 `text`/`shot` 读到新页面。
+- window 子进程以 `--window --ipc` 启动：同一条 stdin/stdout JSON-lines 协议与 AppKit 事件泵并行工作，因此 window 模式同样支持 `text/shot/event/dom/eval/dump`。
+- daemon `event` 新增 `kind="text"`（参数 `value` 为插入文本，送入当前聚焦 input/textarea），input 键入后实时更新 `values` 快照；`event` 的 `ok` 响应改为在 guest 排空该批事件后返回，保证紧随其后的 `eval/text/shot` 看到交互后的状态。
+- 验证：`spikes/daemon/run_hotupdate.py`（18/18，已纳入 `verify_all.sh`）与更新后的 `run_window.py`（16/16）。
+
 ## 构建
 
 ```bash

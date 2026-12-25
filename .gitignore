@@ -39,3 +39,6 @@ scripts/record-demos.sh
 
 # MoonBit 构建缓存
 _build/
+
+__pycache__/
+spikes/daemon/open-unsafe-probe.html

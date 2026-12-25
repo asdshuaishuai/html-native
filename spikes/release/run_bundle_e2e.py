@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Release bundle e2e (self-contained layout, run from an isolated /tmp dir):
+- builds bundle via scripts/build-release-bundle.sh (skips rebuild if HN_BUNDLE_SKIP_BUILD=1);
+- copies bundle to isolated temp dir;
+- runs ONLY the bundle's `bin/hn` binary from cwd=tmp (unsets HN_HOST / HN_ENGINE / HN_ASSET_ROOT, isolates HOME);
+- exercises daemon lifecycle, window open, event/click -> hx, text, shot, in-place update (same pid),
+  A2UI createSurface/updateComponents/deleteSurface via CLI, and daemon stop.
+"""
+import json, os, shutil, subprocess, sys, tempfile, time
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+
+if os.environ.get("HN_BUNDLE_SKIP_BUILD") != "1":
+    subprocess.run(["bash", "scripts/build-release-bundle.sh"], check=True, stdout=subprocess.DEVNULL)
+
+dist_dir = os.path.join(ROOT, "dist")
+cands = sorted([d for d in os.listdir(dist_dir) if d.startswith("hn-wasm-")])
+assert cands, "no hn-wasm bundle built under dist/"
+src_pkg = os.path.join(dist_dir, cands[-1])
+
+tmp = tempfile.mkdtemp(prefix="hn_release_e2e_")
+pkg = os.path.join(tmp, "pkg")
+shutil.copytree(src_pkg, pkg, symlinks=True)
+sock = os.path.join(tmp, "hn.sock")
+hn = os.path.join(pkg, "bin", "hn")
+
+env = {k: v for k, v in os.environ.items() if k not in ("HN_HOST", "HN_ENGINE", "HN_ASSET_ROOT")}
+env["HN_SOCKET"] = sock
+fake_home = os.path.join(tmp, "home")
+os.makedirs(fake_home, exist_ok=True)
+env["HOME"] = fake_home
+
+PASS = FAIL = 0
+def check(name, cond, got=None):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name, "got=", got)
+
+def run_hn(*args, expect_ok=True):
+    p = subprocess.run([hn, *args], cwd=tmp, env=env, capture_output=True, text=True, timeout=40)
+    out = p.stdout.strip()
+    try: j = json.loads(out)
+    except Exception: j = None
+    if expect_ok:
+        check(f"hn {' '.join(args[:2])} exit 0", p.returncode == 0, (p.returncode, out, p.stderr[-200:]))
+    return p.returncode, out, j
+
+try:
+    rc, out, j = run_hn("daemon", "start", "--socket", sock)
+    check("daemon start responded with ok:true", '"ok":true' in out or (j and j.get("ok")), out)
+
+    if sys.platform == "darwin":
+        otool = subprocess.check_output(["otool", "-L", os.path.join(pkg, "bin", "hn-host")]).decode()
+        check("bundled hn-host has no Homebrew absolute dylib paths", "/opt/homebrew" not in otool, otool)
+
+    demo_html = os.path.join(pkg, "share", "hn", "examples", "hx-test-get.html")
+    rc, out, j = run_hn("open", "win", demo_html, "--window", "--w", "360", "--h", "180", "--socket", sock)
+    pid1 = j.get("pid") if j else None
+    run_hn("event", "win", "--kind", "click", "--target", "go", "--socket", sock)
+    time.sleep(0.4)
+    rc, out, j = run_hn("text", "win", "--element", "out", "--socket", sock)
+    check("window hx click updated text via bundled daemon", j and j.get("text") and "placeholder" not in j["text"], j)
+    shot_p = os.path.join(tmp, "shot.png")
+    run_hn("shot", "win", shot_p, "--socket", sock)
+    check("shot PNG exists and non-empty", os.path.getsize(shot_p) > 1000)
+
+    up = os.path.join(tmp, "up.html")
+    with open(up, "w") as f: f.write('<div id="updated">BUNDLE_HOT_RELOAD_OK</div>')
+    rc, out, j = run_hn("update", "win", up, "--socket", sock)
+    check("in-place update keeps pid", j and j.get("in_place") is True and j.get("pid") == pid1, j)
+    rc, out, j = run_hn("text", "win", "--element", "updated", "--socket", sock)
+    check("text after bundle update shows new content", j and j.get("text") == "BUNDLE_HOT_RELOAD_OK", j)
+    run_hn("close", "win", "--socket", sock)
+
+    cat = "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
+    msgs = [
+        {"version": "v0.9", "createSurface": {"surfaceId": "a2cli", "catalogId": cat}},
+        {"version": "v0.9", "updateComponents": {"surfaceId": "a2cli", "components": [
+            {"id": "root", "component": "Column", "children": ["t"]},
+            {"id": "t", "component": "Text", "text": "CLI_A2UI_OK"}
+        ]}}
+    ]
+    mf = os.path.join(tmp, "msgs.json")
+    with open(mf, "w") as f: json.dump(msgs, f)
+    run_hn("a2ui", mf, "--socket", sock)
+    rc, out, j = run_hn("text", "a2cli", "--element", "a2_t", "--socket", sock)
+    check("A2UI array via bundled hn CLI renders text", j and j.get("text") == "CLI_A2UI_OK", j)
+    run_hn("a2ui-poll", "--socket", sock)
+    df = os.path.join(tmp, "del.json")
+    with open(df, "w") as f: json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2cli"}}, f)
+    run_hn("a2ui", df, "--socket", sock)
+    run_hn("daemon", "stop", "--socket", sock)
+    check("daemon socket removed after stop", not os.path.exists(sock))
+finally:
+    subprocess.run([hn, "daemon", "stop", "--socket", sock], cwd=tmp, env=env, capture_output=True, timeout=10)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)

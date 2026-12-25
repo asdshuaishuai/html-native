@@ -84,3 +84,47 @@ test "hit: text node maps to parent element; skipped tags" {
   let p = doc.by_id("p").unwrap()
   assert_eq(hit_test(doc, layout, 5, 5, fn(_id) { false }), p)
 }
+
+///|
+test "subtree layout and hit: independent origin, drawable excluded from canvas flow" {
+  let doc = mk_doc(
+    "<body>" +
+    "<canvas id=\"cv\" content=\"drawable\" style=\"width:400;height:300\">" +
+    "<box id=\"card\" drawable style=\"width:200;height:100\">" +
+    "<dot id=\"innerBtn\" style=\"width:50;height:20\"></dot>" +
+    "</box>" +
+    "</canvas><box id=\"outer\" x=\"10\" y=\"10\" w=\"20\" h=\"20\"></box>" +
+    "</body>",
+  )
+  let card = doc.by_id("card").unwrap()
+  let btn = doc.by_id("innerBtn").unwrap()
+  let cv = doc.by_id("cv").unwrap()
+  let outer = doc.by_id("outer").unwrap()
+  let get_style = fn(id : Int) -> StyleView {
+    let s = StyleView::default()
+    if id == card {
+      { ..s, width: 200, height: 100 }
+    } else if id == btn {
+      { ..s, width: 50, height: 20 }
+    } else if id == cv || id == outer {
+      { ..s, width: 400, height: 300 }
+    } else {
+      s
+    }
+  }
+  let measure = fn(_t : String, _s : StyleView) -> TextMetrics { { width: 10, height: 10, ascent: 8, descent: 2 } }
+  // canvas 普通流布局：drawable 子节点不占用 flow；canvas 盒宽 400。
+  let page_l = layout_document(doc, 600, 400, get_style, measure)
+  assert_true(page_l.boxes.get(card).is_none())
+  assert_eq(page_l.boxes.get(cv).unwrap().w, 400)
+  // 子树独立布局：根在局部 (0,0) 宽 200 高 100；btn 在子树内可命中。
+  let sub_l = layout_subtree(doc, card, 400, 300, get_style, measure)
+  let cb = sub_l.boxes.get(card).unwrap()
+  assert_eq(cb.x, 0)
+  assert_eq(cb.y, 0)
+  assert_eq(cb.w, 200)
+  assert_eq(cb.h, 100)
+  let h_in = hit_test_subtree(doc, sub_l, card, 10, 10, fn(_id : Int) { false })
+  assert_eq(h_in, btn)
+  assert_eq(hit_test_subtree(doc, sub_l, card, 300, 250, fn(_id : Int) { false }), -1)
+}

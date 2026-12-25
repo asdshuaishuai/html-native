@@ -7,6 +7,11 @@ Uses an isolated HOME so the C99 CLI's fixed default socket path
 import json, os, shutil, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
+# dist/ is gitignored: build the C CLI from tracked source tools/hn_cli.c when no binary is provided.
+CLI_BIN = os.environ.get("HN_C99_CLI") or os.path.join(ROOT, "dist", "hn")
+if not os.path.exists(CLI_BIN):
+    CLI_BIN = os.path.join("/tmp", "hn_c99_cli_compat")
+    subprocess.run(["cc", "-O2", "tools/hn_cli.c", "-o", CLI_BIN], cwd=ROOT, check=True)
 OUT = "/tmp/hn_c99home"
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(os.path.join(OUT, ".html-native"), exist_ok=True)
@@ -22,7 +27,7 @@ def check(name, cond):
     if cond: PASS += 1; print("  ok  ", name)
     else: FAIL += 1; print("  FAIL", name)
 def hn(*args):
-    p = subprocess.run(["dist/hn", *args], cwd=ROOT, env=env, capture_output=True, text=True)
+    p = subprocess.run([CLI_BIN, *args], cwd=ROOT, env=env, capture_output=True, text=True)
     return p.returncode, p.stdout.strip()
 try:
     rc, out = hn("ping"); check("C99 hn ping", rc == 0 and '"ok":true' in out)

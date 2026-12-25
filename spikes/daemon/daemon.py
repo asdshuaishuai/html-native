@@ -9,6 +9,8 @@ Protocol ops: ping / open / event / shot / close / list.
 - No auth; intended for local agent/test use (not production).
 """
 import argparse, ctypes, hashlib, hmac, json, os, re, select, signal, socket, ssl, struct, subprocess, sys, threading, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'a2ui'))
+from a2ui_adapter import A2UIAdapter, A2UIError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
@@ -30,54 +32,59 @@ class App:
         except Exception:
             self.mtime = 0.0
         if window:
-            cmd = [HOST, "--window", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
+            cmd = [HOST, "--window", "--ipc", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
                    "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
-            if allow_host:
-                cmd += ["--allow-host", allow_host]
-            if extra_css:
-                cmd += ["--extra-css", extra_css]
-            self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL)
-            self.pid = self.proc.pid
-            self.ready = True
         else:
             cmd = [HOST, "--daemon", "--page", path, "--app-root", app_root, "--wasm", ENGINE,
                    "--width", str(w), "--height", str(h), "--timeout-ms", "0"]
-            if allow_host:
-                cmd += ["--allow-host", allow_host]
-            if extra_css:
-                cmd += ["--extra-css", extra_css]
-            self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
-            self.pid = self.proc.pid
-            self.ready = False
+        if allow_host:
+            cmd += ["--allow-host", allow_host]
+        if extra_css:
+            cmd += ["--extra-css", extra_css]
+        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        self.pid = self.proc.pid
+        self.ready = False
     def send(self, obj):
         self.proc.stdin.write(json.dumps(obj) + "\n"); self.proc.stdin.flush()
     def recv(self, timeout=5.0):
-        r, _, _ = select.select([self.proc.stdout], [], [], timeout)
-        if not r:
-            return {"ok": False, "error": "child timeout"}
-        line = self.proc.stdout.readline()
-        if not line:
-            return {"ok": False, "error": "child closed"}
+        # Read via os.read on binary fd with our own line buffer to avoid TextIOWrapper
+        # prefetching multiple lines past select() and misaligning responses.
+        if not hasattr(self, "_rbuf"):
+            self._rbuf = b""
+        fd = self.proc.stdout.fileno()
+        deadline = time.time() + timeout
+        while b"\n" not in self._rbuf:
+            rem = deadline - time.time()
+            if rem <= 0:
+                return {"ok": False, "error": "child timeout"}
+            r, _, _ = select.select([fd], [], [], rem)
+            if not r:
+                return {"ok": False, "error": "child timeout"}
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return {"ok": False, "error": "child closed"}
+            self._rbuf += chunk
+        line, self._rbuf = self._rbuf.split(b"\n", 1)
+        line = line.decode("utf-8", "replace")
         try:
             return json.loads(line)
         except Exception:
             return {"ok": False, "error": "bad child json"}
+    def reload(self, reload_path, css_path=None, preserve_values=True):
+        msg = {"op": "reload", "path": reload_path, "preserve_values": 1 if preserve_values else 0}
+        if css_path is not None:
+            msg["css_path"] = css_path
+        self.send(msg)
+        r = self.recv(timeout=15.0)
+        self.ready = r.get("ok") is True
+        return r
     def ping(self):
         self.send({"op": "ping"})
         r = self.recv(8.0)
         self.ready = r.get("ok") is True
         return r
     def close(self):
-        if self.window:
-            try:
-                self.proc.terminate()
-                self.proc.wait(timeout=2.0)
-            except Exception:
-                try: self.proc.kill()
-                except Exception: pass
-            return
         try:
             self.send({"op": "close"})
             self.recv(1.0)
@@ -122,6 +129,8 @@ class Daemon:
             self.tls_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             self.tls_ctx.load_cert_chain(tls_cert, tls_key)
         self.lock = threading.Lock()
+        self.shutdown_requested = False
+        os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
         self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
         self._load_resident()
@@ -224,6 +233,42 @@ class Daemon:
         op = req.get("op")
         if self.token and op != "ping" and req.get("token") != self.token:
             return {"ok": False, "error": "unauthorized"}
+        if op == "a2ui_sync":
+            if not hasattr(self, "_a2ui_adapter"):
+                return {"ok": False, "error": "no A2UI surfaces yet"}
+            sid = req.get("surfaceId")
+            ok = self._a2ui_adapter.sync_data_model(sid)
+            return {"ok": ok, "surfaceId": sid, "dataModel": self._a2ui_adapter.surfaces[sid].data_model if ok else None}
+        if op in ("a2ui", "a2ui_poll"):
+            if not hasattr(self, "_a2ui_adapter"):
+                self._a2ui_adapter = A2UIAdapter(lambda req: self.handle(req), default_window=False)
+            if op == "a2ui_poll":
+                acts = self._a2ui_adapter.drain_actions()
+                out = {"ok": True, "messages": acts, "count": len(acts)}
+                return out
+            msgs = req.get("messages")
+            try:
+                if isinstance(msgs, list):
+                    res = self._a2ui_adapter.handle_batch(msgs)
+                    # Also drain actions after batch? Only if explicitly requested via drain:true
+                    return {"ok": True, "results": res, "surfaces": len(self._a2ui_adapter.surfaces)}
+                m = req.get("message")
+                r = self._a2ui_adapter.handle_message(m if m is not None else req.get("a2ui"))
+                return {"ok": True, "result": r}
+            except A2UIError as e:
+                return {"ok": False, "error": str(e)}
+        if op == "a2ui_drain":
+            # Internal: forward drain to the specific app's child host so surface's outbox is isolated.
+            app_id = req.get("id")
+            a = self.apps.get(app_id)
+            if not a:
+                return {"ok": False, "error": "unknown app id"}
+            a.send({"op": "poll_actions"})
+            r = a.recv(5.0)
+            return r
+        if op == "shutdown":
+            self.shutdown_requested = True
+            return {"ok": True, "shutdown": True}
         if op == "ping":
             return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless", "window"], "apps": len(self.apps)}
         if op == "list":
@@ -245,6 +290,10 @@ class Daemon:
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(html)
                 css = req.get("css")
+                if css is None and req.get("css_path"):
+                    try:
+                        with open(req["css_path"], encoding="utf-8") as cf: css = cf.read()
+                    except Exception: pass
                 if css is not None:
                     with open(os.path.join(apps_dir, app_id + ".css"), "w", encoding="utf-8") as f:
                         f.write(css)
@@ -331,54 +380,65 @@ class Daemon:
             a = self.apps.get(app_id)
             if not a:
                 return {"ok": False, "error": "unknown app id"}
-            # 更新内容：inline/headless/window 均支持重启式（状态不保留）。
+            # 同进程/同窗口真热更（保留进程 pid、窗口句柄与同名表单值）；失败才回退重启式兜底。
             if "html" in req:
-                if a.inline:
-                    new_path = a.path
+                if a.inline and os.path.isfile(a.path):
+                    reload_path = a.path
                 else:
                     apps_dir = os.path.join(ROOT, "spikes/daemon/out/apps")
                     os.makedirs(apps_dir, exist_ok=True)
-                    new_path = os.path.join(apps_dir, "update_" + app_id + ".html")
-                with open(new_path, "w", encoding="utf-8") as f:
+                    reload_path = os.path.join(apps_dir, "update_" + app_id + ".html")
+                tmp_write = reload_path + ".tmp"
+                with open(tmp_write, "w", encoding="utf-8") as f:
                     f.write(req["html"])
-                a.path = new_path
-                a.inline = True
+                os.replace(tmp_write, reload_path)
             elif "path" in req:
-                a.path = req["path"]
-                a.inline = False
+                reload_path = req["path"]
             else:
                 return {"ok": False, "error": "update: html or path required"}
             extra_css = a.extra_css
+            if "css_path" in req and "css" not in req:
+                try:
+                    with open(req["css_path"], encoding="utf-8") as cf: req = dict(req, css=cf.read())
+                except Exception: pass
             if "css" in req:
-                if a.inline:
-                    with open(os.path.splitext(a.path)[0] + ".css", "w", encoding="utf-8") as f:
-                        f.write(req["css"])
-                else:
-                    os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-                    extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
-                    with open(extra_css, "w", encoding="utf-8") as f:
-                        f.write(req["css"])
+                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
+                extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
+                with open(extra_css, "w", encoding="utf-8") as f:
+                    f.write(req["css"])
+            pid_before = a.pid
+            r = None
+            try:
+                r = a.reload(reload_path, extra_css or "", preserve_values=bool(req.get("preserve_values", True)))
+            except Exception as e:
+                r = {"ok": False, "error": str(e)}
+            if r.get("ok") and r.get("reloaded"):
+                a.path = reload_path
+                a.inline = True if "html" in req else False
+                if a.inline and "path" not in req and os.path.abspath(reload_path) == os.path.abspath(a.path):
+                    a.inline = True
+                a.extra_css = extra_css
+                a.history = a.history if hasattr(a, "history") else []
+                try: a.mtime = os.path.getmtime(a.path)
+                except Exception: pass
+                self._record_history(app_id, "update", in_place=True)
+                out = {"ok": True, "reloaded": True, "in_place": True, "id": app_id,
+                       "pid": a.pid, "same_process": a.pid == pid_before}
+                if a.window:
+                    out["window"] = True
+                return out
+            # Fallback: respawn if in-place reload failed (e.g. child crashed).
             was_window = a.window
             a.close()
-            try:
-                na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, was_window, extra_css)
-            except Exception as e:
-                self.apps.pop(app_id, None)
-                return {"ok": False, "error": "respawn failed: %s" % e}
+            na = App(app_id, reload_path, a.w, a.h, a.app_root, a.allow, True, was_window, extra_css)
             if was_window:
                 time.sleep(0.35)
-                if na.proc.poll() is not None:
-                    self.apps.pop(app_id, None)
-                    return {"ok": False, "error": "window child exited early"}
             else:
-                r = na.ping()
-                if not r.get("ok"):
-                    na.close(); self.apps.pop(app_id, None)
-                    return {"ok": False, "error": "child ping failed: %s" % r.get("error")}
-            self.apps[app_id] = na
+                na.ping()
             na.history = a.history if hasattr(a, "history") else []
-            self._record_history(app_id, "update")
-            out = {"ok": True, "reloaded": True, "id": app_id, "pid": na.pid}
+            self.apps[app_id] = na
+            self._record_history(app_id, "update", in_place=False)
+            out = {"ok": True, "reloaded": True, "in_place": False, "id": app_id, "pid": na.pid, "same_process": False}
             if was_window:
                 out["window"] = True
             return out
@@ -387,8 +447,12 @@ class Daemon:
             a = self.apps.get(app_id)
             if not a:
                 return {"ok": False, "error": "unknown app id"}
-            if a.window:
-                return {"ok": False, "error": "unsupported for window apps (headless only)"}
+            if op == "shot" and req.get("path"):
+                try:
+                    pdir = os.path.dirname(os.path.abspath(os.path.expanduser(req["path"])))
+                    if pdir: os.makedirs(pdir, exist_ok=True)
+                except Exception:
+                    pass
             a.send(req)
             resp = a.recv(10.0)
             if op == "event":
@@ -622,29 +686,27 @@ class Daemon:
             conn.close()
 
     def _watch_loop(self, stop_evt):
-        """Window hot reload: poll source file mtime; restart window app on change (state lost)."""
+        """Window hot reload: poll source file mtime; in-place reload (keeps pid/window/state)."""
         while not stop_evt.wait(0.4):
             with self.lock:
                 for app_id, a in list(self.apps.items()):
-                    if not a.window:
+                    if a.inline:
                         continue
                     try:
                         mt = os.path.getmtime(a.path)
                     except Exception:
                         continue
-                    if mt == a.mtime:
+                    if mt <= a.mtime + 1e-6:
                         continue
                     a.mtime = mt
-                    a.close()
                     try:
-                        na = App(app_id, a.path, a.w, a.h, a.app_root, a.allow, a.inline, True, a.extra_css)
-                        time.sleep(0.25)
-                        if na.proc.poll() is not None:
+                        r = a.reload(a.path, a.extra_css or "")
+                        if not r.get("ok"):
                             self.apps.pop(app_id, None)
-                        else:
-                            self.apps[app_id] = na
+                            a.close()
                     except Exception:
                         self.apps.pop(app_id, None)
+                        a.close()
 
     def serve(self):
         try:
@@ -663,9 +725,13 @@ class Daemon:
         threading.Thread(target=self._watch_loop, args=(stop_evt,), daemon=True).start()
         signal.signal(signal.SIGINT, lambda *a: sys.exit(0))
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+        srv.settimeout(0.5)
         try:
-            while True:
-                conn, _ = srv.accept()
+            while not self.shutdown_requested:
+                try:
+                    conn, _ = srv.accept()
+                except socket.timeout:
+                    continue
                 threading.Thread(target=self._serve_conn, args=(conn,), daemon=True).start()
         finally:
             stop_evt.set()
