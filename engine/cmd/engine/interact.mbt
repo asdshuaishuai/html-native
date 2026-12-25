@@ -228,6 +228,7 @@ fn focus_next(doc : @dom.Document, styles : @style.ComputedStyles, current : Int
 
 /// 点击原生默认动作：返回是否有状态改变。不拦截 hx 已触发的请求（浏览器同序为 click 冒泡无 preventDefault 后执行默认动作）。
 fn apply_click_defaults(doc : @dom.Document, hit : Int) -> Bool {
+  if is_disabled_control(doc, hit) { return false }
   if hit < 0 { return false }
   // 找点击命中的元素或最近祖先表单控件/summary
   let mut target = hit
@@ -305,7 +306,7 @@ fn label_target_for_click(doc : @dom.Document, hit : Int) -> Int {
       match doc.get_attr(cur, "for") {
         Some(fid) => {
           match doc.by_id(fid) {
-            Some(tid) => if doc.is_attached(tid) { return tid }
+            Some(tid) => if doc.is_attached(tid) && !is_disabled_control(doc, tid) { return tid }
             None => return -1
           }
         }

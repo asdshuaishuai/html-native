@@ -443,7 +443,8 @@ fn main {
                 active = -1
                 dirty = true
               }
-              let pr = handle_select_popup_click(doc, hit, ev.x.to_int(), ev.y.to_int())
+              let dis_click = disabled_interactive_ancestor(doc, hit)
+              let pr = if dis_click { { handled: true, changed_sel: -1 } } else { handle_select_popup_click(doc, hit, ev.x.to_int(), ev.y.to_int()) }
               if pr.handled {
                 dirty = true
                 if pr.changed_sel >= 0 {
@@ -454,11 +455,11 @@ fn main {
                   publish_dom_text(doc)
                 }
               } else {
-                let lbl_t = if doc.is_attached(hit) { label_target_for_click(doc, hit) } else { -1 }
+                let lbl_t = if !dis_click && doc.is_attached(hit) { label_target_for_click(doc, hit) } else { -1 }
                 let eff_hit = if lbl_t >= 0 { lbl_t } else { hit }
                 if lbl_t >= 0 { focused = lbl_t }
-                let hx_ok = hx_click_trigger(doc, eff_hit)
-                let def_ok = if doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
+                let hx_ok = if !dis_click { hx_click_trigger(doc, eff_hit) } else { false }
+                let def_ok = if !dis_click && doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
                 let chg_hx = if def_ok && doc.is_attached(eff_hit) { hx_event_trigger(doc, eff_hit, "change") } else { false }
                 if hx_ok || def_ok || chg_hx || lbl_t >= 0 {
                   dirty = true
@@ -508,7 +509,7 @@ fn main {
               focused = focus_next(doc, last_styles, focused, (ev.mods & 1) != 0)
               dirty = true
               log_str("focus: tab -> " + (if focused >= 0 { attr_str(doc, focused, "id") } else { "none" }))
-            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_RETURN && focused >= 0 && doc.is_attached(focused) {
+            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_RETURN && focused >= 0 && doc.is_attached(focused) && !is_disabled_control(doc, focused) {
               let ftag = doc.tag(focused)
               if ftag == "input" || ftag == "select" || ftag == "button" {
                 let bad = first_invalid_required(doc, focused)
@@ -529,7 +530,7 @@ fn main {
                 dirty = true
                 log_str("form: enter submit focused=" + attr_str(doc, focused, "id") + " hx=" + s_ok.to_string())
               }
-            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_SPACE && focused >= 0 && doc.is_attached(focused) {
+            } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_SPACE && focused >= 0 && doc.is_attached(focused) && !is_disabled_control(doc, focused) {
               if apply_click_defaults(doc, focused) { dirty = true; publish_dom_text(doc); publish_dom_values(doc) }
             }
             // 输入控件键入：可打印键（EV_KEY_DOWN 带 text）/EV_TEXT 追加；Backspace 删末字符。

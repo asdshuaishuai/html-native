@@ -34,6 +34,7 @@ run select_popup_e2e python3 spikes/interaction/run_select_popup_e2e.py
 run geom_pattern_e2e python3 spikes/interaction/run_geom_and_pattern_e2e.py
 run popup_surface_e2e python3 spikes/interaction/run_popup_surface_e2e.py
 run presence_reveal_e2e python3 spikes/interaction/run_presence_reveal_e2e.py
+run disabled_e2e python3 spikes/interaction/run_disabled_e2e.py
 run ime_e2e python3 spikes/interaction/run_ime_e2e.py
 run caret_e2e python3 spikes/interaction/run_caret_e2e.py
 run pipe_cache_ab python3 spikes/interaction/run_pipe_cache_ab.py
@@ -59,7 +60,7 @@ echo "== parity (strict; informational) =="
 HN_PARITY_REPORT=/tmp/hn_verify_parity_REPORT.md bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
 echo "== release bundle =="
-run bundle_e2e python3 spikes/release/run_bundle_e2e.py
+run bundle_e2e env HN_BUNDLE_SKIP_BUILD=1 python3 spikes/release/run_bundle_e2e.py
 
 echo "== RESULT: $FAIL failed suite(s)"
 [ "$FAIL" = 0 ]

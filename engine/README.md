@@ -203,6 +203,16 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 原生 `disabled` 禁用态（2026-12-25）
+
+引擎完整支持 HTML `disabled` 属性的交互语义（复用已有的 CSS `:disabled` 伪类与 UA 半透明样式）：
+- 禁用按钮点击不触发 `hx-get`/`hx-post`，Space/Enter 键亦不触发；
+- 禁用的 checkbox/radio 点击、按 Space、或点击其关联 `<label for>` 都不会切换 `checked` 状态；
+- 位于 `<fieldset disabled>` 内的控件一并按禁用处理（`fieldset` 祖先检查）；
+- 禁用控件不进入 `Tab`/`Shift+Tab` 焦点环（`is_focusable` 拦截）；禁用的 `<select>` 点击不会展开下拉弹层；
+- 未禁用控件的交互完全不受影响。
+验证：`spikes/interaction/run_disabled_e2e.py`（8/8，已纳入 `verify_all.sh`）。
+
 ## 真窗上屏性能实测与观测指标（2026-12-25）
 
 用 `--bench` 新增的 `avg_win_present_ms` 指标对 macOS 真窗上屏通路做实测定位：在 600×400 带半透明圆角与边框页面连续 40 次鼠标交互中，宿主 `hn_window_present` 平均仅 **~0.44–0.53ms/帧**（`avg_present_ms` 含像素拷贝仅 ~0.05ms），guest 侧稳态 `paint` 约 **6.83ms/帧**——真窗整条渲染+上屏链路约 **7.3ms/帧**，远低于 16.67ms 的 60fps 帧预算。上屏通路不是瓶颈，因此保持现有像素预乘与 CoreGraphics 绘制实现不变（遵循“简单优先、不优化非瓶颈代码”原则），仅保留 `--bench` 汇总中的 `avg_win_present_ms` 观测指标供持续监测。

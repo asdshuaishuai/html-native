@@ -251,8 +251,32 @@ fn hit_at(
   }
 }
 
+/// 原生 disabled：控件自身带 disabled 属性，或位于带 disabled 属性的 <fieldset> 内。
+fn is_disabled_control(doc : @dom.Document, id : Int) -> Bool {
+  let mut cur = id
+  while cur >= 0 && doc.is_element(cur) {
+    if doc.has_attr(cur, "disabled") { return true }
+    if cur != id && doc.tag(cur) != "fieldset" { return false }
+    cur = doc.parent(cur)
+  }
+  false
+}
+
+/// 命中元素（含其子元素）所属的可交互表单祖先是否 disabled（用于拦截点击/弹层）。
+fn disabled_interactive_ancestor(doc : @dom.Document, hit : Int) -> Bool {
+  let mut cur = hit
+  while cur >= 0 && doc.is_element(cur) {
+    let t = doc.tag(cur)
+    if t == "button" || t == "input" || t == "select" || t == "textarea" || t == "label" {
+      return is_disabled_control(doc, cur)
+    }
+    cur = doc.parent(cur)
+  }
+  false
+}
+
 fn is_focusable(doc : @dom.Document, id : Int) -> Bool {
-  if id < 0 || !doc.is_element(id) {
+  if id < 0 || !doc.is_element(id) || is_disabled_control(doc, id) {
     return false
   }
   let t = doc.tag(id)
