@@ -612,6 +612,9 @@ fn layout_node(
   if st.display == "none" || (doc.tag(node) == "dialog" && !doc.has_attr(node, "open")) {
     return (0, 0)
   }
+  if doc.has_attr(node, "popover") && !doc.has_attr(node, "open") {
+    return (0, 0)
+  }
   let tag = doc.tag(node)
   // ---- replaced ----
   if is_replaced(tag) {

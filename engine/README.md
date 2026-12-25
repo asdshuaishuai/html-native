@@ -203,6 +203,20 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 原生 Popover API（`popover` + `popovertarget`）与属性选择器修复（2026-12-25）
+
+### Popover 弹出层
+- **无 JS 开关**：`<button popovertarget="<id>">` 默认切换目标 `<div popover>` 的打开状态（支持 `popovertargetaction="show|hide|toggle"`）；打开状态通过 DOM `open` 属性驱动（`open` 自动参与样式/布局缓存失效）。
+- **`popover="auto"`（或空值默认）自动互斥**：打开一个 auto popover 会自动关闭其它已打开的 auto popover（`popover="manual"` 独立共存不受互斥影响）。
+- **Light dismiss（外部点击自动关闭）**：点击非 auto popover 内部的任意区域自动关闭打开的 auto popover（`popover="manual"` 不会被外部点击关闭，符合原生规范）。
+- **`Esc` 关闭**：按 Escape 关闭所有打开的 auto popover。
+- 外观样式完全交由作者 CSS 控制（不新增全局 `[popover]` UA 规则以避免干扰通用布局）。已知边界：首版按声明位置面板呈现，锚点跟随定位与 `::backdrop` 暂未实现。
+- 验证：`spikes/interaction/run_popover_e2e.py`（6/6，已纳入 `verify_all.sh`）。
+
+### 修复 CSS 属性存在选择器 `[attr]` 反向匹配 bug
+- 修复 `engine/css/selector.mbt` 的 `match_attr`：此前 `doc.get_attr(node, name)` 返回 `None`（元素**不存在**该属性）时写了 `a.op is Exists` 返回 `true`，导致 `[required]`、`[disabled]`、`[open]`、`[popover]` 等属性存在选择器错误地匹配了所有**没有**该属性的元素！现已修正为 `None => false`（属性不存在时不匹配任何属性选择器）。
+- 新增 native 单测验证 `input[required]` 与 `div[open]` 只作用于带属性的元素（native 总数 **134/134** 通过）。
+
 ## 原生 `<dialog>` 对话框（无 JS 声明式控制，2026-12-25）
 
 - **默认显隐**：`<dialog>` 未声明 `open` 属性时不参与布局也不绘制（符合原生语义）；带 `open` 属性时按对话框块显示，提供默认 UA 面板样式（圆角、边框、背景色、内边距），作者 CSS 可正常覆盖。

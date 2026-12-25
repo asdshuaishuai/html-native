@@ -477,3 +477,17 @@ test "showcase-style cascade: page gradient / tilt / perspective / panel / hn-me
   assert_eq(styles.get(mesh).unwrap().display.to_string(), "block")
   assert_eq(styles.diagnostics.length(), 0)
 }
+
+test "attribute existence selector [attr] matches only elements with the attribute" {
+  let doc = @html.parse("<html><body><input id=\"a\" required><input id=\"b\"><div id=\"c\" open>x</div><div id=\"d\"></div></body></html>")
+  let css = "input[required] { color: #ff0000; } div[open] { color: #00ff00; }"
+  let styles = compute_page_styles(doc, [css], StyleEnv::new().with_viewport(400, 300))
+  let a = styles.get(doc.by_id("a").unwrap()).unwrap()
+  let b = styles.get(doc.by_id("b").unwrap()).unwrap()
+  let c = styles.get(doc.by_id("c").unwrap()).unwrap()
+  let d = styles.get(doc.by_id("d").unwrap()).unwrap()
+  assert_eq(a.color.r, 255)
+  assert_true(b.color.r != 255)
+  assert_eq(c.color.g, 255)
+  assert_true(d.color.g != 255)
+}

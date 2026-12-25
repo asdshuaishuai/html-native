@@ -1316,6 +1316,9 @@ fn paint_node(
   if cs.display.to_string() == "none" || (tag == "dialog" && !doc.has_attr(node, "open")) {
     return
   }
+  if doc.has_attr(node, "popover") && !doc.has_attr(node, "open") {
+    return
+  }
   let b = match layout.boxes.get(node) {
     Some(b) => b
     None => {

@@ -504,6 +504,12 @@ fn main {
                 sel_dragging.val = false
                 if !sel_drag_moved.val { clear_text_selection(); dirty = true }
               }
+              let (pop_handled, pop_chg) = handle_popover_click(doc, hit)
+              if pop_chg {
+                dirty = true
+                publish_dom_values(doc)
+                publish_dom_text(doc)
+              }
               let dis_click = disabled_interactive_ancestor(doc, hit)
               let pr = if dis_click { { handled: true, changed_sel: -1 } } else { handle_select_popup_click(doc, hit, ev.x.to_int(), ev.y.to_int()) }
               if pr.handled {
@@ -519,11 +525,11 @@ fn main {
                 let lbl_t = if !dis_click && doc.is_attached(hit) { label_target_for_click(doc, hit) } else { -1 }
                 let eff_hit = if lbl_t >= 0 { lbl_t } else { hit }
                 if lbl_t >= 0 { focused = lbl_t }
-                let hx_ok = if !dis_click { hx_click_trigger(doc, eff_hit) } else { false }
-                let def_ok = if !dis_click && doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
-                let dlg_ok = if !dis_click && doc.is_attached(eff_hit) { handle_dialog_action(doc, eff_hit) } else { false }
+                let hx_ok = if !dis_click && !pop_handled { hx_click_trigger(doc, eff_hit) } else { false }
+                let def_ok = if !dis_click && !pop_handled && doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
+                let dlg_ok = if !dis_click && !pop_handled && doc.is_attached(eff_hit) { handle_dialog_action(doc, eff_hit) } else { false }
                 let chg_hx = if def_ok && doc.is_attached(eff_hit) { hx_event_trigger(doc, eff_hit, "change") } else { false }
-                if hx_ok || def_ok || chg_hx || dlg_ok || lbl_t >= 0 {
+                if hx_ok || def_ok || chg_hx || dlg_ok || lbl_t >= 0 || pop_chg {
                   dirty = true
                   if hx_ok {
                     hovered = -1
@@ -559,6 +565,11 @@ fn main {
             }
           } else if ev.kind == EV_KEY_DOWN || ev.kind == EV_TEXT {
             let pop_changed : Ref[Int] = { val: -1 }
+            if ev.kind == EV_KEY_DOWN && ev.key == 1 && handle_popover_escape(doc) {
+              dirty = true
+              publish_dom_values(doc)
+              publish_dom_text(doc)
+            }
             if ev.kind == EV_KEY_DOWN && handle_select_popup_key(doc, ev.key, pop_changed) {
               if pop_changed.val >= 0 {
                 focused = pop_changed.val

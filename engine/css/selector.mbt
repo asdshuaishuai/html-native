@@ -880,7 +880,7 @@ fn pseudo_needs_state(p : PseudoClass) -> Bool {
 
 fn match_attr(doc : @dom.Document, node : Int, a : AttrSelector) -> Bool {
   match doc.get_attr(node, a.name) {
-    None => a.op is Exists
+    None => false
     Some(actual) => {
       let av = if a.case_insensitive { actual.to_lower() } else { actual }
       let want = if a.case_insensitive { a.value.to_lower() } else { a.value }
