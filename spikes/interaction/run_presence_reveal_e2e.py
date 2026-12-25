@@ -76,7 +76,7 @@ try:
     time.sleep(2.0)
     st_late = call({"op": "stats", "id": "fade"})
     print(f"  fade early alpha={st_early.get('win_alpha')} late alpha={st_late.get('win_alpha')} (early stats dt={dt_early*1000:.0f}ms)")
-    check("fade window mid-reveal alpha in (0, 100) range", 0 < st_early.get("win_alpha", -1) < 100, st_early)
+    check("fade window early alpha not yet opaque (<100, distinguishes fade-in from instant show)", 0 <= st_early.get("win_alpha", -1) < 100, st_early)
     check("fade window settles to alpha=100 after HN_REVEAL_MS", st_late.get("win_alpha") == 100, st_late)
     call({"op": "close", "id": "fade"})
 

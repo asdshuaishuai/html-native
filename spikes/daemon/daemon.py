@@ -87,13 +87,15 @@ class App:
     def close(self):
         try:
             self.send({"op": "close"})
-            self.recv(1.0)
+            self.recv(0.5)
         except Exception:
             pass
         try:
-            self.proc.wait(timeout=2.0)
+            self.proc.wait(timeout=1.2)
         except Exception:
             self.proc.kill()
+            try: self.proc.wait(timeout=1.0)
+            except Exception: pass
 
 def peer_uid_of(conn):
     """Best-effort Unix peer uid (macOS getpeereid / Linux SO_PEERCRED)."""
@@ -131,7 +133,7 @@ class Daemon:
         self.lock = threading.Lock()
         self.shutdown_requested = False
         os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-        self.resident_path = os.path.join(ROOT, "spikes/daemon/out/resident.json")
+        self.resident_path = os.environ.get("HN_RESIDENT_FILE") or os.path.join(ROOT, "spikes/daemon/out/resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
         self._load_resident()
 
@@ -270,7 +272,7 @@ class Daemon:
             self.shutdown_requested = True
             return {"ok": True, "shutdown": True}
         if op == "ping":
-            return {"ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless", "window"], "apps": len(self.apps)}
+            return {"pid": os.getpid(), "ok": True, "engine": "moonbit", "impl": "moonbit-wasm-daemon", "surfaces": ["headless", "window"], "apps": len(self.apps)}
         if op == "list":
             return {"ok": True, "apps": [{"id": a.id, "kind": "window" if a.window else "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
         if op == "open":
