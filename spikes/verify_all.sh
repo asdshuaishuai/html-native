@@ -20,6 +20,7 @@ if [ "${1:-}" != "--no-build" ]; then
 fi
 echo "== engine =="
 run native bash -c 'cd engine && moon test --target native'
+run abi_contract python3 spikes/abi/check_abi_contract.py
 echo "== regressions =="
 run window_e2e bash spikes/window/run_e2e.sh --no-build
 run hx_e2e bash spikes/hx/run_e2e.sh --no-build

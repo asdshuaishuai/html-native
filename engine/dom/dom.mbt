@@ -144,7 +144,7 @@ pub fn Document::set_doctype(self : Document, id : Int) -> Unit {
 
 pub fn Document::version(self : Document) -> Int { self.version }
 
-fn bump_ver(self : Document) -> Unit { self.version = self.version + 1 }
+fn Document::bump_ver(self : Document) -> Unit { self.version = self.version + 1 }
 
 pub fn Document::create_text(self : Document, text : String) -> Int {
   self.bump_ver()

@@ -76,7 +76,7 @@ fn point_at(contours : Array[Array[GlyphPoint]], idx : Int) -> (Float, Float)? {
   None
 }
 
-fn glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoint]]? {
+fn Font::glyph_points_gid(self : Font, gid : Int, depth : Int) -> Array[Array[GlyphPoint]]? {
   if depth > 8 || gid <= 0 || gid >= self.num_glyphs {
     return None
   }

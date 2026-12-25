@@ -39,6 +39,8 @@ cd dist/hn-wasm-darwin-arm64      # 或对应平台目录
 ./bin/hn daemon stop
 ```
 
+平台宿主抽象契约（WASI + `hn:os`）清单与自动一致性校验见 [docs/hn-os-abi.md](docs/hn-os-abi.md)。
+
 发行包内置原生 `bin/hn` CLI、`bin/hn-host`（不依赖 `/opt/homebrew` 动态库路径）、`engine.wasm` 与默认字体；运行需本机 `python3`（本地 socket 监管进程），运行环境校验见 `spikes/release/run_bundle_e2e.py`（21 项断言，在隔离临时目录运行通过）。
 
 ---
