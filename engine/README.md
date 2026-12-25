@@ -203,6 +203,16 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 文本拖拽选择与 `Cmd+C` 复制（2026-12-25）
+
+新增 `engine/cmd/engine/selection.mbt`（纯通用引擎实现，无平台专属代码）：
+- **拖拽选区**：在普通非表单文本上按下并拖动鼠标（超过 3px 阈值判定为拖拽，避免普通点击误残留选区）即可实时选择文本，点击输入框/按钮或点击空白处自动清除旧选区；
+- **码点级映射**：将屏幕像素坐标映射到 `layout.text_runs` 中最近的码点偏移（用前缀文本实际测量宽度匹配，中英文混排与 emoji 均按完整码点处理），跨行选区自动用换行符连接，同行相邻 run 直接拼接原文；
+- **高亮绘制**：在 `paint_document` 末尾叠画半透明蓝色高亮矩形（文字透过 alpha 保持可读）；
+- **`Cmd+C` 复制**：按 `Cmd+C`（或 Ctrl+C）将选中内容经 `sys://clipboard/set` 写入系统剪贴板。遵循 `hn-system` 权限模型：页面需声明 `<meta name="hn-system" content="clipboard">` 才允许写剪贴板（未声明时 host 安全拒绝）。
+- **宿主配套**：daemon `event` 的 `key`/`keydown` 支持可选 `text` 字段及单字符 `key_name` 映射（如 `key_name:"c"` 自动置 `key=PRINTABLE` 与 `text="c"`），便于 agent 注入组合快捷键。
+- 验证：`spikes/interaction/run_text_selection_e2e.py`（4/4，已纳入 `verify_all.sh`）——像素断言蓝色高亮出现与消失、用 `pbpaste` 实测系统剪贴板拿到精确选中子串 `"Hello desktop co"`（测试后恢复原剪贴板内容）、验证未声明权限页面无法改写剪贴板。
+
 ## `<table>` 表格布局（2026-12-25）
 
 新增 `engine/layout/table.mbt`：当 `<table>`（或 `display: table`）包含真实 `<tr>` 子行（支持 `<thead>`/`<tbody>`/`<tfoot>` 分组、`display: table-row` / `table-cell`）时按表格列/行排版：

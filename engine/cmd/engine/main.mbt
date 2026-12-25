@@ -359,6 +359,7 @@ fn main {
               trans_states.clear()
               scroll_offsets.clear()
               clear_select_popup()
+              clear_text_selection()
               invalid_nodes.clear()
               drawable_invalidate_all()
               hx_due.clear()
@@ -403,6 +404,16 @@ fn main {
             }
             if ev.kind == EV_MOVE {
               if select_popup_mouse_move(py) { dirty = true }
+              if sel_dragging.val {
+                let (dpx, dpy) = sel_down_px.val
+                if (ev.x.to_int() - dpx).abs() > 3 || (py - dpy).abs() > 3 { sel_drag_moved.val = true }
+                let tp = pixel_to_text_pos(last_layout, ev.x.to_int(), py)
+                if tp.0 >= 0 && (tp != sel_end_pos.val || sel_drag_moved.val) {
+                  sel_end_pos.val = tp
+                  update_selection_text(last_layout)
+                  dirty = true
+                }
+              }
               if hit != hovered {
                 hovered = hit
                 dirty = true
@@ -417,6 +428,20 @@ fn main {
                 dirty = true
               }
               let mut f = if is_focusable(doc, hit) { hit } else { -1 }
+              if f < 0 && ev.kind == EV_DOWN {
+                let tp = pixel_to_text_pos(last_layout, ev.x.to_int(), ev.y.to_int())
+                if tp.0 >= 0 {
+                  sel_dragging.val = true
+                  sel_drag_moved.val = false
+                  sel_down_px.val = (ev.x.to_int(), ev.y.to_int())
+                  sel_start_pos.val = tp
+                  sel_end_pos.val = tp
+                  selected_text_cache.val = ""
+                  dirty = true
+                }
+              } else if f >= 0 {
+                clear_text_selection()
+              }
               if f < 0 && hit >= 0 {
                 let hp = doc.parent(hit)
                 if hp >= 0 && is_focusable(doc, hp) { f = hp }
@@ -442,6 +467,10 @@ fn main {
               if active != -1 {
                 active = -1
                 dirty = true
+              }
+              if sel_dragging.val {
+                sel_dragging.val = false
+                if !sel_drag_moved.val { clear_text_selection(); dirty = true }
               }
               let dis_click = disabled_interactive_ancestor(doc, hit)
               let pr = if dis_click { { handled: true, changed_sel: -1 } } else { handle_select_popup_click(doc, hit, ev.x.to_int(), ev.y.to_int()) }
@@ -505,6 +534,8 @@ fn main {
               dirty = true
               publish_dom_values(doc)
               publish_dom_text(doc)
+            } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "c" {
+              let _ = try_copy_selection_to_clipboard()
             } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_TAB {
               focused = focus_next(doc, last_styles, focused, (ev.mods & 1) != 0)
               dirty = true

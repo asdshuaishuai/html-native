@@ -1686,6 +1686,7 @@ fn paint_document(
     runs_by_node,
     inline_boxes_by_node,
   )
+  draw_selection_overlay(doc, layout, canvas)
   draw_scrollbars(doc, layout, style_map, canvas)
   paint_select_popup(doc, style_map, layout, canvas, vw, vh)
   // 发布近似绘制操作计数（daemon dump / CLI 健康自检；非 display list 精确指令数）。

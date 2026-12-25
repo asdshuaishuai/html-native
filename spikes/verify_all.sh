@@ -36,6 +36,7 @@ run geom_pattern_e2e python3 spikes/interaction/run_geom_and_pattern_e2e.py
 run popup_surface_e2e python3 spikes/interaction/run_popup_surface_e2e.py
 run presence_reveal_e2e python3 spikes/interaction/run_presence_reveal_e2e.py
 run disabled_e2e python3 spikes/interaction/run_disabled_e2e.py
+run text_selection_e2e python3 spikes/interaction/run_text_selection_e2e.py
 run ime_e2e python3 spikes/interaction/run_ime_e2e.py
 run caret_e2e python3 spikes/interaction/run_caret_e2e.py
 run pipe_cache_ab python3 spikes/interaction/run_pipe_cache_ab.py

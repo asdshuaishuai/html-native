@@ -1108,6 +1108,7 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
         else if (strcmp(keyname, "home") == 0) kcode = HNP_KEY_HOME;
         else if (strcmp(keyname, "end") == 0) kcode = HNP_KEY_END;
         else if (strcmp(keyname, "delete") == 0 || strcmp(keyname, "del") == 0) kcode = HNP_KEY_DELETE;
+        else if (strlen(keyname) == 1) kcode = HNP_KEY_PRINTABLE;
       }
       if (kcode <= 0) {
         daemon_respond("{\"ok\":false,\"error\":\"event key: provide numeric key or key_name\"}");
@@ -1115,6 +1116,15 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       }
       ev.kind = strcmp(kind, "keyup") == 0 ? HN_EV_KEY_UP : HN_EV_KEY_DOWN;
       ev.key = kcode;
+      char ktxt[64] = {0};
+      if (json_field_str(line, "text", ktxt, sizeof(ktxt)) && ktxt[0]) {
+        snprintf((char *)ev.text, sizeof(ev.text), "%s", ktxt);
+        ev.text_len = (int32_t)strlen((char *)ev.text);
+      } else if (keyname && strlen(keyname) == 1) {
+        char c = (char)keyname[0];
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        ev.text[0] = (uint8_t)c; ev.text[1] = 0; ev.text_len = 1;
+      }
       double mods = 0; json_field_num(line, "mods", &mods);
       ev.mods = (int32_t)mods;
       ok = evq_push(st, &ev);

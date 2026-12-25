@@ -1,0 +1,151 @@
+// selection.mbt — 普通文本拖拽选区、半透明高亮绘制与 Cmd/Ctrl+C 复制到剪贴板。
+
+let sel_dragging : Ref[Bool] = { val: false }
+let sel_drag_moved : Ref[Bool] = { val: false }
+let sel_down_px : Ref[(Int, Int)] = { val: (0, 0) }
+/// 选区逻辑位置：(text_run 数组下标, 码点偏移)。
+let sel_start_pos : Ref[(Int, Int)] = { val: (-1, 0) }
+let sel_end_pos : Ref[(Int, Int)] = { val: (-1, 0) }
+let selected_text_cache : Ref[String] = { val: "" }
+
+fn clear_text_selection() -> Unit {
+  sel_start_pos.val = (-1, 0)
+  sel_end_pos.val = (-1, 0)
+  selected_text_cache.val = ""
+  sel_dragging.val = false
+  sel_drag_moved.val = false
+}
+
+fn pos_leq(a : (Int, Int), b : (Int, Int)) -> Bool {
+  if a.0 != b.0 { return a.0 < b.0 }
+  a.1 <= b.1
+}
+
+fn slice_codepoints(s : String, start : Int, end : Int) -> String {
+  let chars = s.to_array()
+  let a = start.max(0).min(chars.length())
+  let b = end.max(a).min(chars.length())
+  let sb = StringBuilder()
+  for i in a..<b { sb.write_char(chars[i]) }
+  sb.to_string()
+}
+
+/// 计算 run 文本前 char_idx 个码点对应的像素宽度。
+fn run_prefix_width(text : String, char_idx : Int) -> Int {
+  if char_idx <= 0 { return 0 }
+  let sub = slice_codepoints(text, 0, char_idx)
+  let st = @layout.StyleView::default()
+  // Use shared text measure pipeline (measure_text_styled uses default style or active styles)
+  let m = measure_text_styled(sub, st)
+  m.width
+}
+
+fn run_char_count(s : String) -> Int {
+  s.to_array().length()
+}
+
+/// 由屏幕像素坐标找最近的文本位置 (run_idx, char_offset)。
+fn pixel_to_text_pos(layout : @layout.Layout, px : Int, py : Int) -> (Int, Int) {
+  let mut best_run = -1
+  let mut best_dist = 2147483647
+  let mut best_x_pen = 0
+  for i, r in layout.text_runs {
+    if r.text == "" { continue }
+    let top = r.y
+    let bot = r.y + r.height
+    let dy = if py < top { top - py } else if py > bot { py - bot } else { 0 }
+    // Prefer runs on the same vertical line, then nearest horizontally.
+    let dx = if px < r.x { r.x - px } else if px > r.x + r.width { px - (r.x + r.width) } else { 0 }
+    let dist = dy * 100 + dx
+    if dist < best_dist {
+      best_dist = dist
+      best_run = i
+      best_x_pen = px - r.x
+    }
+  }
+  if best_run < 0 { return (-1, 0) }
+  let r = layout.text_runs[best_run]
+  let chars = r.text.to_array()
+  // Binary-like linear scan over prefix widths (runs are short; O(n) simple & exact).
+  let st = @layout.StyleView::default()
+  let mut best_off = chars.length()
+  let mut min_diff = 2147483647
+  for k in 0..<=chars.length() {
+    let sb = StringBuilder()
+    for j in 0..<k { sb.write_char(chars[j]) }
+    let m = measure_text_styled(sb.to_string(), st)
+    let diff = (m.width - best_x_pen).abs()
+    if diff < min_diff { min_diff = diff; best_off = k }
+  }
+  (best_run, best_off)
+}
+
+fn update_selection_text(layout : @layout.Layout) -> Unit {
+  let a = sel_start_pos.val
+  let b = sel_end_pos.val
+  if a.0 < 0 || b.0 < 0 || (a == b) {
+    selected_text_cache.val = ""
+    return
+  }
+  let (lo, hi) = if pos_leq(a, b) { (a, b) } else { (b, a) }
+  let sb = StringBuilder()
+  let mut prev_idx = -1
+  for i in 0..<layout.text_runs.length() {
+    if i < lo.0 || i > hi.0 { continue }
+    let r = layout.text_runs[i]
+    let chars = r.text.to_array()
+    let s_off = if i == lo.0 { lo.1.max(0).min(chars.length()) } else { 0 }
+    let e_off = if i == hi.0 { hi.1.max(0).min(chars.length()) } else { chars.length() }
+    if s_off >= e_off { continue }
+    if prev_idx >= 0 {
+      let pr = layout.text_runs[prev_idx]
+      if pr.y != r.y { sb.write_char('\n') }
+    }
+    for k in s_off..<e_off { sb.write_char(chars[k]) }
+    prev_idx = i
+  }
+  selected_text_cache.val = sb.to_string()
+}
+
+/// 在 paint_document 最后、文本绘制之后叠画半透明选区高亮矩形（文字透过 alpha 仍清晰可读）。
+fn draw_selection_overlay(doc : @dom.Document, layout : @layout.Layout, canvas : @render.Canvas) -> Unit {
+  let _ = doc
+  let a = sel_start_pos.val
+  let b = sel_end_pos.val
+  if a.0 < 0 || b.0 < 0 || a == b { return }
+  let (lo, hi) = if pos_leq(a, b) { (a, b) } else { (b, a) }
+  let st = @layout.StyleView::default()
+  let col = @render.rgba(55, 125, 255, 115)
+  for i in lo.0..<=hi.0.min(layout.text_runs.length() - 1) {
+    if i < 0 { continue }
+    let r = layout.text_runs[i]
+    let chars = r.text.to_array()
+    let n = chars.length()
+    let s_off = if i == lo.0 { lo.1.max(0).min(n) } else { 0 }
+    let e_off = if i == hi.0 { hi.1.max(0).min(n) } else { n }
+    if e_off <= s_off { continue }
+    let x0 = r.x + run_width_with_st(slice_codepoints(r.text, 0, s_off), st)
+    let x1 = r.x + run_width_with_st(slice_codepoints(r.text, 0, e_off), st)
+    if x1 > x0 {
+      canvas.fill_rect(x0, r.y, x1 - x0, r.height, col)
+    }
+  }
+}
+
+fn run_width_with_st(s : String, st : @layout.StyleView) -> Int {
+  if s == "" { return 0 }
+  measure_text_styled(s, st).width
+}
+
+/// 尝试通过 Cmd+C / Ctrl+C 复制当前选中文本到剪贴板（返回 true 表示已发送剪贴板写入请求）。
+fn try_copy_selection_to_clipboard() -> Bool {
+  let txt = selected_text_cache.val
+  if txt == "" { return false }
+  let body = "value=" + @hx.url_encode(txt)
+  let ub = to_byte_array("sys://clipboard/set")
+  let bb = to_byte_array(body)
+  let out : FixedArray[Byte] = FixedArray::make(2048, 0)
+  let rc = system_request(ub, ub.length(), bb, bb.length(), out, out.length())
+  log_str("clipboard: Cmd+C copy bytes=" + bb.length().to_string() + " rc=" + rc.to_string())
+  rc >= 0
+}
