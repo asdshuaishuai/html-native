@@ -195,6 +195,8 @@ typedef struct {
   int32_t frame_h;
   uint64_t frame_fnv;
   bool frame_fnv_stale;
+  double win_present_ms_total;
+  int win_present_timed;
   int frame_count;
   int last_present_rc;
   int present_errors;
@@ -2221,7 +2223,10 @@ static wasm_trap_t *cb_frame_present(void *env, wasmtime_caller_t *caller,
   st->present_bytes_total += need;
   if (st->win_open) {
     st->win_present_calls++;
+    int64_t wpt0 = now_ns();
     int wr = hn_window_present(w, h, st->frame);
+    st->win_present_ms_total += (double)(now_ns() - wpt0) / 1000000.0;
+    st->win_present_timed++;
     if (wr != 0) {
       st->win_present_errors++;
       fprintf(stderr, "[hn:os] frame.present: window present failed\n");
@@ -4954,12 +4959,12 @@ cleanup:
            st->run_ms, st->frame_count, st->frame_w, st->frame_h,
            st->frame_len, (unsigned long long)st->frame_fnv);
     printf("[bench] present_calls=%d present_errors=%d present_copy_ms=%.3f "
-           "present_bytes=%llu avg_present_ms=%.4f\n",
+           "present_bytes=%llu avg_present_ms=%.4f avg_win_present_ms=%.4f\n",
            st->present_calls, st->present_errors, st->present_copy_ms,
            (unsigned long long)st->present_bytes_total,
            st->present_calls > 0
                ? st->present_copy_ms / (double)st->present_calls
-               : 0.0);
+               : 0.0, st->win_present_timed > 0 ? st->win_present_ms_total / st->win_present_timed : 0.0);
     printf("[bench] image_ms=%.3f out=%s\n", st->image_ms,
            st->out_path ? st->out_path : "-");
     printf("[bench] calls: page=%d asset=%d width=%d height=%d log=%d "
