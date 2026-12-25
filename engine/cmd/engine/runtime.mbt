@@ -109,6 +109,9 @@ fn window_desc(m : @html.Manifest, def_w : Int, def_h : Int) -> (String, Int, In
   if draggable { flags = flags | 0x20 }
   let surf = mget(m, "hn-surface")
   if surf == "popup" || surf == "layer" { flags = flags | 0x40 }
+  let pres = mget(m, "hn-presence")
+  if pres == "app" || (surf == "window" && pres != "ghost") { flags = flags | 0x80 }
+  if mget(m, "hn-reveal") == "none" { flags = flags | 0x100 }
   (title, w, h, flags, x, y)
 }
 

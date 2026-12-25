@@ -1261,11 +1261,11 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
     int32_t wx = -1, wy = -1;
     if (st->win_open) hn_window_get_position(&wx, &wy);
     snprintf(buf, sizeof(buf),
-             "{\"ok\":true,\"sys_requests\":%d,\"sys_denied\":%d,\"net_requests\":%d,\"net_denied\":%d,\"policy\":\"%s\",\"caret_x\":%d,\"caret_y\":%d,\"caret_h\":%d,\"win_x\":%d,\"win_y\":%d}",
+             "{\"ok\":true,\"sys_requests\":%d,\"sys_denied\":%d,\"net_requests\":%d,\"net_denied\":%d,\"policy\":\"%s\",\"caret_x\":%d,\"caret_y\":%d,\"caret_h\":%d,\"win_x\":%d,\"win_y\":%d,\"win_alpha\":%d,\"dock_policy\":%d}",
              st->sys_requests, st->sys_denied, st->net_requests, st->net_denied,
              sys_policy_mode == 1 ? "allow_all" : (sys_policy_mode == 0 ? "deny_all" : "list"),
              st->ime_caret_set ? st->ime_caret_x : -1, st->ime_caret_set ? st->ime_caret_y : -1,
-             st->ime_caret_set ? st->ime_caret_h : 0, wx, wy);
+             st->ime_caret_set ? st->ime_caret_h : 0, wx, wy, (int)(hn_window_get_alpha() * 100.0 + 0.5), hn_window_dock_policy());
     daemon_respond(buf);
   } else if (strcmp(op, "dom") == 0) {
     if (!st->dom_outline) {
@@ -2488,6 +2488,9 @@ static wasm_trap_t *cb_window_open(void *env, wasmtime_caller_t *caller,
   const char *key_src = st->page_path ? st->page_path : title;
   snprintf(st->geom_key, sizeof(st->geom_key), "%s", key_src ? key_src : "default");
   const char *hp_env = getenv("HN_WINDOW_POS");
+  const char *hrev = getenv("HN_REVEAL");
+  if (hrev && strcmp(hrev, "none") == 0) flags |= 0x100;
+  else if (hrev && (strcmp(hrev, "fade") == 0 || strcmp(hrev, "paint") == 0)) flags &= ~0x100;
   int have_pos_env = false;
   if (hp_env && *hp_env) {
     int hx = 0, hy = 0;

@@ -144,7 +144,11 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
 
 1. `<hn-mesh hn-tex="#id">` 绑定 `drawable` 快照活纹理；3D 投影正逆矩阵命中与 IME 光标跟随；DOM 局部变更按 dirty 区域更新纹理（**软件光栅与射线命中首切片 ✅，余 IME/GPU 上传见上注**）。
 2. `hn:os/gpu` 2D/3D 命令缓冲与 macOS Metal 后端（软光栅逐像素容差对账 + 自动回退）；消除每帧全屏 RGBA 拷贝与 `.tilt-card` 硬编码特判；`flex-shrink` 与 `min/max` 尺寸约束接入布局（**✅ 2026-12-25 已完成**：实现标准 `flex-shrink` 权重分配 `apply_flex_shrink`（权重 = shrink × 当前尺寸，支持触达 `min-width/min-height` 下限冻结后迭代重分配，row 与 column 方向接入），并把 `min_width/min_height/max_width/max_height` 正式接入 `StyleView`、`box_w_of/box_h_of`、`layout_node` 与 `lay_constrained`；`flex-grow` 同步支持 `max-width/max-height` 上限冻结与余量重分配。配 native 单测（权重比、`flex-shrink:0`、min-width 触限冻结重分配、max-width 增长上限重分配）全过，全量回归 0 failed）。
-3. 窗口形态补齐：`hn-surface=popup/layer`（NSPanel 不抢焦点）、`hn-presence=ghost`、`hn-spaces`、几何记忆、进场过渡。
+3. 窗口形态（**已完成收口，2026-12-25**）：
+   - `hn-surface=popup|layer`：AppKit `NSPanel`（`NSWindowStyleMaskNonactivatingPanel`、`becomesKeyOnlyIfNeeded`、`floatingPanel`），`orderFrontRegardless` 展示不抢前台焦点（探针 12/12）。
+   - `hn-presence=ghost|app` 与 Dock 策略：`ghost`（及 `popup`/`layer` 缺省）保持 `Accessory`（不进 Dock/Cmd+Tab）；`hn-presence="app"` 或 `hn-surface="window"`（无 ghost 覆盖）设 `Regular`（驻留 Dock），4 矩阵探针通过。
+   - 几何记忆：位置落盘 `~/.html-native/geometry/` 跨进程恢复（只记位置，尺寸保持固定视口缓冲；优先级 `HN_WINDOW_POS` / 显式 `@x,y` / 记忆文件 / 居中），探针 7/7。
+   - 进场过渡 `hn-reveal`：非 `none` 时平台淡入（`HN_REVEAL_MS` 默认 480ms，`HN_REVEAL` 环境变量覆盖），`hn-reveal="none"` 硬出现（探针 8/8）。**诚实边界**：透明窗专属 `paint` 对角画刷铺色遮罩暂未移植（透明窗按平台淡入处理）；`hn-spaces` 未实现。
    - **出口判据**：3D 场景中 ≥2 块含文本框/滚动列表/轮询 `hx` 的 HTML 面板作为活纹理运行，旋转/变换后鼠标点击与 IME 输入精确命中，完整帧 P95 ≤16.67ms。
 
 > **Phase 3 进展（2026-12-25）：A2UI v0.9.1 最小进料闭环已落地**

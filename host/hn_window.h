@@ -36,6 +36,8 @@ extern "C" {
 #define HN_WIN_FLAG_NO_SHADOW 0x10
 #define HN_WIN_FLAG_DRAGGABLE 0x20
 #define HN_WIN_FLAG_NONACTIVATING 0x40 /* NSPanel nonactivating panel (hn-surface=popup|layer) */
+#define HN_WIN_FLAG_DOCK_APP 0x80        /* app presence: Dock icon + Cmd-Tab (NSApplicationActivationPolicyRegular) */
+#define HN_WIN_FLAG_REVEAL_NONE 0x100    /* hn-reveal=none: instant show (no alpha fade-in) */
 
 /* window.open x/y sentinel: auto-center on the main screen. */
 #define HN_WIN_POS_AUTO (-32768)
@@ -97,6 +99,8 @@ void hn_window_set_click_through(int on);
 void hn_window_set_cursor(int kind); /* 0 default / 1 pointer / 2 text */
 void hn_window_set_ime_caret(int32_t x, int32_t y, int32_t w, int32_t h); /* IME candidate anchor in content CSS px */
 int hn_window_get_position(int32_t *out_x, int32_t *out_y); /* top-left screen coords; 1=ok, 0=closed */
+double hn_window_get_alpha(void);            /* current window alpha (0..1) */
+int hn_window_dock_policy(void);             /* 0=regular(Dock), 1=accessory(no Dock), -1 if unknown */
 
 /* Present one RGBA8 non-premultiplied frame (w*h*4). 0 = ok, -2 = failure. */
 int hn_window_present(int32_t width, int32_t height, const uint8_t *rgba);

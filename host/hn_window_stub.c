@@ -49,3 +49,6 @@ int hn_window_pump(int timeout_ms) {
 void hn_window_set_ime_caret(int32_t x, int32_t y, int32_t w, int32_t h) { (void)x; (void)y; (void)w; (void)h; }
 
 int hn_window_get_position(int32_t *out_x, int32_t *out_y) { (void)out_x; (void)out_y; return 0; }
+
+double hn_window_get_alpha(void) { return 1.0; }
+int hn_window_dock_policy(void) { return 1; }

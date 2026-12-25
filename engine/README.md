@@ -171,6 +171,12 @@
 - **演示与验证**：`demos/html-in-canvas/demo.html`；探针 `bash spikes/drawable/run_e2e.sh`（7 断言，已纳入 `spikes/verify_all.sh`）。
 - **当前切片未含（后续 Phase 1 子项）**：滚轮滚动子树、select 弹层在画布内的层叠投影、3D `<hn-mesh hn-tex="#id">` 活纹理与 `updateElementGeometry`（Phase 2）。注意：`drawable` 子树在源 DOM 中位于 `<canvas>` 下，文本排版按 canvas 尺寸作为 vw/vh 上下文。
 
+## `hn-presence` 与进场淡入 `hn-reveal`（2026-12-25）
+
+- **`hn-presence="ghost"|"app"`**：`ghost`（`popup`/`layer` 的缺省值）保持 `Accessory` 激活策略（不进 Dock 与 Cmd+Tab）；显式 `"app"` 或 `hn-surface="window"`（未用 `ghost` 覆盖）设为 `Regular` 策略（驻留 Dock）。`stats` 返回 `dock_policy`（0=Dock / 1=无 Dock）与 `win_alpha`（当前窗口不透明度 0–100）。
+- **`hn-reveal`**：非 `none` 时新窗以 smoothstep 缓动做 `HN_REVEAL_MS`（默认 480ms）平台淡入；`<meta name="hn-reveal" content="none">`（或环境变量 `HN_REVEAL=none`）立即全不透明出现。注意：透明窗专属的 `paint` 画刷遮罩暂未移植（透明窗同样走平台淡入或 `none`）。
+- 验证：`spikes/interaction/run_presence_reveal_e2e.py`（8/8，已纳入 `verify_all.sh`）。
+
 ## 不抢焦点浮动面板 `hn-surface`（2026-12-25）
 
 - `<meta name="hn-surface" content="popup|layer">` 在 macOS 真窗模式下使用 `NSPanel`（`NSWindowStyleMaskNonactivatingPanel`、`becomesKeyOnlyIfNeeded`、`floatingPanel`），用 `orderFrontRegardless` 展示，不调用 `makeKeyAndOrderFront:` 与 `activateIgnoringOtherApps:`，因此**不会在出现时抢走当前前台应用的键盘焦点**，适合浮层、快捷面板、辅助工具窗。未声明 `hn-surface` 的窗口行为不变。

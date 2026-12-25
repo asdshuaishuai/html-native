@@ -731,6 +731,25 @@ static double hn_primary_screen_height(void) {
   return (double)f.size.height;
 }
 
+static int64_t g_reveal_start_ms = -1;
+static int g_reveal_duration_ms = 480;
+static int g_dock_policy_val = 1;
+
+static int64_t hn_now_ms_mono(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000LL + (int64_t)ts.tv_nsec / 1000000LL;
+}
+
+double hn_window_get_alpha(void) {
+  if (!g.open || !g.win) return -1.0;
+  return ((double (*)(id, SEL))objc_msgSend)(g.win, hn_sel("alphaValue"));
+}
+
+int hn_window_dock_policy(void) {
+  return g_dock_policy_val;
+}
+
 int hn_window_open(const char *title, int32_t width, int32_t height,
                    int32_t flags, int32_t x, int32_t y,
                    hn_window_event_fn on_event, hn_window_close_fn on_close,
@@ -827,6 +846,19 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
                                                o);
   }
 
+  /* Dock presence policy: ghost/default popup stays accessory (no Dock); hn-presence=app or hn-surface=window gets Dock. */
+  g_dock_policy_val = (flags & HN_WIN_FLAG_DOCK_APP) ? 0 : 1;
+  MSGI(void, g.app, "setActivationPolicy:", g_dock_policy_val);
+  fprintf(stderr, "[hn:os] window: dock policy=%s (%d)\n", g_dock_policy_val == 0 ? "app" : "ghost-accessory", g_dock_policy_val);
+  /* Reveal fade-in: skipped when hn-reveal=none (REVEAL_NONE flag). */
+  const char *rv_ms_env = getenv("HN_REVEAL_MS");
+  if (rv_ms_env && atoi(rv_ms_env) > 0) g_reveal_duration_ms = atoi(rv_ms_env);
+  if (!(flags & HN_WIN_FLAG_REVEAL_NONE) && g_reveal_duration_ms > 0) {
+    g_reveal_start_ms = hn_now_ms_mono();
+    ((void (*)(id, SEL, double))objc_msgSend)(win, hn_sel("setAlphaValue:"), 0.0);
+  } else {
+    g_reveal_start_ms = -1;
+  }
   if (is_panel) {
     ((void (*)(id, SEL, id))objc_msgSend)(win, hn_sel("orderFrontRegardless"), (id)0);
   } else {
@@ -1001,6 +1033,18 @@ int hn_window_pump(int timeout_ms) {
     ((void (*)(id, SEL, id))objc_msgSend)(g.app, hn_sel("sendEvent:"), ev);
     dispatched++;
     if (g.close_requested || !g.open) break;
+  }
+  if (g_reveal_start_ms >= 0 && g.open && g.win) {
+    int64_t dt = hn_now_ms_mono() - g_reveal_start_ms;
+    if (dt >= g_reveal_duration_ms) {
+      ((void (*)(id, SEL, double))objc_msgSend)(g.win, hn_sel("setAlphaValue:"), 1.0);
+      g_reveal_start_ms = -1;
+    } else if (dt >= 0) {
+      double t = (double)dt / (double)g_reveal_duration_ms;
+      /* smoothstep ease-out for natural window entrance */
+      double ease = t * t * (3.0 - 2.0 * t);
+      ((void (*)(id, SEL, double))objc_msgSend)(g.win, hn_sel("setAlphaValue:"), ease);
+    }
   }
   hn_pool_pop(pool);
   return dispatched;
