@@ -35,6 +35,7 @@ extern "C" {
 #define HN_WIN_FLAG_ALWAYS_ON_TOP 0x08
 #define HN_WIN_FLAG_NO_SHADOW 0x10
 #define HN_WIN_FLAG_DRAGGABLE 0x20
+#define HN_WIN_FLAG_NONACTIVATING 0x40 /* NSPanel nonactivating panel (hn-surface=popup|layer) */
 
 /* window.open x/y sentinel: auto-center on the main screen. */
 #define HN_WIN_POS_AUTO (-32768)

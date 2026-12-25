@@ -768,10 +768,12 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
 
   /* Titled windows get Titled|Closable|Miniaturizable; never Resizable (M1
    * fixed content size). Frameless => style 0 (content == window). */
+  int is_panel = (flags & HN_WIN_FLAG_NONACTIVATING) != 0;
   unsigned long style =
       (flags & HN_WIN_FLAG_FRAMELESS) ? 0UL : (1UL | 2UL | 4UL);
+  if (is_panel) style |= 128UL; /* NSWindowStyleMaskNonactivatingPanel (1 << 7) */
   CGRect content = {{0, 0}, {(double)width, (double)height}};
-  id win = MSG0(id, hn_cls("NSWindow"), "alloc");
+  id win = MSG0(id, hn_cls(is_panel ? "NSPanel" : "NSWindow"), "alloc");
   win = ((id(*)(id, SEL, CGRect, unsigned long, unsigned long, int))objc_msgSend)(
       win, hn_sel("initWithContentRect:styleMask:backing:defer:"), content,
       style, 2UL, 0);
@@ -786,6 +788,11 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
     MSGI(void, win, "setOpaque:", 0);
     MSG1(void, win, "setBackgroundColor:",
          MSG0(id, hn_cls("NSColor"), "clearColor"));
+  }
+  if (is_panel) {
+    MSGI(void, win, "setBecomesKeyOnlyIfNeeded:", 1);
+    MSG1(void, win, "setFloatingPanel:", (id)1);
+    fprintf(stderr, "[hn:os] window: created nonactivating NSPanel surface\n");
   }
   if (flags & HN_WIN_FLAG_ALWAYS_ON_TOP)
     MSGI(void, win, "setLevel:", HN_NS_FLOATING_LEVEL);
@@ -820,11 +827,15 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
                                                o);
   }
 
+  if (is_panel) {
+    ((void (*)(id, SEL, id))objc_msgSend)(win, hn_sel("orderFrontRegardless"), (id)0);
+  } else {
   MSG1(void, win, "makeKeyAndOrderFront:", (id)1);
   MSG1(void, g.app, "activateIgnoringOtherApps:", (id)1);
   if (((signed char (*)(id, SEL, SEL))objc_msgSend)(
           g.app, hn_sel("respondsToSelector:"), hn_sel("activate")))
     MSG0(void, g.app, "activate"); /* macOS 14+ cooperative activation */
+  }
   MSG1(void, win, "makeFirstResponder:", view);
 
   g.win = win;

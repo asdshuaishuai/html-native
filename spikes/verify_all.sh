@@ -32,6 +32,7 @@ run cursor_e2e python3 spikes/interaction/run_cursor_e2e.py
 run form_constraints_e2e python3 spikes/interaction/run_form_constraints_e2e.py
 run select_popup_e2e python3 spikes/interaction/run_select_popup_e2e.py
 run geom_pattern_e2e python3 spikes/interaction/run_geom_and_pattern_e2e.py
+run popup_surface_e2e python3 spikes/interaction/run_popup_surface_e2e.py
 run ime_e2e python3 spikes/interaction/run_ime_e2e.py
 run caret_e2e python3 spikes/interaction/run_caret_e2e.py
 run pipe_cache_ab python3 spikes/interaction/run_pipe_cache_ab.py

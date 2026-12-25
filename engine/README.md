@@ -171,6 +171,11 @@
 - **演示与验证**：`demos/html-in-canvas/demo.html`；探针 `bash spikes/drawable/run_e2e.sh`（7 断言，已纳入 `spikes/verify_all.sh`）。
 - **当前切片未含（后续 Phase 1 子项）**：滚轮滚动子树、select 弹层在画布内的层叠投影、3D `<hn-mesh hn-tex="#id">` 活纹理与 `updateElementGeometry`（Phase 2）。注意：`drawable` 子树在源 DOM 中位于 `<canvas>` 下，文本排版按 canvas 尺寸作为 vw/vh 上下文。
 
+## 不抢焦点浮动面板 `hn-surface`（2026-12-25）
+
+- `<meta name="hn-surface" content="popup|layer">` 在 macOS 真窗模式下使用 `NSPanel`（`NSWindowStyleMaskNonactivatingPanel`、`becomesKeyOnlyIfNeeded`、`floatingPanel`），用 `orderFrontRegardless` 展示，不调用 `makeKeyAndOrderFront:` 与 `activateIgnoringOtherApps:`，因此**不会在出现时抢走当前前台应用的键盘焦点**，适合浮层、快捷面板、辅助工具窗。未声明 `hn-surface` 的窗口行为不变。
+- 验证：`spikes/interaction/run_popup_surface_e2e.py`（12/12，已纳入 `verify_all.sh`）。
+
 ## 窗口位置记忆与输入正则校验（2026-12-25）
 
 - **窗口位置记忆**：macOS 真窗在关闭时（以及位置移动后每 500ms 轮询）把当前位置写入 `~/.html-native/geometry/<页面路径哈希>.json`；下次打开时若页面未显式声明 `@x,y` 且未设 `HN_WINDOW_POS` 探针钉位，则自动恢复到上次位置。优先级：`HN_WINDOW_POS` > 页面显式 `@x,y`（有声明时优先尊重页面）> 记忆文件（页面无 `@x,y` 时）> 屏幕居中；窗口尺寸保持 manifest 声明值以匹配固定帧缓冲。
