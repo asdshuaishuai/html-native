@@ -1313,7 +1313,7 @@ fn paint_node(
     return
   }
   let cs = match style_map.get(node) { Some(cs) => cs; None => return }
-  if cs.display.to_string() == "none" {
+  if cs.display.to_string() == "none" || (tag == "dialog" && !doc.has_attr(node, "open")) {
     return
   }
   let b = match layout.boxes.get(node) {

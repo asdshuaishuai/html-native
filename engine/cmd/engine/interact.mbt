@@ -470,3 +470,57 @@ fn field_pattern_valid(doc : @dom.Document, id : Int) -> Bool {
   let vb = to_byte_array(val)
   regex_match(pb, pb.length(), vb, vb.length()) == 1
 }
+
+/// 原生 <dialog> 无 JS 控制：按钮 commandfor/command 切换指定 dialog，或 form method="dialog" 提交关闭所属 dialog。
+fn handle_dialog_action(doc : @dom.Document, hit : Int) -> Bool {
+  if hit < 0 || !doc.is_attached(hit) { return false }
+  let mut cur = hit
+  let mut btn = -1
+  while cur >= 0 && doc.is_element(cur) {
+    let t = doc.tag(cur)
+    if t == "button" || (t == "input" && (attr_str(doc, cur, "type").to_lower() == "button" || attr_str(doc, cur, "type").to_lower() == "submit")) {
+      btn = cur; break
+    }
+    cur = doc.parent(cur)
+  }
+  if btn < 0 { return false }
+  let cmd_for = attr_str(doc, btn, "commandfor")
+  if cmd_for != "" {
+    let target_opt = doc.by_id(cmd_for)
+    if target_opt is Some(_) {
+      let target = target_opt.unwrap()
+      if doc.tag(target) == "dialog" {
+        let cmd = attr_str(doc, btn, "command").trim().to_lower()
+        let cur_open = doc.has_attr(target, "open")
+        let next_open = if cmd == "close" { false } else if cmd == "open" || cmd == "show-modal" { true } else { !cur_open }
+        if next_open { doc.set_attr(target, "open", "") } else { doc.remove_attr(target, "open") }
+        log_str("dialog: commandfor=" + cmd_for + " cmd=" + (if cmd == "" { "toggle" } else { cmd.to_owned() }) + " open=" + next_open.to_string())
+        return true
+      }
+    }
+  }
+  // form method="dialog" 或 button formmethod="dialog"
+  let bfm = attr_str(doc, btn, "formmethod").trim().to_lower()
+  let mut p = doc.parent(btn)
+  while p >= 0 && doc.is_element(p) {
+    if doc.tag(p) == "form" {
+      let m = attr_str(doc, p, "method").trim().to_lower()
+      if m == "dialog" || bfm == "dialog" {
+        let mut dp = doc.parent(p)
+        while dp >= 0 && doc.is_element(dp) {
+          if doc.tag(dp) == "dialog" {
+            if doc.has_attr(dp, "open") {
+              doc.remove_attr(dp, "open")
+              log_str("dialog: closed via form method=dialog")
+              return true
+            }
+          }
+          dp = doc.parent(dp)
+        }
+      }
+      break
+    }
+    p = doc.parent(p)
+  }
+  false
+}

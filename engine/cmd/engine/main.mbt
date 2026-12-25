@@ -521,8 +521,9 @@ fn main {
                 if lbl_t >= 0 { focused = lbl_t }
                 let hx_ok = if !dis_click { hx_click_trigger(doc, eff_hit) } else { false }
                 let def_ok = if !dis_click && doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
+                let dlg_ok = if !dis_click && doc.is_attached(eff_hit) { handle_dialog_action(doc, eff_hit) } else { false }
                 let chg_hx = if def_ok && doc.is_attached(eff_hit) { hx_event_trigger(doc, eff_hit, "change") } else { false }
-                if hx_ok || def_ok || chg_hx || lbl_t >= 0 {
+                if hx_ok || def_ok || chg_hx || dlg_ok || lbl_t >= 0 {
                   dirty = true
                   if hx_ok {
                     hovered = -1

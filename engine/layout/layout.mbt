@@ -609,7 +609,7 @@ fn layout_node(
     return (0, 0)
   }
   let st = get_style(node)
-  if st.display == "none" {
+  if st.display == "none" || (doc.tag(node) == "dialog" && !doc.has_attr(node, "open")) {
     return (0, 0)
   }
   let tag = doc.tag(node)

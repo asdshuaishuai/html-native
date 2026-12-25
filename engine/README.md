@@ -203,6 +203,14 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 原生 `<dialog>` 对话框（无 JS 声明式控制，2026-12-25）
+
+- **默认显隐**：`<dialog>` 未声明 `open` 属性时不参与布局也不绘制（符合原生语义）；带 `open` 属性时按对话框块显示，提供默认 UA 面板样式（圆角、边框、背景色、内边距），作者 CSS 可正常覆盖。
+- **按钮 `commandfor` / `command` 控制**（HTML Invoker Commands 标准）：在按钮上写 `commandfor="<dialog-id>"` 配合 `command="show-modal"`（或 `"open"`）打开、`command="close"` 关闭，不写 `command` 默认 `"toggle"` 切换开关。
+- **`form method="dialog"` 关闭**：`<dialog open>` 内的 `<form method="dialog">`（或按钮 `formmethod="dialog"`）里的按钮被点击时自动移除所属 `<dialog>` 的 `open` 属性将其关闭。
+- 全程无页面 JS，DOM `open` 属性变化触发正常样式重算、布局重排与快照更新。已知边界：当前按文档流对话框面板呈现，尚未实现顶层独立 modal 窗口叠加或 `::backdrop` 全屏遮罩层。
+- 验证：`spikes/interaction/run_dialog_e2e.py`（5/5，已纳入 `verify_all.sh`），通过像素检测对话框面板背景框的出现与消失覆盖初始隐藏、`show-modal` 打开、`form method="dialog"` 关闭与 `commandfor` 重复 toggle。
+
 ## 原生 `<progress>` 进度条与悬停 `title` 提示浮层（2026-12-25）
 
 - **`<progress>` 进度条**：`<progress>` 作为原生 replaced 元素参与布局（默认尺寸 160×16px，作者可用 CSS 或 `width`/`height` 覆盖）；绘制时读取 `max`（默认 1）与 `value`（默认 0）计算比例填充圆角进度条，越界值自动截断到 `[0, max]`，不再显示 fallback 占位文本。

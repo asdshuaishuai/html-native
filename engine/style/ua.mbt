@@ -50,5 +50,6 @@ pub fn ua_css() -> String {
   "tr { display: flex; }\n" +
   "th, td { flex: 1 1 0; padding: 5 9; border: 1 solid rgba(127,127,127,0.28); }\n" +
   "th { font-weight: 700; }\n" +
-  "input:disabled, textarea:disabled, button:disabled { opacity: 0.45; }\n"
+  "input:disabled, textarea:disabled, button:disabled { opacity: 0.45; }\n" +
+  "dialog { display: block; width: 320px; margin: 20px; padding: 16px; border-radius: 10px; border: 1px solid #4f7cff; background: #1b2438; color: #f0f4ff; }\n"
 }
