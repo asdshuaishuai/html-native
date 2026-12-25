@@ -203,6 +203,14 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 输入框内选区与编辑替换（2026-12-25）
+
+- **双击选词**：双击 `<input>` / `<textarea>` 中的单词自动选中整词并在框内绘制蓝色选区高亮；
+- **选中即替换/删除**：选中后输入字符（含中文 IME 上屏路径共用的 `text` 插入）直接替换选中内容；按 Backspace/Delete 删除选中区间；按方向键/Home/End 移动光标自动取消选区；
+- **输入框专属 `Cmd+A` 与 `Cmd+C`**：焦点在输入框时 `Cmd+A` 全选**框内文本**（不触发页面文档全选），`Cmd+C` 复制框内选区内容到系统剪贴板；
+- **修复快捷键字符串入输入框的 bug**：此前快捷键分支（`Cmd+A`/`Cmd+C`）处理完后会继续落入普通文本键入分支，把 `'a'`/`'c'` 当作正文插入输入框；现已排除带 `Cmd`/`Ctrl`（`mods & 10 != 0`）修饰键的字符键入（保留 `Option` 组合输入特殊符号）。
+- 验证：`spikes/interaction/run_input_selection_e2e.py`（5/5，已纳入 `verify_all.sh`）。
+
 ## 文本拖拽选择与 `Cmd+C` 复制（2026-12-25）
 
 新增 `engine/cmd/engine/selection.mbt`（纯通用引擎实现，无平台专属代码）：

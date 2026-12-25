@@ -1498,6 +1498,12 @@ fn paint_node(
       let baseline = if tag == "textarea" { b.y + 6 + fs } else { b.y + (b.h + fs) / 2 - 1 }
       let (disp_txt, cur_cp, mlen) = preview_text_with_ime(doc, node, txt)
       canvas.push_clip(b.x, b.y, b.w, b.h)
+      if input_sel_active_for(node) {
+        let sv0 = to_layout_style(cs, b.w.max(1), b.h.max(1))
+        let w_a = measure_text_styled(@text.text_prefix_chars(disp_txt, in_sel_a.val), sv0).width
+        let w_b = measure_text_styled(@text.text_prefix_chars(disp_txt, in_sel_b.val), sv0).width
+        canvas.fill_rect(b.x + 6 + w_a, b.y + 2, (w_b - w_a).max(2), (b.h - 4).max(2), @render.rgba(45, 105, 215, 165))
+      }
       draw_text_run(canvas, disp_txt, b.x + 6, baseline, cs)
       if has_ime_prev {
         // 下划线：组合串范围 [cur_cp - mlen, cur_cp)

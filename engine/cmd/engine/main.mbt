@@ -463,6 +463,12 @@ fn main {
                   focused = f
                   dirty = true
                 }
+                if focused >= 0 {
+                  let ftag0 = doc.tag(focused)
+                  if ftag0 == "input" || ftag0 == "textarea" { let _ = handle_input_mousedown_select(doc, focused, ev.x.to_int(), last_layout) }
+                } else {
+                  clear_input_selection()
+                }
               }
             } else {
               // EV_UP：先做 hx click（若命中 hx 载体），DOM 换入后重排重绘。
@@ -537,9 +543,22 @@ fn main {
               publish_dom_values(doc)
               publish_dom_text(doc)
             } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "c" {
-              let _ = try_copy_selection_to_clipboard()
+              if input_sel_active_for(focused) && focused >= 0 && doc.is_attached(focused) {
+                let v = field_text_of(doc, focused)
+                let sub = slice_codepoints(v, in_sel_a.val, in_sel_b.val)
+                selected_text_cache.val = sub
+                let _ = try_copy_selection_to_clipboard()
+              } else {
+                let _ = try_copy_selection_to_clipboard()
+              }
             } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "a" {
-              select_all_document_text(last_layout)
+              let ftag_ca = if focused >= 0 && doc.is_attached(focused) { doc.tag(focused) } else { "" }
+              if ftag_ca == "input" || ftag_ca == "textarea" {
+                select_input_range(focused, 0, @text.text_char_count(field_text_of(doc, focused)))
+              } else {
+                clear_input_selection()
+                select_all_document_text(last_layout)
+              }
               dirty = true
             } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_TAB {
               focused = focus_next(doc, last_styles, focused, (ev.mods & 1) != 0)
@@ -581,16 +600,18 @@ fn main {
                 if ime_marked_text.val != "" { ime_marked_text.val = "" }
                 let mut new_val = val
                 let n_chars = @text.text_char_count(val)
-                if ev.kind == EV_TEXT || ev.text != "" {
-                  let (nv, np) = @text.edit_insert(val, text_cursor_pos.val, ev.text)
+                if (ev.kind == EV_TEXT || ev.text != "") && (ev.mods & 10) == 0 {
+                  let (nv, np) = input_insert_with_sel(doc, focused, val, text_cursor_pos.val, ev.text)
                   new_val = apply_maxlength(doc, focused, nv)
                   text_cursor_pos.val = (np.min(@text.text_char_count(new_val))).max(0)
                 } else if ev.key == 4 {
-                  let (nv, np) = @text.edit_backspace(val, text_cursor_pos.val)
+                  let (sv, sp, del_s) = input_delete_with_sel(focused, val)
+                  let (nv, np) = if del_s { (sv, sp) } else { @text.edit_backspace(val, text_cursor_pos.val) }
                   new_val = nv
                   text_cursor_pos.val = np
                 } else if ev.key == 5 {
-                  let (nv, np) = @text.edit_delete(val, text_cursor_pos.val)
+                  let (sv, sp, del_s) = input_delete_with_sel(focused, val)
+                  let (nv, np) = if del_s { (sv, sp) } else { @text.edit_delete(val, text_cursor_pos.val) }
                   new_val = nv
                   text_cursor_pos.val = np
                 } else if ev.key == 6 {
@@ -602,6 +623,7 @@ fn main {
                 } else if ev.key == 11 {
                   text_cursor_pos.val = n_chars
                 }
+                if ev.key >= 6 && ev.key <= 11 { clear_input_selection() }
                 if new_val != val { dirty = true; invalid_nodes.remove(focused); clear_select_popup() } else if ev.kind == EV_KEY_DOWN && (ev.key >= 6 && ev.key <= 11) { dirty = true }
                 if tag == "input" {
                   doc.set_attr(focused, "value", new_val)

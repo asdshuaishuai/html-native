@@ -206,3 +206,87 @@ fn handle_text_mousedown_selection(layout : @layout.Layout, px : Int, py : Int) 
   }
   false
 }
+
+// ---- 输入框内选区（双击选词、选中替换/删除、Cmd+A 全选输入框） ----
+
+let in_sel_node : Ref[Int] = { val: -1 }
+let in_sel_a : Ref[Int] = { val: 0 }
+let in_sel_b : Ref[Int] = { val: 0 }
+let in_click_ms : Ref[Int64] = { val: -100000 }
+let in_click_x : Ref[Int] = { val: -10000 }
+
+fn clear_input_selection() -> Unit {
+  in_sel_node.val = -1
+  in_sel_a.val = 0
+  in_sel_b.val = 0
+}
+
+fn input_sel_active_for(node : Int) -> Bool {
+  in_sel_node.val == node && node >= 0 && in_sel_b.val > in_sel_a.val
+}
+
+fn select_input_range(node : Int, a : Int, b : Int) -> Unit {
+  in_sel_node.val = node
+  in_sel_a.val = a.max(0)
+  in_sel_b.val = b.max(a)
+}
+
+/// 处理输入框鼠标按下；返回是否为双击已选词。
+fn handle_input_mousedown_select(doc : @dom.Document, node : Int, px : Int, layout : @layout.Layout) -> Bool {
+  let now = now_ms()
+  let is_double = now - in_click_ms.val >= 0 && now - in_click_ms.val <= 450 && (px - in_click_x.val).abs() <= 8
+  in_click_ms.val = now
+  in_click_x.val = px
+  if !is_double {
+    clear_input_selection()
+    return false
+  }
+  in_click_ms.val = -100000
+  let val = field_text_of(doc, node)
+  let chars = val.to_array()
+  let n = chars.length()
+  if n == 0 { return false }
+  let b_x = match layout.boxes.get(node) { Some(b) => b.x; None => 0 }
+  let rel = px - b_x - 6
+  let sv = @layout.StyleView::default()
+  let cp = cursor_pos_for_x(val, rel, sv)
+  let mut a = cp
+  while a > 0 && is_word_char(chars[a - 1]) { a -= 1 }
+  let mut b = cp
+  while b < n && is_word_char(chars[b]) { b += 1 }
+  if b > a {
+    select_input_range(node, a, b)
+    text_cursor_pos.val = b
+    log_str("input: double-click selected range [" + a.to_string() + "," + b.to_string() + ")")
+    return true
+  }
+  false
+}
+
+/// 替换当前输入框选区并返回 (新文本, 新光标码点位置)；无选区时走普通光标插入。
+fn input_insert_with_sel(doc : @dom.Document, node : Int, val : String, cursor_pos : Int, ins : String) -> (String, Int) {
+  if input_sel_active_for(node) {
+    let n = @text.text_char_count(val)
+    let a = in_sel_a.val.max(0).min(n)
+    let b = in_sel_b.val.max(a).min(n)
+    let pre = slice_codepoints(val, 0, a)
+    let suf = slice_codepoints(val, b, n)
+    let nv = pre + ins + suf
+    clear_input_selection()
+    return (nv, a + @text.text_char_count(ins))
+  }
+  @text.edit_insert(val, cursor_pos, ins)
+}
+
+/// Backspace/Delete 删除选区；返回 (新文本, 新光标位置, 是否删除了选区)。
+fn input_delete_with_sel(node : Int, val : String) -> (String, Int, Bool) {
+  if input_sel_active_for(node) {
+    let n = @text.text_char_count(val)
+    let a = in_sel_a.val.max(0).min(n)
+    let b = in_sel_b.val.max(a).min(n)
+    let nv = slice_codepoints(val, 0, a) + slice_codepoints(val, b, n)
+    clear_input_selection()
+    return (nv, a, true)
+  }
+  (val, 0, false)
+}
