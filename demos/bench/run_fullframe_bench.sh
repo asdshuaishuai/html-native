@@ -16,12 +16,12 @@ trap 'rm -rf "$TMPD"' EXIT
 python3 - "$TMPD/moves.events" <<'EOF'
 import sys
 lines = []
-for i in range(16):
-    lines.append(f"move {40 + i} {60 + i}")
-    lines.append("wait 4")
-for i in range(4):
-    lines.append(f"move {150 + i * 220} {80 + i * 40}")
-    lines.append("wait 4")
+for i in range(24):
+    lines.append(f"move {40 + (i * 3) % 120} {60 + (i * 2) % 80}")
+    lines.append("wait 5")
+for i in range(6):
+    lines.append(f"move {150 + i * 180} {80 + (i % 3) * 60}")
+    lines.append("wait 5")
 lines.append("close")
 open(sys.argv[1], "w").write("\n".join(lines) + "\n")
 EOF

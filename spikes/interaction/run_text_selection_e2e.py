@@ -93,5 +93,26 @@ finally:
     p = subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE)
     p.communicate(orig_clip.encode("utf-8"))
 
+# Cmd+A select all + Cmd+C copies all paragraphs joined by newline
+p = subprocess.Popen([HOST, "--daemon", "--page", make_page("selall", "clipboard"), "--app-root", TMP, "--wasm", ENGINE,
+                      "--width", "620", "--height", "200", "--timeout-ms", "0"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    time.sleep(0.4)
+    def call_all(o):
+        p.stdin.write((json.dumps(o) + "\n").encode()); p.stdin.flush()
+        return json.loads(p.stdout.readline().decode())
+    call_all({"op": "event", "kind": "key", "key_name": "a", "mods": 8})
+    time.sleep(0.2)
+    call_all({"op": "event", "kind": "key", "key_name": "c", "mods": 8})
+    time.sleep(0.4)
+    call_all({"op": "close"}); p.wait(timeout=5)
+except Exception:
+    p.kill()
+clip_all = subprocess.check_output(["pbpaste"]).decode("utf-8", errors="replace")
+check("Cmd+A selects all and Cmd+C copies multi-paragraph text with newline",
+      "Hello desktop copy world" in clip_all and "Second line for selection" in clip_all and "\n" in clip_all, repr(clip_all))
+
+
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)

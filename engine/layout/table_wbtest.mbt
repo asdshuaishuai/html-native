@@ -59,3 +59,22 @@ test "table without tr children falls back to block flow" {
   assert_eq(d1.x, d2.x)
   assert_true(d2.y >= d1.y + d1.h)
 }
+
+test "table rowspan spans multiple rows and shifts subsequent row cells" {
+  let html = "<html><body><table id=\"t\" style=\"width:400px\"><tr><td id=\"a\" rowspan=\"2\">SpanA</td><td id=\"b1\">B1</td></tr><tr><td id=\"c2\">C2</td></tr></table></body></html>"
+  let doc = @html.parse(html)
+  let l = layout_document(doc, 400, 600, fn(_id : Int) -> StyleView {
+    { ..StyleView::default(), padding_left: 2, padding_right: 2, font_size: 12, line_height: 16.0 }
+  }, table_test_measure)
+  let a = l.boxes.get(doc.by_id("a").unwrap()).unwrap()
+  let b1 = l.boxes.get(doc.by_id("b1").unwrap()).unwrap()
+  let c2 = l.boxes.get(doc.by_id("c2").unwrap()).unwrap()
+  // A starts row 0 col 0, b1 starts row 0 col 1 right after A.
+  // c2 should skip col 0 (occupied by A) and align with b1 (both col 1)!
+  assert_true(c2.x > a.x)
+  assert_eq(b1.x, c2.x)
+  // A spans both rows: its height equals b1.h + c2.h (both rows).
+  assert_eq(a.h, b1.h + c2.h)
+  // Non-overlap horizontally between A and B1/C2.
+  assert_eq(a.x + a.w, b1.x)
+}

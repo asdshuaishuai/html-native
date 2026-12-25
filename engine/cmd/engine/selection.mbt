@@ -149,3 +149,13 @@ fn try_copy_selection_to_clipboard() -> Bool {
   log_str("clipboard: Cmd+C copy bytes=" + bb.length().to_string() + " rc=" + rc.to_string())
   rc >= 0
 }
+
+/// Cmd+A 全选主文档可见文本。
+fn select_all_document_text(layout : @layout.Layout) -> Unit {
+  if layout.text_runs.is_empty() { return }
+  sel_start_pos.val = (0, 0)
+  let last = layout.text_runs.length() - 1
+  sel_end_pos.val = (last, run_char_count(layout.text_runs[last].text))
+  update_selection_text(layout)
+  log_str("selection: select-all chars=" + selected_text_cache.val.to_array().length().to_string())
+}

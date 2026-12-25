@@ -209,9 +209,9 @@
 - **拖拽选区**：在普通非表单文本上按下并拖动鼠标（超过 3px 阈值判定为拖拽，避免普通点击误残留选区）即可实时选择文本，点击输入框/按钮或点击空白处自动清除旧选区；
 - **码点级映射**：将屏幕像素坐标映射到 `layout.text_runs` 中最近的码点偏移（用前缀文本实际测量宽度匹配，中英文混排与 emoji 均按完整码点处理），跨行选区自动用换行符连接，同行相邻 run 直接拼接原文；
 - **高亮绘制**：在 `paint_document` 末尾叠画半透明蓝色高亮矩形（文字透过 alpha 保持可读）；
-- **`Cmd+C` 复制**：按 `Cmd+C`（或 Ctrl+C）将选中内容经 `sys://clipboard/set` 写入系统剪贴板。遵循 `hn-system` 权限模型：页面需声明 `<meta name="hn-system" content="clipboard">` 才允许写剪贴板（未声明时 host 安全拒绝）。
+- **`Cmd+A` 全选与 `Cmd+C` 复制**：`Cmd+A` 全选文档可见文本（多段落以换行连接），按 `Cmd+C`（或 Ctrl+C）将选中内容经 `sys://clipboard/set` 写入系统剪贴板。遵循 `hn-system` 权限模型：页面需声明 `<meta name="hn-system" content="clipboard">` 才允许写剪贴板（未声明时 host 安全拒绝）。
 - **宿主配套**：daemon `event` 的 `key`/`keydown` 支持可选 `text` 字段及单字符 `key_name` 映射（如 `key_name:"c"` 自动置 `key=PRINTABLE` 与 `text="c"`），便于 agent 注入组合快捷键。
-- 验证：`spikes/interaction/run_text_selection_e2e.py`（4/4，已纳入 `verify_all.sh`）——像素断言蓝色高亮出现与消失、用 `pbpaste` 实测系统剪贴板拿到精确选中子串 `"Hello desktop co"`（测试后恢复原剪贴板内容）、验证未声明权限页面无法改写剪贴板。
+- 验证：`spikes/interaction/run_text_selection_e2e.py`（5/5，已纳入 `verify_all.sh`）——像素断言蓝色高亮出现与消失、用 `pbpaste` 实测系统剪贴板拿到精确选中子串 `"Hello desktop co"`（测试后恢复原剪贴板内容）、验证未声明权限页面无法改写剪贴板。
 
 ## `<table>` 表格布局（2026-12-25）
 
@@ -220,7 +220,7 @@
 - 支持 `colspan` 跨列合并（合并单元格宽度等于各跨列之和，内容需求宽按缺口分摊）；
 - 每行高度取该行各单元格在对应列宽下的自然高度最大值，所有单元格铺满整行高（对齐成真正的网格），同时放置行/分组背景框使 `tr`/`thead` 背景色正常绘制。
 - 兼容保护：若 `<table>` 内没有表格行（如历史页面用 `<table>` 包裹普通 `<div class="row">`），自动回退普通块流布局，不改变原渲染行为。
-- 已知边界：`rowspan`（跨行合并）与 `border-collapse` 边框合并首版暂未实现（各单元格独立边框，`rowspan` 视为 1）。
+- **已支持 `rowspan` 跨行合并（2026-12-25 补）**：基于网格占用矩阵进行 CSS 表格自动放置（后续行自动跳过被上方 rowspan 占据的列），跨行单元格一次性铺满所跨各行的总高度；若跨行内容高度超过各跨行初始高度之和，缺口均摊分配到所跨各行。仅 `border-collapse` 边框合并暂未实现（各单元格独立边框）。
 - 验证：native 新增 3 个布局单测（总计 132/132 通过）及像素级真渲染验证（`demos/table.html` 表头色带横贯多列对齐）。
 
 ## 原生 `disabled` 禁用态（2026-12-25）

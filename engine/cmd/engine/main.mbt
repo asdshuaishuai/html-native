@@ -536,6 +536,9 @@ fn main {
               publish_dom_text(doc)
             } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "c" {
               let _ = try_copy_selection_to_clipboard()
+            } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "a" {
+              select_all_document_text(last_layout)
+              dirty = true
             } else if ev.kind == EV_KEY_DOWN && ev.key == KEY_TAB {
               focused = focus_next(doc, last_styles, focused, (ev.mods & 1) != 0)
               dirty = true
