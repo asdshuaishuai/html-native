@@ -125,6 +125,27 @@ fn clone_layout_for_shift(l : @layout.Layout) -> @layout.Layout {
   { boxes: nb, text_runs: l.text_runs.copy(), inline_boxes: l.inline_boxes.copy(), viewport_w: l.viewport_w, viewport_h: l.viewport_h }
 }
 
+
+/// 比较两份 StyleView 是否完全相等（用于验证部分伪类重算未改变受影响节点的布局输入）。
+fn layout_view_eq(a : @layout.StyleView, b : @layout.StyleView) -> Bool {
+  a.display == b.display && a.position == b.position &&
+  a.flex_direction == b.flex_direction && a.flex_wrap == b.flex_wrap &&
+  a.justify_content == b.justify_content && a.align_items == b.align_items &&
+  a.gap == b.gap && a.row_gap == b.row_gap && a.column_gap == b.column_gap &&
+  a.width == b.width && a.height == b.height && a.min_width == b.min_width &&
+  a.min_height == b.min_height && a.max_width == b.max_width && a.max_height == b.max_height &&
+  a.padding_left == b.padding_left && a.padding_top == b.padding_top &&
+  a.padding_right == b.padding_right && a.padding_bottom == b.padding_bottom &&
+  a.margin_left == b.margin_left && a.margin_top == b.margin_top &&
+  a.margin_right == b.margin_right && a.margin_bottom == b.margin_bottom &&
+  a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
+  a.overflow_hidden == b.overflow_hidden && a.font_size == b.font_size && a.inline == b.inline &&
+  a.font_family == b.font_family && a.font_weight == b.font_weight && a.font_italic == b.font_italic &&
+  a.line_height == b.line_height && a.text_align == b.text_align && a.white_space == b.white_space &&
+  a.flex_grow == b.flex_grow && a.flex_shrink == b.flex_shrink && a.flex_basis == b.flex_basis &&
+  a.inline_block == b.inline_block && a.border_box == b.border_box
+}
+
 fn compute_and_paint_cached(
   doc : @dom.Document,
   images : Map[String, @render.Image],
@@ -163,9 +184,17 @@ fn compute_and_paint_cached(
 
   let t_style0 = now_ms()
   let mut reused_style_flag = false
+  // 无动画/transition 时样式值不会被原地修改，可与 base_styles 共享引用以消除每帧 8000 元素克隆与 GC 压力。
+  let mut shared_clean_ref = false
+  let mut pseudo_layout_unchanged = false
   let styles : @style.ComputedStyles = if can_reuse_clean {
     reused_style_flag = true
-    match pc.base_styles { Some(bs) => bs.clone_values(); None => @style.compute_page_styles(doc, external_css, @style.StyleEnv::new().with_viewport(w, h)) }
+    if !has_anim {
+      shared_clean_ref = true
+      match pc.base_styles { Some(bs) => bs; None => @style.compute_page_styles(doc, external_css, @style.StyleEnv::new().with_viewport(w, h)) }
+    } else {
+      match pc.base_styles { Some(bs) => bs.clone_values(); None => @style.compute_page_styles(doc, external_css, @style.StyleEnv::new().with_viewport(w, h)) }
+    }
   } else if can_partial_pseudo {
     let target_styles = match pc.base_styles { Some(bs) => bs.clone_values(); None => @style.compute_page_styles(doc, external_css, @style.StyleEnv::new().with_viewport(w, h)) }
     let affected : Array[Int] = []
@@ -175,31 +204,58 @@ fn compute_and_paint_cached(
     collect_self_and_anc(doc, active, affected)
     collect_self_and_anc(doc, pc.focus, affected)
     collect_self_and_anc(doc, focused, affected)
+    affected.sort()
+    let uniq_aff : Array[Int] = []
+    for n in affected { if uniq_aff.length() == 0 || uniq_aff[uniq_aff.length() - 1] != n { uniq_aff.push(n) } }
+    let old_views : Array[@layout.StyleView] = []
+    if pc.raw_layout.is_some() {
+      for n in uniq_aff {
+        old_views.push(match target_styles.get(n) { Some(cs) => to_layout_style(cs, w, h); None => @layout.StyleView::default() })
+      }
+    }
     let env2 = @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused)
     if @style.recompute_pseudo_nodes(doc, external_css, target_styles, env2, affected) {
       reused_style_flag = true
-      pc.base_styles = Some(target_styles.clone_values())
-      target_styles
+      if old_views.length() == uniq_aff.length() && pc.raw_layout.is_some() {
+        let mut same_l = true
+        for i, n in uniq_aff {
+          let nv = match target_styles.get(n) { Some(cs) => to_layout_style(cs, w, h); None => @layout.StyleView::default() }
+          if !layout_view_eq(old_views[i], nv) { same_l = false; break }
+        }
+        pseudo_layout_unchanged = same_l
+      }
+      if !has_anim {
+        shared_clean_ref = true
+        pc.base_styles = Some(target_styles)
+        target_styles
+      } else {
+        pc.base_styles = Some(target_styles.clone_values())
+        target_styles
+      }
     } else {
       let fresh = @style.compute_page_styles(doc, external_css, env2)
-      pc.base_styles = Some(fresh.clone_values())
+      pc.base_styles = Some(if has_anim { fresh.clone_values() } else { fresh })
+      if !has_anim { shared_clean_ref = true }
       fresh
     }
   } else {
     let env2 = @style.StyleEnv::new().with_viewport(w, h).with_hover(hovered).with_active(active).with_focus(focused)
     let fresh = @style.compute_page_styles(doc, external_css, env2)
-    pc.base_styles = Some(fresh.clone_values())
+    pc.base_styles = Some(if has_anim { fresh.clone_values() } else { fresh })
+    if !has_anim { shared_clean_ref = true }
     fresh
   }
-  apply_style_animations(doc, styles, anim_ms)
-  apply_style_transitions(doc, styles, anim_ms)
+  if !shared_clean_ref {
+    apply_style_animations(doc, styles, anim_ms)
+    apply_style_transitions(doc, styles, anim_ms)
+  }
   let t_style1 = now_ms()
 
   // 注意：若复用的 base_styles 在上一帧被 apply_style_transitions 原地修改了 cs.opacity/transform，
   // 仅影响 paint 阶段；布局签名只用布局字段，不受影响。
   // 当干净样式复用成立（DOM/视口/CSS/伪类链均未变）时，动画/过渡仅改 opacity/transform（不进 StyleView），
   // 布局必然不变，直接复用，省去每帧为 8000 节点分配数十万个临时字符串的签名计算（消除 p95 抖动尖峰）。
-  let clean_reuse_no_layout_change = cache_on && !dom_changed && can_reuse_clean && pc.raw_layout.is_some()
+  let clean_reuse_no_layout_change = cache_on && !dom_changed && (can_reuse_clean || pseudo_layout_unchanged) && pc.raw_layout.is_some()
   let ls_sig = if clean_reuse_no_layout_change { pc.layout_sig } else { compute_layout_style_sig(doc, styles) }
   let can_reuse_layout = clean_reuse_no_layout_change || (cache_on && !dom_changed && pc.raw_layout.is_some() && pc.layout_sig == ls_sig)
 

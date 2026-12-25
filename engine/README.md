@@ -203,6 +203,15 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 交互全帧 P95 压入 60fps 区间（2026-12-25）
+
+针对 Phase 2 出口判据“完整帧 P95 ≤16.67ms”的三处实测驱动优化（均无近似、缓存 A/B 像素零差异验证）：
+1. **无动画时样式零克隆共享**：CSS 文本（含内联 `style`）不含动画或 transition 时，干净样式复用与部分伪类复用直接共享 `base_styles` 引用而不调用 `clone_values()`（消除每帧克隆 8000 个 ComputedStyle 的分配与 GC 停顿），并跳过空动画/过渡遍历。
+2. **部分伪类重算只比对受影响节点的布局属性**：`:hover` 等局部伪类重算前后，仅对受影响祖先/自身链节点（几十个）的 `to_layout_style` `StyleView` 做字段级精确相等比较（`layout_view_eq`）。若未变（如只改了颜色/背景），直接复用布局缓存并跳过对 8000 个节点的 `compute_layout_style_sig` 字符串哈希遍历。
+3. **宿主 `frame.present` 惰性 FNV 哈希**：每帧 4.6MB 像素的串行 FNV-1a 哈希实测吃掉约 4.9ms/帧（依赖链乘法延迟），改为第 1 帧与 `--verbose` 即时计算（保留原精确日志兼容 phase0 探针）、后续交互帧只 `memcpy` 像素并打轻量进度日志，`--bench` summary 输出前若标记过期再补算最后一帧的真实 FNV-1a。
+
+**实测结果**（`demos/bench/run_fullframe_bench.sh`，2000 卡片 1280×900 真实鼠标移动交互走完整 style+layout+paint+present）：P50 从约 23ms 降至 **13–14ms**，P95 从约 22–29ms 降至 **14–16ms**，所有交互帧 `layout_reuses` 100% 命中。`verify_all.sh` 全帧默认预算门禁从 40ms 收紧至 **25ms**（可用 `FULLFRAME_P95_LIMIT_MS` 环境变量按机器调整），本轮全量实测 **15ms**。
+
 ## 沙箱资源与执行限额（2026-12-25）
 
 - **线性内存上限**：默认 **512MB** 启用（`--max-memory-mb` / `HN_MAX_MEMORY_MB` 可调整，0 为关闭），对正常运行无性能损耗。

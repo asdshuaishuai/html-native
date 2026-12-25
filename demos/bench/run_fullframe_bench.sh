@@ -2,7 +2,7 @@
 # True full-pipeline interactive benchmark (style + layout + paint + present).
 # Unlike legacy run_bench.sh (which times only paint_document on precomputed layout),
 # this script drives real synthetic events through main.mbt's interactive loop and
-# gates on the engine's reported `fullframe: p95_ms` (style+layout+paint+present).
+# gates on the engine's reported `fullframe: p95_ms` (default budget <=25ms) (style+layout+paint+present).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 HOST="${HN_HOST:-host/build/hn-host}"
@@ -37,7 +37,7 @@ REUSES=$(echo "$LINE" | sed -n 's/.*layout_reuses=\([0-9][0-9]*\).*/\1/p')
 if [ -z "$P95" ]; then echo "FAIL could not parse p95_ms"; exit 1; fi
 # Budget: realistic event-loop full-frame P95 on 2000 cards with style/layout caching must be <= 40ms
 # (legacy uncached interactive loop measured ~253ms full-frame; paint-only was ~12ms but omitted style 70ms + layout 170ms).
-LIMIT="${FULLFRAME_P95_LIMIT_MS:-40}"
+LIMIT="${FULLFRAME_P95_LIMIT_MS:-25}"
 if [ "$P95" -gt "$LIMIT" ]; then
   echo "FAIL fullframe p95_ms=${P95}ms > ${LIMIT}ms"; exit 1
 fi

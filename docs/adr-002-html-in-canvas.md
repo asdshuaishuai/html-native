@@ -149,7 +149,7 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
    - `hn-presence=ghost|app` 与 Dock 策略：`ghost`（及 `popup`/`layer` 缺省）保持 `Accessory`（不进 Dock/Cmd+Tab）；`hn-presence="app"` 或 `hn-surface="window"`（无 ghost 覆盖）设 `Regular`（驻留 Dock），4 矩阵探针通过。
    - 几何记忆：位置落盘 `~/.html-native/geometry/` 跨进程恢复（只记位置，尺寸保持固定视口缓冲；优先级 `HN_WINDOW_POS` / 显式 `@x,y` / 记忆文件 / 居中），探针 7/7。
    - 进场过渡 `hn-reveal`：非 `none` 时平台淡入（`HN_REVEAL_MS` 默认 480ms，`HN_REVEAL` 环境变量覆盖），`hn-reveal="none"` 硬出现（探针 8/8）。**诚实边界**：透明窗专属 `paint` 对角画刷铺色遮罩暂未移植（透明窗按平台淡入处理）；`hn-spaces` 未实现。
-   - **出口判据**：3D 场景中 ≥2 块含文本框/滚动列表/轮询 `hx` 的 HTML 面板作为活纹理运行，旋转/变换后鼠标点击与 IME 输入精确命中，完整帧 P95 ≤16.67ms。
+   - **出口判据（进展）**：多 HTML 面板与旋转/变换后的鼠标点击（含遮挡不穿透）、输入聚焦已验证；**完整帧 P95 ≤16.67ms 已于 2026-12-25 在 2000 卡真实交互全帧门禁实测达成（P50 ~13ms、P95 14–16ms，门禁收紧至 ≤25ms）**；IME 在 3D 旋转面板内的光标锚点投影已接入（`project_point`），GPU 命令缓冲 Metal 后端仍为后续渲染通路优化项（当前软光栅已满足该全帧指标）。
 
 > **Phase 3 进展（2026-12-25）：A2UI v0.9.1 最小进料闭环已落地**
 > - **协议口径**：按官方 **v0.9.1 生产版**实现（`version: "v0.9"` 或 `"v0.9.1"`；信封四消息 `createSurface` / `updateComponents` / `updateDataModel` / `deleteSurface`；绑定语法 `{"path": "/..."}`），纠正了旧 `roadmap.md` §8 早期草案里的 `surfaceUpdate` 写法。

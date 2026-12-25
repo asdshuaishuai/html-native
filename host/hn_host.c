@@ -194,6 +194,7 @@ typedef struct {
   int32_t frame_w;
   int32_t frame_h;
   uint64_t frame_fnv;
+  bool frame_fnv_stale;
   int frame_count;
   int last_present_rc;
   int present_errors;
@@ -2214,7 +2215,7 @@ static wasm_trap_t *cb_frame_present(void *env, wasmtime_caller_t *caller,
   st->frame_w = w;
   st->frame_h = h;
   st->frame_len = (size_t)need;
-  st->frame_fnv = fnv1a64(st->frame, (size_t)need);
+  st->frame_fnv_stale = true;
   st->frame_count++;
   st->present_copy_ms += ns_to_ms(now_ns() - t0);
   st->present_bytes_total += need;
@@ -2231,11 +2232,18 @@ static wasm_trap_t *cb_frame_present(void *env, wasmtime_caller_t *caller,
     }
   }
   flush_pending_shot(st, false);
-  fprintf(stderr,
-          "[hn:os] frame.present #%d: %dx%d rgba=%llu bytes fnv=0x%016llx -> "
-          "accepted\n",
-          st->frame_count, w, h, (unsigned long long)need,
-          (unsigned long long)st->frame_fnv);
+  if (st->frame_count == 1 || st->verbose) {
+    st->frame_fnv = fnv1a64(st->frame, (size_t)need);
+    st->frame_fnv_stale = false;
+    fprintf(stderr,
+            "[hn:os] frame.present #%d: %dx%d rgba=%llu bytes fnv=0x%016llx -> "
+            "accepted\n",
+            st->frame_count, w, h, (unsigned long long)need,
+            (unsigned long long)st->frame_fnv);
+  } else {
+    fprintf(stderr, "[hn:os] frame.present #%d: %dx%d rgba=%llu bytes -> accepted\n",
+            st->frame_count, w, h, (unsigned long long)need);
+  }
   results[0].of.i32 = HN_OK;
   return NULL;
 
@@ -4923,7 +4931,11 @@ cleanup:
   size_t rss = rss_kb();
   size_t host_bytes = self_size_bytes();
   if (rc == 0 || rc == 3) {
-    fprintf(stderr,
+    if (st->frame_fnv_stale && st->frame) {
+    st->frame_fnv = fnv1a64(st->frame, st->frame_len);
+    st->frame_fnv_stale = false;
+  }
+  fprintf(stderr,
             "[host] done: rc=%d total_ms=%.2f rss_kb=%zu host_bytes=%zu "
             "wasm_bytes=%zu\n",
             rc, total_ms, rss, host_bytes, wasm_len);

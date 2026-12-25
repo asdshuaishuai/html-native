@@ -54,7 +54,7 @@ echo "== platform =="
 run platform_stub bash spikes/platform/run_stub.sh
 echo "== performance =="
 run bench bash demos/bench/run_bench.sh
-run fullframe_bench bash demos/bench/run_fullframe_bench.sh
+run fullframe_bench env FULLFRAME_P95_LIMIT_MS="${FULLFRAME_P95_LIMIT_MS:-25}" bash demos/bench/run_fullframe_bench.sh
 echo "== parity (strict; informational) =="
 HN_PARITY_REPORT=/tmp/hn_verify_parity_REPORT.md bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
