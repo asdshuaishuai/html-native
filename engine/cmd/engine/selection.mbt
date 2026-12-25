@@ -290,3 +290,78 @@ fn input_delete_with_sel(node : Int, val : String) -> (String, Int, Bool) {
   }
   (val, 0, false)
 }
+
+// ---- 剪切/粘贴与拖拽/Shift 选区 ----
+
+let in_sel_dragging : Ref[Bool] = { val: false }
+let in_sel_anchor : Ref[Int] = { val: 0 }
+
+fn unescape_clip_html(s : String) -> String {
+  let sb = StringBuilder()
+  let arr = s.to_array()
+  let mut i = 0
+  while i < arr.length() {
+    if arr[i] == '&' {
+      if i + 3 < arr.length() && arr[i+1] == 'l' && arr[i+2] == 't' && arr[i+3] == ';' {
+        sb.write_char('<'); i += 4; continue
+      }
+      if i + 3 < arr.length() && arr[i+1] == 'g' && arr[i+2] == 't' && arr[i+3] == ';' {
+        sb.write_char('>'); i += 4; continue
+      }
+      if i + 4 < arr.length() && arr[i+1] == 'a' && arr[i+2] == 'm' && arr[i+3] == 'p' && arr[i+4] == ';' {
+        sb.write_char('&'); i += 5; continue
+      }
+    }
+    sb.write_char(arr[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+/// 通过 sys://clipboard/get 读取当前剪贴板纯文本（失败或无权限返回空串）。
+fn get_clipboard_text() -> String {
+  let ub = to_byte_array("sys://clipboard/get")
+  let bb : FixedArray[Byte] = FixedArray::make(1, 0)
+  let out : FixedArray[Byte] = FixedArray::make(16384, 0)
+  let rc = system_request(ub, ub.length(), bb, 0, out, out.length())
+  if rc <= 0 { return "" }
+  let full = bytes_to_string(Bytes::from_array(out[0:rc]))
+  let open_tag = "<div id=\"clip\">"
+  match full.find(open_tag) {
+    Some(idx) => {
+      let inner = full[idx + open_tag.length():]
+      let end_idx = inner.find("</div>")
+      let raw = match end_idx { Some(e) => inner[0:e].to_string(); None => inner.to_string() }
+      unescape_clip_html(raw)
+    }
+    None => ""
+  }
+}
+
+fn write_clipboard_text(txt : String) -> Bool {
+  let body = "value=" + @hx.url_encode(txt)
+  let ub = to_byte_array("sys://clipboard/set")
+  let bb = to_byte_array(body)
+  let out : FixedArray[Byte] = FixedArray::make(1024, 0)
+  system_request(ub, ub.length(), bb, bb.length(), out, out.length()) >= 0
+}
+
+/// 剪切：仅对输入框有效（选中内容写入剪贴板并删除选区）；返回新值与新光标位置（无选区返回 false）。
+fn cut_input_selection(doc : @dom.Document, node : Int) -> (String, Int, Bool) {
+  if !input_sel_active_for(node) { return ("", 0, false) }
+  let val = field_text_of(doc, node)
+  let n = @text.text_char_count(val)
+  let a = in_sel_a.val.max(0).min(n)
+  let b = in_sel_b.val.max(a).min(n)
+  let sub = slice_codepoints(val, a, b)
+  if !write_clipboard_text(sub) { return ("", 0, false) }
+  let (nv, np, _) = input_delete_with_sel(node, val)
+  (nv, np, true)
+}
+
+fn input_index_for_px(doc : @dom.Document, node : Int, px : Int, layout : @layout.Layout) -> Int {
+  let val = field_text_of(doc, node)
+  let b_x = match layout.boxes.get(node) { Some(b) => b.x; None => 0 }
+  let sv = @layout.StyleView::default()
+  cursor_pos_for_x(val, px - b_x - 6, sv).max(0).min(@text.text_char_count(val))
+}

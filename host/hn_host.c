@@ -543,6 +543,7 @@ static void manifest_policy_load(const char *html);
 static void drain_actions_respond(void);
 static void refresh_epoch_deadline(hn_host_t *st);
 static void geom_save(const char *key, int32_t x, int32_t y);
+static int pclose_pipe(FILE *f);
 static void sys_parse_list(const char *spec, char out[16][32], int *out_n);
 static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
 static bool sys_policy_locked; /* host CLI --sys-policy-locked: ignore guest set_policy */
@@ -3416,7 +3417,7 @@ static int sys_battery_pct(void) {
       break;
     }
   }
-  if (pclose(f) != 0) return -1;
+  if (pclose_pipe(f) != 0) return -1;
   return pct;
 #else
   return -1;
@@ -3424,12 +3425,25 @@ static int sys_battery_pct(void) {
 }
 
 /* Clipboard via pbcopy/pbpaste (macOS; harmless failure elsewhere). */
+static int pclose_pipe(FILE *f);
+
+static int pclose_pipe(FILE *f) {
+  if (!f) return -1;
+  errno = 0;
+  int rc = pclose(f);
+  /* When SIGCHLD is SIG_IGN (set to auto-reap launcher children), the kernel reaps
+   * popen children automatically so pclose's waitpid returns ECHILD (-1). Treat
+   * ECHILD as clean completion since the pipe output was already drained. */
+  if (rc == -1 && errno == ECHILD) return 0;
+  return rc;
+}
+
 static int sys_clip_set(const char *text) {
   FILE *f = popen("pbcopy", "w");
   if (!f) return 0;
   size_t n = strlen(text);
   int ok = (n == 0 || fwrite(text, 1, n, f) == n);
-  if (pclose(f) != 0) ok = 0;
+  if (pclose_pipe(f) != 0) ok = 0;
   return ok;
 }
 
@@ -3444,7 +3458,7 @@ static void sys_clip_get(char *out, size_t cap) {
     if (n + 1 < cap) out[n++] = (char)c;
   }
   out[n] = 0;
-  if (pclose(f) != 0) out[0] = 0;
+  if (pclose_pipe(f) != 0) out[0] = 0;
 }
 
 /* Build the HTML fragment for one sys:// route (without the "sys://" prefix).

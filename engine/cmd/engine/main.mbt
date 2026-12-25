@@ -404,6 +404,19 @@ fn main {
             }
             if ev.kind == EV_MOVE {
               if select_popup_mouse_move(py) { dirty = true }
+              if in_sel_dragging.val && focused >= 0 && doc.is_attached(focused) {
+                let (in_tag_ok) = (doc.tag(focused) == "input" || doc.tag(focused) == "textarea")
+                if in_tag_ok {
+                  let cp2 = input_index_for_px(doc, focused, ev.x.to_int(), last_layout)
+                  let a = in_sel_anchor.val.min(cp2)
+                  let b = in_sel_anchor.val.max(cp2)
+                  if a != b {
+                    select_input_range(focused, a, b)
+                    text_cursor_pos.val = cp2
+                    dirty = true
+                  }
+                }
+              }
               if sel_dragging.val {
                 let (dpx, dpy) = sel_down_px.val
                 if (ev.x.to_int() - dpx).abs() > 3 || (py - dpy).abs() > 3 { sel_drag_moved.val = true }
@@ -465,7 +478,15 @@ fn main {
                 }
                 if focused >= 0 {
                   let ftag0 = doc.tag(focused)
-                  if ftag0 == "input" || ftag0 == "textarea" { let _ = handle_input_mousedown_select(doc, focused, ev.x.to_int(), last_layout) }
+                  if ftag0 == "input" || ftag0 == "textarea" {
+                    let is_dw = handle_input_mousedown_select(doc, focused, ev.x.to_int(), last_layout)
+                    if !is_dw {
+                      in_sel_dragging.val = true
+                      in_sel_anchor.val = input_index_for_px(doc, focused, ev.x.to_int(), last_layout)
+                    } else {
+                      in_sel_dragging.val = false
+                    }
+                  }
                 } else {
                   clear_input_selection()
                 }
@@ -476,6 +497,7 @@ fn main {
                 active = -1
                 dirty = true
               }
+              in_sel_dragging.val = false
               if sel_dragging.val {
                 sel_dragging.val = false
                 if !sel_drag_moved.val { clear_text_selection(); dirty = true }
@@ -542,14 +564,38 @@ fn main {
               dirty = true
               publish_dom_values(doc)
               publish_dom_text(doc)
+            } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "x" {
+              let ftag_cx = if focused >= 0 && doc.is_attached(focused) { doc.tag(focused) } else { "" }
+              if ftag_cx == "input" || ftag_cx == "textarea" {
+                let (nv, np, cut_ok) = cut_input_selection(doc, focused)
+                if cut_ok {
+                  if ftag_cx == "input" { doc.set_attr(focused, "value", nv) } else { for k in doc.children(focused) { doc.remove_subtree(k) }; doc.append_text(focused, nv) }
+                  text_cursor_pos.val = np
+                  text_cursor_node.val = focused
+                  dirty = true
+                  publish_dom_values(doc)
+                }
+              }
             } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "c" {
               if input_sel_active_for(focused) && focused >= 0 && doc.is_attached(focused) {
                 let v = field_text_of(doc, focused)
-                let sub = slice_codepoints(v, in_sel_a.val, in_sel_b.val)
-                selected_text_cache.val = sub
-                let _ = try_copy_selection_to_clipboard()
-              } else {
-                let _ = try_copy_selection_to_clipboard()
+                selected_text_cache.val = slice_codepoints(v, in_sel_a.val, in_sel_b.val)
+              }
+              let _ = try_copy_selection_to_clipboard()
+            } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "v" {
+              let ftag_pv = if focused >= 0 && doc.is_attached(focused) { doc.tag(focused) } else { "" }
+              if ftag_pv == "input" || ftag_pv == "textarea" {
+                let clip_txt = get_clipboard_text()
+                if clip_txt != "" {
+                  let cur_v = field_text_of(doc, focused)
+                  let (nv0, np0) = input_insert_with_sel(doc, focused, cur_v, text_cursor_pos.val, clip_txt)
+                  let nv = apply_maxlength(doc, focused, nv0)
+                  if ftag_pv == "input" { doc.set_attr(focused, "value", nv) } else { for k in doc.children(focused) { doc.remove_subtree(k) }; doc.append_text(focused, nv) }
+                  text_cursor_pos.val = np0.min(@text.text_char_count(nv))
+                  text_cursor_node.val = focused
+                  dirty = true
+                  publish_dom_values(doc)
+                }
               }
             } else if ev.kind == EV_KEY_DOWN && ((ev.mods & 8) != 0 || (ev.mods & 2) != 0) && ev.text.to_lower() == "a" {
               let ftag_ca = if focused >= 0 && doc.is_attached(focused) { doc.tag(focused) } else { "" }
@@ -614,16 +660,19 @@ fn main {
                   let (nv, np) = if del_s { (sv, sp) } else { @text.edit_delete(val, text_cursor_pos.val) }
                   new_val = nv
                   text_cursor_pos.val = np
-                } else if ev.key == 6 {
-                  text_cursor_pos.val = @text.edit_left(text_cursor_pos.val)
-                } else if ev.key == 7 {
-                  text_cursor_pos.val = @text.edit_right(text_cursor_pos.val, n_chars)
-                } else if ev.key == 10 {
-                  text_cursor_pos.val = 0
-                } else if ev.key == 11 {
-                  text_cursor_pos.val = n_chars
+                } else if ev.key == 6 || ev.key == 7 || ev.key == 10 || ev.key == 11 {
+                  let shift_on = (ev.mods & 1) != 0
+                  if shift_on {
+                    if !input_sel_active_for(focused) { in_sel_anchor.val = text_cursor_pos.val }
+                    text_cursor_pos.val = if ev.key == 6 { @text.edit_left(text_cursor_pos.val) } else if ev.key == 7 { @text.edit_right(text_cursor_pos.val, n_chars) } else if ev.key == 10 { 0 } else { n_chars }
+                    let aa = in_sel_anchor.val.min(text_cursor_pos.val)
+                    let bb = in_sel_anchor.val.max(text_cursor_pos.val)
+                    if bb > aa { select_input_range(focused, aa, bb) } else { clear_input_selection() }
+                  } else {
+                    clear_input_selection()
+                    text_cursor_pos.val = if ev.key == 6 { @text.edit_left(text_cursor_pos.val) } else if ev.key == 7 { @text.edit_right(text_cursor_pos.val, n_chars) } else if ev.key == 10 { 0 } else { n_chars }
+                  }
                 }
-                if ev.key >= 6 && ev.key <= 11 { clear_input_selection() }
                 if new_val != val { dirty = true; invalid_nodes.remove(focused); clear_select_popup() } else if ev.kind == EV_KEY_DOWN && (ev.key >= 6 && ev.key <= 11) { dirty = true }
                 if tag == "input" {
                   doc.set_attr(focused, "value", new_val)

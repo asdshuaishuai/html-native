@@ -203,6 +203,14 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 剪贴板三件套（`Cmd+X/C/V`）与拖拽 / Shift 选区（2026-12-25）
+
+- **输入框鼠标拖拽选区**：在输入框内按住拖动选择任意片段，输入文字或粘贴可直接替换选区；
+- **`Shift+方向键` / `Shift+Home/End` 选区**：按住 Shift 按左右方向键或 Home/End 键盘扩展选区（锚点固定，取消 Shift 按方向键收起选区）；
+- **`Cmd+X` 剪切 / `Cmd+V` 粘贴**：输入框内 `Cmd+X` 将选中片段写入剪贴板并删除原位置文本；`Cmd+V` 从系统剪贴板读取文本粘贴到光标处或替换选区（遵循 `hn-system` 的 `clipboard` 权限与 `maxlength` 上限）。
+- **修复 `popen`/`pclose` 读取剪贴板恒为空的存量 bug**：此前为自动回收 `sys://open`/`sys://notify` 启动器子进程将 `SIGCHLD` 设为 `SIG_IGN`，内核会自动回收子进程导致 `pclose()` 内部 `waitpid` 返回 `ECHILD`（`pclose` 返回 `-1`）；而 `sys_clip_get` 等代码因 `pclose != 0` 把已经通过管道读到的正确文本清空（或误判命令失败）。新增 `pclose_pipe` 封装将 `ECHILD` 视为正常完成，一次性修好 `sys://clipboard/get` 与本地命令管道读取。
+- 验证：`spikes/interaction/run_clipboard_keys_e2e.py`（4/4，已纳入 `verify_all.sh`）。
+
 ## 输入框内选区与编辑替换（2026-12-25）
 
 - **双击选词**：双击 `<input>` / `<textarea>` 中的单词自动选中整词并在框内绘制蓝色选区高亮；
