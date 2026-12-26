@@ -832,7 +832,46 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
     if (err && err_cap) snprintf(err, err_cap, "NSView creation failed");
     return -2;
   }
+  if (flags & HN_WIN_FLAG_GLASS) {
+    /* Frosted glass background via NSVisualEffectView as contentView; engine HnView sits on top drawing alpha UI. */
+    MSGI(void, win, "setOpaque:", 0);
+    MSG1(void, win, "setBackgroundColor:", MSG0(id, hn_cls("NSColor"), "clearColor"));
+    int mi = (flags >> 12) & 0xF;
+    long mat = 6; /* NSVisualEffectMaterialPopover */
+    if (mi == 1) mat = 7;        /* Sidebar */
+    else if (mi == 2) mat = 13;  /* HUDWindow */
+    else if (mi == 3) mat = 21;  /* UnderWindowBackground */
+    Class veCls = hn_cls("NSVisualEffectView");
+    id vev = MSG0(id, veCls, "alloc");
+    CGRect cb = { {0, 0}, { (double)width, (double)height } };
+    vev = ((id(*)(id, SEL, CGRect))objc_msgSend)(vev, hn_sel("initWithFrame:"), cb);
+    if (vev) {
+      ((void (*)(id, SEL, long))objc_msgSend)(vev, hn_sel("setMaterial:"), (long)mat);
+      ((void (*)(id, SEL, long))objc_msgSend)(vev, hn_sel("setBlendingMode:"), 0L);
+      ((void (*)(id, SEL, long))objc_msgSend)(vev, hn_sel("setState:"), 1L);
+      /* Use dark vibrant appearance so light UI text stays legible on frosted glass. */
+      id ap = MSG1(id, hn_cls("NSAppearance"), "appearanceNamed:", hn_nsstr("NSAppearanceNameDarkAqua"));
+      if (ap) MSG1(void, vev, "setAppearance:", ap);
+      MSGI(void, vev, "setWantsLayer:", 1);
+      id layer = MSG0(id, vev, "layer");
+      double radius = 18.0;
+      const char *r_env = getenv("HN_GLASS_RADIUS");
+      if (r_env && atof(r_env) > 0) radius = atof(r_env);
+      if (layer) {
+        ((void (*)(id, SEL, double))objc_msgSend)(layer, hn_sel("setCornerRadius:"), radius);
+        MSGI(void, layer, "setMasksToBounds:", 1);
+      }
+      MSG1(void, win, "setContentView:", vev);
+      MSG1(void, vev, "addSubview:", view);
+      CGRect vb = ((CGRect (*)(id, SEL))objc_msgSend)(vev, hn_sel("bounds"));
+      ((void (*)(id, SEL, CGRect))objc_msgSend)(view, hn_sel("setFrame:"), vb);
+      fprintf(stderr, "[hn:os] window: glass surface enabled (NSVisualEffectView material=%ld, cornerRadius=%.1f)\n", (long)mat, radius);
+    } else {
+      MSG1(void, win, "setContentView:", view);
+    }
+  } else {
   MSG1(void, win, "setContentView:", view);
+  }
   id del = hn_ensure_delegate();
   if (del) MSG1(void, win, "setDelegate:", del);
 

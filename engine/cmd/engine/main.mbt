@@ -81,6 +81,7 @@ fn main {
   })
   let mut doc = parsed.doc
   let manifest = @html.manifest(doc)
+  glass_bg_mode.val = truthy_default(mget(manifest, "hn-glass"), false)
   match manifest.get("hn-render-scale") {
     Some(v) => {
       let mut pct = 0
@@ -354,6 +355,7 @@ fn main {
               doc = new_parsed.doc
               capture_form_initial_defaults(doc)
               let new_manifest = @html.manifest(doc)
+              glass_bg_mode.val = truthy_default(mget(new_manifest, "hn-glass"), false)
               reset_for_reload()
               apply_manifest_policy_and_theme(doc, new_manifest)
               external_css = collect_external_css(doc, new_manifest)

@@ -8,6 +8,8 @@
 
 ## 🚀 当前主线：MoonBit → WASM 引擎（路线 A + HTML-in-Canvas + A2UI）
 
+> ✨ **玻璃化桌面融合**：页面声明 `<meta name="hn-glass" content="1">` 即可获得 macOS 系统级 `NSVisualEffectView` 毛玻璃背景、18px 默认圆角外轮廓与半透明叠层，配合 `hn-presence="ghost"` 不占 Dock，像一层原生玻璃面板浮在桌面上；默认表单控件也已柔和为半圆角（button/select 9px、input/textarea 8px）。示例见 `demos/glass.html`。
+
 > 架构决策与路线图见 [ADR-002](docs/adr-002-html-in-canvas.md) 与 [docs/roadmap.md §10](docs/roadmap.md#10-当前主线moonbit-wasm--html-in-canvas2026-12-24-定稿)。
 > **下方正文描述的 C99（Neb，HTML+JS）引擎已冻结为历史 oracle，不再是当前主线**。新引擎坚持**无页面 JS**（声明式 `HTML/CSS` + `hx-*` + `sys://` + A2UI），并用 HTML-in-Canvas 将活 HTML 放进 2D 画布和 3D 空间。
 

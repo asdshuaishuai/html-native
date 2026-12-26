@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-glass" content="1">
+<meta name="hn-glass-material" content="sidebar">
+<meta name="hn-window" content="640x400">
+<meta name="hn-title" content="Glass Desktop">
+<meta name="hn-system" content="host">
+<style>
+  body {
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    color: #f4f7ff;
+    padding: 28px;
+    font-size: 14px;
+  }
+  .glass-card {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 20px;
+    padding: 22px 24px;
+    margin-bottom: 16px;
+  }
+  h1 { font-size: 24px; margin: 0 0 8px 0; color: #ffffff; font-weight: 700; }
+  .sub { color: rgba(235, 242, 255, 0.78); font-size: 13px; margin-bottom: 18px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; }
+  .chip {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    color: #ffffff;
+  }
+  .accent {
+    background: rgba(88, 148, 255, 0.55);
+    border: 1px solid rgba(150, 195, 255, 0.55);
+    border-radius: 12px;
+    padding: 8px 18px;
+    color: #ffffff;
+    font-weight: 600;
+  }
+  input, select { border-radius: 10px; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.25); }
+</style>
+</head>
+<body>
+  <div class="glass-card">
+    <h1>毛玻璃 · 融入桌面</h1>
+    <div class="sub">NSVisualEffectView 系统级毛玻璃背景 + 18px 大圆角外轮廓 + 半透明圆角组件</div>
+    <div class="row">
+      <span class="chip">圆润胶囊标签</span>
+      <span class="accent" id="glass_btn" hx-get="sys://host" hx-target="#host_txt">圆润按钮</span>
+    </div>
+  </div>
+  <div class="glass-card">
+    <div style="font-size:13px;color:rgba(240,246,255,0.88)">本机信息：<span id="host_txt" style="color:#ffffff;font-weight:600">点击按钮获取</span></div>
+    <div class="row">
+      <input id="glass_in" placeholder="圆角输入框..." value="玻璃背景默认样式" style="height:32px;font-size:13px">
+      <progress value="68" max="100" style="width:180px;height:12px"></progress>
+    </div>
+  </div>
+</body>
+</html>

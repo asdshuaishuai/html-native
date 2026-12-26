@@ -38,6 +38,8 @@ extern "C" {
 #define HN_WIN_FLAG_NONACTIVATING 0x40 /* NSPanel nonactivating panel (hn-surface=popup|layer) */
 #define HN_WIN_FLAG_DOCK_APP 0x80        /* app presence: Dock icon + Cmd-Tab (NSApplicationActivationPolicyRegular) */
 #define HN_WIN_FLAG_REVEAL_NONE 0x100    /* hn-reveal=none: instant show (no alpha fade-in) */
+#define HN_WIN_FLAG_GLASS 0x200          /* hn-glass: frosted NSVisualEffectView background + rounded corners */
+#define HN_WIN_GLASS_MAT_SHIFT 12        /* bits 12..15: glass material index (0=popover,1=sidebar,2=hud,3=under-window) */
 
 /* window.open x/y sentinel: auto-center on the main screen. */
 #define HN_WIN_POS_AUTO (-32768)

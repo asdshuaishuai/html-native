@@ -210,6 +210,14 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## 玻璃化透明背景（`hn-glass`）与默认圆润半圆角（2026-12-26）
+
+- **`hn-glass` 毛玻璃窗口**：在 `<head>` 声明 `<meta name="hn-glass" content="1">` 即可开启 macOS 系统级毛玻璃透明窗（自动带无边框与 alpha 透明通道）：
+  - 宿主在窗口底层放置原生 **`NSVisualEffectView`**（`BlendingModeBehindWindow` 模糊桌面/背后窗口、`StateActive` 常亮、深色 `DarkAqua` 外观保证浅色文字清晰），引擎的绘制视图叠在毛玻璃上方且**不再绘制实色 body/html 背景**（清屏为全透明 `alpha=0`），半透明圆角卡片以 alpha 叠合在真实模糊桌面上，视觉上与桌面融为一体；
+  - 支持 `<meta name="hn-glass-material" content="popover|sidebar|hud|under-window">` 切换毛玻璃材质（默认 `popover`）；圆角外轮廓通过 layer `cornerRadius`（默认 **18px**，可用环境变量 `HN_GLASS_RADIUS` 覆盖）与 `masksToBounds` 把四角裁成圆润弧线，彻底消除直角边框感。
+- **默认组件半圆角柔和化**：UA 样式把 `button` / `select` 默认圆角从 5px 提至 **9px**，`input` / `textarea` 默认圆角从 4px 提至 **8px**，降低默认直角生硬感（卡片主题默认 12px 圆角保持）。
+- 验证：`demos/glass.html` 演示页与 `spikes/interaction/run_glass_e2e.py`（8/8，已纳入 `verify_all.sh`）——验证宿主毛玻璃创建日志、引擎缓冲四角 alpha=0 与半透明卡片叠层、玻璃视图内按钮 hx 点击正常，并用真实桌面 `screencapture` 验证窗口四角像素透出外部桌面（圆角裁剪生效）以及默认 UA 按钮圆角无直角尖角。无感化配合 `hn-presence="ghost"`（不进 Dock）与 `hn-reveal` 平台淡入（玻璃窗默认同样走平台淡入）。
+
 ## `<meter>` 计量条与 CSS 属性选择器完整单测（2026-12-25）
 
 - **`<meter>` 计量条**：作为原生 replaced 元素（默认尺寸 80×16px，可用 CSS 覆盖宽高）绘制区间计量条；解析 `min`/`max`（默认 0/1）、`low`/`high`（默认 33%/67%）、`optimum`（默认 50%）与 `value`，按 HTML 规范判定当前值所处区间是否最优，自动选择绿色（最优区间）、黄色（次优区间）或红色（最差区间）填充，并受 `[0,1]` 比例截断保护。验证：`run_progress_tooltip_e2e.py` 增加 3 项像素颜色断言（总计 7/7）。

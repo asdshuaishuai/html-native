@@ -982,6 +982,7 @@ fn paint_list_marker(
 
 let transform_guard : Ref[Int] = { val: -1 }
 let skip_body_bg : Ref[Bool] = { val: false }
+let glass_bg_mode : Ref[Bool] = { val: false }
 let paint_ops : Ref[Int] = { val: 0 }
 
 fn tf_len(l : @css.Length, vw : Int, vh : Int) -> Float {
@@ -1523,6 +1524,9 @@ fn paint_node(
     do_body_bg = false
     skip_body_bg.val = false
   }
+  if glass_bg_mode.val && (node == doc.body || node == doc.html) {
+    do_body_bg = false
+  }
   if do_body_bg {
     paint_bg(canvas, cs, b, vw, vh)
     paint_bg_url(canvas, cs, b, images)
@@ -1734,7 +1738,10 @@ fn paint_document(
   }
   skip_body_bg.val = false
   paint_ops.val = 0
-  if body_bg.a > 0 && !covered {
+  if glass_bg_mode.val {
+    canvas.clear(@render.rgba(0, 0, 0, 0))
+    skip_body_bg.val = true
+  } else if body_bg.a > 0 && !covered {
     canvas.clear(body_bg)
     // 若 body 背景就是刚清屏的纯色（无渐变/图片/圆角/透明度），paint_node 里可跳过重复整屏填充。
     match style_map.get(doc.body) {

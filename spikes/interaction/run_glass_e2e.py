@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Glass frosted window (hn-glass) e2e:
+- creates NSVisualEffectView background + rounded outer corners on real Cocoa window;
+- engine frame buffer has transparent corners (alpha=0) and translucent card pixels;
+- UI inside frosted view still receives clicks (hx-get updates DOM text);
+- real desktop screencapture shows rounded transparent corners differing from glass interior.
+"""
+import json, os, socket, subprocess, sys, time
+from PIL import Image
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
+TMP = "/tmp/hn_glass_e2e"
+os.makedirs(TMP, exist_ok=True)
+sock = os.path.join(TMP, "d.sock")
+try: os.unlink(sock)
+except FileNotFoundError: pass
+
+dp = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "demos"], cwd=ROOT)
+for _ in range(60):
+    if os.path.exists(sock): break
+    time.sleep(0.1)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
+f = s.makefile("rwb", buffering=0)
+def call(o):
+    f.write((json.dumps(o) + "\n").encode()); line = f.readline()
+    return json.loads(line) if line else None
+
+PASS = FAIL = 0
+def check(name, cond, got=None):
+    global PASS, FAIL
+    if cond: PASS += 1; print("  ok  ", name)
+    else: FAIL += 1; print("  FAIL", name, "got=", got)
+
+try:
+    r = call({"op": "open", "id": "g", "path": "demos/glass.html", "w": 640, "h": 400, "window": 1})
+    check("glass window opens via daemon", r and r.get("ok") and r.get("pid"), r)
+    pid = r.get("pid") if r else 0
+    time.sleep(1.2)
+    st = call({"op": "stats", "id": "g"})
+    check("glass window alpha settled to opaque window level (100)", st and st.get("win_alpha") == 100, st)
+
+    # Engine frame buffer: corners alpha=0, card area has translucent pixels
+    eng_png = os.path.join(TMP, "engine.png")
+    call({"op": "shot", "id": "g", "path": eng_png})
+    time.sleep(0.2)
+    im_e = Image.open(eng_png).convert("RGBA")
+    w, h = im_e.size
+    corners_a = [im_e.getpixel((1, 1))[3], im_e.getpixel((w - 2, 1))[3], im_e.getpixel((1, h - 2))[3], im_e.getpixel((w - 2, h - 2))[3]]
+    check("engine glass buffer has fully transparent corners (alpha=0)", all(a == 0 for a in corners_a), corners_a)
+    semi_px = sum(1 for y in range(0, h, 2) for x in range(0, w, 2) if 10 <= im_e.getpixel((x, y))[3] <= 120 and im_e.getpixel((x, y))[0] > 200)
+    check("glass card layers are semi-transparent while bare glass area stays alpha=0", semi_px > 2000 and im_e.getpixel((w - 30, h - 10))[3] == 0, (semi_px, im_e.getpixel((w - 30, h - 10))[3]))
+
+    # Click button inside frosted glass view: verifies HnView child view handles mouse events & redraws
+    call({"op": "event", "id": "g", "kind": "click", "target": "glass_btn"})
+    time.sleep(0.4)
+    tx = call({"op": "text", "id": "g", "element": "host_txt"})
+    check("button inside glass window receives click and hx updates text", tx and tx.get("text") and "点击按钮获取" not in tx["text"], tx)
+
+    # Real desktop screen capture to verify rounded outer corners cut out to desktop
+    wx, wy = st.get("win_x", -1), st.get("win_y", -1)
+    scr = os.path.join(TMP, "desktop.png")
+    subprocess.run(["screencapture", "-x", f"-R{wx},{wy},640,400", scr], check=True)
+    im_d = Image.open(scr).convert("RGB")
+    interior = im_d.getpixel((w - 30, h - 25))
+    corners_rgb = [im_d.getpixel((1, 1)), im_d.getpixel((w - 2, 1)), im_d.getpixel((1, h - 2)), im_d.getpixel((w - 2, h - 2))]
+    def dist(a, b): return sum(abs(a[i] - b[i]) for i in range(3))
+    check("desktop capture corners (outside rounded corner radius) differ from frosted glass interior",
+          all(dist(c, interior) > 18 for c in corners_rgb), (corners_rgb, interior))
+finally:
+    try:
+        call({"op": "close", "id": "g"})
+        f.close(); s.close()
+        dp.terminate(); dp.wait(timeout=3)
+    except Exception:
+        dp.kill()
+
+# Verify host stderr log for NSVisualEffectView creation via direct host run
+ev_file = os.path.join(TMP, "q.events")
+open(ev_file, "w").write("wait 600\nclose\n")
+p = subprocess.run(["host/build/hn-host", "--page", "demos/glass.html", "--app-root", "demos",
+                    "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--window",
+                    "--events", ev_file, "--out", os.path.join(TMP, "direct.png"), "--width", "640", "--height", "400"],
+                   capture_output=True, text=True, timeout=30)
+check("host log confirms NSVisualEffectView glass surface with cornerRadius created",
+      "glass surface enabled (NSVisualEffectView material=" in p.stderr, p.stderr[-400:])
+# Verify UA default button corner radius is softer (button box corner shows non-button background)
+ua_html = os.path.join(TMP, "ua_btn.html")
+ua_png = os.path.join(TMP, "ua_btn.png")
+open(ua_html, "w").write('<html><head><style>body{margin:0;background:#000000}button{display:block;width:120px;height:40px;margin:0;background:#ff0000;color:#fff;border:none;font-size:14px}</style></head><body><button id="b">OK</button></body></html>')
+subprocess.run(["host/build/hn-host", "--page", ua_html, "--app-root", TMP, "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--out", ua_png, "--width", "200", "--height", "100"], capture_output=True, timeout=30, check=True)
+im_b = Image.open(ua_png).convert("RGB")
+row_widths = []
+for y in range(25):
+    xs = [x for x in range(im_b.width) if im_b.getpixel((x, y))[0] > 200 and im_b.getpixel((x, y))[1] < 60]
+    row_widths.append(len(xs))
+max_w = max(row_widths) if row_widths else 0
+check("default UA button (no custom radius) has rounded corners (top row narrower by >8px than full width)", max_w >= 120 and row_widths[0] < max_w - 8, (row_widths[:10], max_w))
+
+print(f"== RESULT: {PASS} passed, {FAIL} failed")
+sys.exit(0 if FAIL == 0 else 1)
