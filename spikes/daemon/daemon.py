@@ -724,9 +724,13 @@ class Daemon:
         try: os.chmod(self.sock_path, 0o600)
         except Exception: pass
         srv.listen(16)
-        # 重开 resident 应用（daemon 启动时）
-        for rid, spec in list(self.resident.items()):
-            self._spawn_resident(rid, spec)
+        # 重开 resident 应用（后台异步恢复，不阻塞 socket accept 立即可用）
+        def _restore_residents():
+            for rid, spec in list(self.resident.items()):
+                if self.shutdown_requested: break
+                try: self._spawn_resident(rid, spec)
+                except Exception as e: sys.stderr.write(f"resident restore error {rid}: {e}\n"); sys.stderr.flush()
+        threading.Thread(target=_restore_residents, daemon=True).start()
         stop_evt = threading.Event()
         threading.Thread(target=self._watch_loop, args=(stop_evt,), daemon=True).start()
         signal.signal(signal.SIGINT, lambda *a: sys.exit(0))

@@ -196,6 +196,13 @@
 - **截图时序修复（`pending_shot`）**：修复 daemon 模式下 `event` 返回后立即 `shot` 截到重绘前旧帧的问题——当 `shot` 到达时若刚有事件被消费（脏帧尚未 `present`），host 暂挂该截图请求，等下一次 `frame.present` 写屏后写出最新帧再回包（200ms 无重绘超时兜底写当前帧，不死等）。
 - 验证：`spikes/interaction/run_select_popup_e2e.py`（7/7，已纳入 `verify_all.sh`），含像素级高亮条显隐与红框显隐断言。
 
+## 原生表单 `type="reset"` 重置（2026-12-25）
+
+- 支持 `<button type="reset">` 和 `<input type="reset">`：点击后把所属 `<form>` 内所有表单控件恢复为 **HTML 声明的初始默认值**（`input` 的初始 `value` 与 `checked`、`textarea` 初始文本、`option` 初始 `selected`），并清除这些控件的 `required`/`pattern` 校验失败红框。
+- **初始快照机制**：初次解析和热更新后，引擎把各控件声明的初始值记录在节点自身的内部 `data-hn-i*` 属性中（不覆盖已记录值），因此快照随 DOM 节点走，不受节点 id 重排或局部 DOM 更新影响；输入过程中不会覆盖初始记录。
+- **不触发提交**：reset 按钮点击明确不执行 `hx` 提交或表单提交校验；同表单内的普通提交按钮行为不受影响。无 `<form>` 祖先或普通 `type="button"` 按钮不会触发重置。
+- 验证：`spikes/interaction/run_form_reset_e2e.py`（6/6，已纳入 `verify_all.sh`）——验证修改文本与勾选状态后两种 reset 按钮都能精确恢复初值且不触发 hx，并设置正常 hx 提交按钮作对照证明其仍正常触发。
+
 ## 表单约束与 `hx-trigger="input/change"`（2026-12-25）
 
 - **`maxlength`**：输入框/文本域按 Unicode 码点数限制最大长度（含通过 `input` 注入事件的路径），中文与 emoji 均按完整码点计。

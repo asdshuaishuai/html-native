@@ -199,6 +199,7 @@ fn main {
   let title_s = match manifest.get("hn-title") { Some(v) => v; None => "" }
   let title_b = to_byte_array(title_s)
   let _ = app_publish_title(title_b, title_b.length())
+  capture_form_initial_defaults(doc)
   let hx_load_changed = hx_run_load(doc)
   if hx_load_changed {
     log_str("hx: load applied")
@@ -351,6 +352,7 @@ fn main {
             let ok = new_parsed.doc.elements().length() > 0
             if ok {
               doc = new_parsed.doc
+              capture_form_initial_defaults(doc)
               let new_manifest = @html.manifest(doc)
               reset_for_reload()
               apply_manifest_policy_and_theme(doc, new_manifest)
@@ -525,11 +527,12 @@ fn main {
                 let lbl_t = if !dis_click && doc.is_attached(hit) { label_target_for_click(doc, hit) } else { -1 }
                 let eff_hit = if lbl_t >= 0 { lbl_t } else { hit }
                 if lbl_t >= 0 { focused = lbl_t }
-                let hx_ok = if !dis_click && !pop_handled { hx_click_trigger(doc, eff_hit) } else { false }
+                let rst_ok = if !dis_click && !pop_handled && doc.is_attached(eff_hit) { handle_form_reset(doc, eff_hit) } else { false }
+                let hx_ok = if !dis_click && !pop_handled && !rst_ok { hx_click_trigger(doc, eff_hit) } else { false }
                 let def_ok = if !dis_click && !pop_handled && doc.is_attached(eff_hit) { apply_click_defaults(doc, eff_hit) } else { false }
                 let dlg_ok = if !dis_click && !pop_handled && doc.is_attached(eff_hit) { handle_dialog_action(doc, eff_hit) } else { false }
                 let chg_hx = if def_ok && doc.is_attached(eff_hit) { hx_event_trigger(doc, eff_hit, "change") } else { false }
-                if hx_ok || def_ok || chg_hx || dlg_ok || lbl_t >= 0 || pop_chg {
+                if hx_ok || def_ok || chg_hx || dlg_ok || lbl_t >= 0 || pop_chg || rst_ok {
                   dirty = true
                   if hx_ok {
                     hovered = -1

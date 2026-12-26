@@ -19,24 +19,44 @@ def start():
     except FileNotFoundError: pass
     d = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT, env=dict(os.environ, HN_RESIDENT_FILE=resfile))
     last_err = None
-    for _ in range(80):
+    deadline = time.time() + 15.0
+    while time.time() < deadline:
+        if d.poll() is not None:
+            last_err = f"daemon exited early rc={d.returncode}"
+            break
         if os.path.exists(sock):
             try:
                 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.settimeout(2.0)
                 s.connect(sock)
                 f = s.makefile("rwb", buffering=0)
                 f.write(b'{"op":"ping"}\n')
                 line = f.readline()
                 j = json.loads(line) if line else None
                 if j and j.get("pid") == d.pid:
+                    s.settimeout(10.0)
                     def call(o, _f=f):
                         _f.write((json.dumps(o) + "\n").encode()); ln = _f.readline(); return json.loads(ln) if ln else None
+                    # If resident specs exist on disk, wait until all expected resident ids are spawned & listed.
+                    expected_ids = set()
+                    if os.path.exists(resfile):
+                        try:
+                            rdata = json.load(open(resfile)) or {}
+                            expected_ids = set(rdata.keys())
+                        except Exception: pass
+                    w_deadline = time.time() + 15.0
+                    while expected_ids and time.time() < w_deadline:
+                        lr = call({"op": "list"})
+                        have_ids = set(a.get("id") for a in (lr or {}).get("apps", []))
+                        if expected_ids.issubset(have_ids):
+                            break
+                        time.sleep(0.1)
                     return d, s, f, call
+                last_err = f"ping pid mismatch or EOF: {line!r}"
                 f.close(); s.close()
             except Exception as e:
-                last_err = e
+                last_err = repr(e)
         time.sleep(0.05)
-    # Never leak an unowned daemon if startup handshake fails
     try: d.kill(); d.wait(timeout=2)
     except Exception: pass
     raise RuntimeError("daemon failed to become ready for pid %s: %s" % (d.pid, last_err))

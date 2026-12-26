@@ -524,3 +524,74 @@ fn handle_dialog_action(doc : @dom.Document, hit : Int) -> Bool {
   }
   false
 }
+
+// ---- 原生 type="reset" 表单重置（恢复 HTML 声明的初始默认值） ----
+
+/// 在初始页面加载/热更后捕获各表单控件的初始默认值到节点自身内部属性（不覆盖已捕获过的节点）。
+fn capture_form_initial_defaults(doc : @dom.Document) -> Unit {
+  for id in doc.elements() {
+    let t = doc.tag(id)
+    if t == "input" {
+      if !doc.has_attr(id, "data-hn-iv") {
+        doc.set_attr(id, "data-hn-iv", attr_str(doc, id, "value"))
+        doc.set_attr(id, "data-hn-ic", if doc.has_attr(id, "checked") { "1" } else { "0" })
+      }
+    } else if t == "textarea" {
+      if !doc.has_attr(id, "data-hn-it") {
+        doc.set_attr(id, "data-hn-it", doc.text_content(id))
+      }
+    } else if t == "option" {
+      if !doc.has_attr(id, "data-hn-isel") {
+        doc.set_attr(id, "data-hn-isel", if doc.has_attr(id, "selected") { "1" } else { "0" })
+      }
+    }
+  }
+}
+
+fn handle_form_reset(doc : @dom.Document, hit : Int) -> Bool {
+  if hit < 0 || !doc.is_attached(hit) { return false }
+  let mut cur = hit
+  let mut btn = -1
+  while cur >= 0 && doc.is_element(cur) {
+    let t = doc.tag(cur)
+    if t == "input" && attr_str(doc, cur, "type").to_lower() == "reset" { btn = cur; break }
+    if t == "button" {
+      let bt = attr_str(doc, cur, "type").trim().to_lower()
+      if bt == "reset" { btn = cur }
+      break
+    }
+    cur = doc.parent(cur)
+  }
+  if btn < 0 { return false }
+  // Find owning <form>
+  let mut form = doc.parent(btn)
+  while form >= 0 && doc.is_element(form) && doc.tag(form) != "form" { form = doc.parent(form) }
+  if form < 0 || !doc.is_element(form) || doc.tag(form) != "form" { return false }
+
+  // Restore all form controls inside form subtree
+  let stack : Array[Int] = []
+  for k in doc.children(form) { stack.push(k) }
+  while stack.length() > 0 {
+    let id = stack.pop().unwrap()
+    if doc.is_element(id) {
+      let t = doc.tag(id)
+      if t == "input" {
+        let iv = attr_str(doc, id, "data-hn-iv")
+        doc.set_attr(id, "value", iv)
+        if attr_str(doc, id, "data-hn-ic") == "1" { doc.set_attr(id, "checked", "") } else { doc.remove_attr(id, "checked") }
+        invalid_nodes.remove(id)
+      } else if t == "textarea" {
+        let it = attr_str(doc, id, "data-hn-it")
+        for k in doc.children(id) { doc.remove_subtree(k) }
+        doc.append_text(id, it)
+        invalid_nodes.remove(id)
+      } else if t == "option" {
+        if attr_str(doc, id, "data-hn-isel") == "1" { doc.set_attr(id, "selected", "") } else { doc.remove_attr(id, "selected") }
+      }
+      for k in doc.children(id) { stack.push(k) }
+    }
+  }
+  text_cursor_node.val = -1
+  log_str("form: reset to initial defaults")
+  true
+}

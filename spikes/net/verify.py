@@ -270,7 +270,13 @@ def check_sys(S):
             S.check("sys: memory total>0 and used<=total", total > 0 and 0 <= used <= total, (used, total))
         else:
             S.check("sys: memory pct consistent", total == 0 or pct == used * 100 // total, (used, total, pct))
-    S.check("sys: mem alias == memory", s.get("mem", (None, None))[1] == mem, s.get("mem"))
+    mem_alias = s.get("mem", (None, None))[1] or ""
+    m_alias = re.match(r'^<div style="font-size:20;font-weight:700;color:#7fdbca">(\d+) MB</div>'
+                       r'<div style="font-size:11;color:#6b7386">(\d+) MB total \((\d+)%\)</div>$', mem_alias)
+    # Two consecutive samples of live OS memory can differ slightly under memory pressure; compare structure & values within tolerance.
+    mem_ok = bool(m and m_alias and int(m.group(2)) == int(m_alias.group(2)) and
+                  abs(int(m.group(1)) - int(m_alias.group(1))) <= max(512, int(m.group(2)) // 10))
+    S.check("sys: mem alias matches memory (format & value within sampling tolerance)", mem_ok, (mem, mem_alias))
 
     disk = s.get("disk", (None, None))[1] or ""
     m = re.match(r'^<div style="font-size:20;font-weight:700;color:#7fdbca">(\d+) GB</div>'

@@ -31,6 +31,7 @@ run drawable_e2e bash spikes/drawable/run_e2e.sh --no-build
 run interaction_e2e bash spikes/interaction/run_e2e.sh --no-build
 run cursor_e2e python3 spikes/interaction/run_cursor_e2e.py
 run form_constraints_e2e python3 spikes/interaction/run_form_constraints_e2e.py
+run form_reset_e2e python3 spikes/interaction/run_form_reset_e2e.py
 run select_popup_e2e python3 spikes/interaction/run_select_popup_e2e.py
 run geom_pattern_e2e python3 spikes/interaction/run_geom_and_pattern_e2e.py
 run popup_surface_e2e python3 spikes/interaction/run_popup_surface_e2e.py
