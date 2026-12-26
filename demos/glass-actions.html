@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="hn-glass" content="1">
+<meta name="hn-glass-material" content="sidebar">
+<meta name="hn-window" content="620x380">
+<meta name="hn-title" content="Glass Multi-Action Form">
+<meta name="hn-net" content="127.0.0.1">
+<style>
+  body { font-family: -apple-system, "PingFang SC", sans-serif; padding: 26px; font-size: 14px; }
+  .panel {
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 18px;
+    padding: 22px;
+  }
+  h2 { font-size: 19px; margin: 0 0 6px 0; color: #fff; }
+  .tip { font-size: 12px; color: rgba(235,242,255,0.75); margin-bottom: 14px; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+  input { width: 320px; }
+</style>
+</head>
+<body>
+  <div class="panel">
+    <h2>一个表单 · 多个提交动作</h2>
+    <div class="tip">两个按钮共用一个表单 URL，引擎自动附带被点击按钮的 name=value（action=save / action=publish）区分后端动作</div>
+    <form hx-get="sys://host" hx-target="#result" hx-trigger="submit">
+      <input name="doc_title" value="季度设计总结" placeholder="文档标题">
+      <div class="actions">
+        <button type="submit" name="action" value="save">保存草稿</button>
+        <button type="submit" name="action" value="publish">立即发布</button>
+      </div>
+    </form>
+    <div class="actions">
+      <span class="tip" style="margin:0">宿主状态：</span><span id="result" style="color:#9ec1ff;font-weight:600">等待操作</span>
+    </div>
+    <div class="actions">
+      <progress style="width:160px;height:10px"></progress>
+      <span style="font-size:12px;color:rgba(235,242,255,0.75)">indeterminate 进行中动画示例</span>
+    </div>
+  </div>
+</body>
+</html>

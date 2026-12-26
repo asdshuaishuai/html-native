@@ -230,8 +230,8 @@
   - 宿主在窗口底层放置原生 **`NSVisualEffectView`**（`BlendingModeBehindWindow` 模糊桌面/背后窗口、`StateActive` 常亮、深色 `DarkAqua` 外观保证浅色文字清晰），引擎的绘制视图叠在毛玻璃上方且**不再绘制实色 body/html 背景**（清屏为全透明 `alpha=0`），半透明圆角卡片以 alpha 叠合在真实模糊桌面上，视觉上与桌面融为一体；
   - 支持 `<meta name="hn-glass-material" content="popover|sidebar|hud|under-window">` 切换毛玻璃材质（默认 `popover`）；圆角外轮廓通过 layer `cornerRadius`（默认 **18px**，可用环境变量 `HN_GLASS_RADIUS` 覆盖）与 `masksToBounds` 把四角裁成圆润弧线，彻底消除直角边框感。
 - **默认组件半圆角柔和化**：UA 样式把 `button` / `select` 默认圆角从 5px 提至 **9px**，`input` / `textarea` 默认圆角从 4px 提至 **8px**，降低默认直角生硬感（卡片主题默认 12px 圆角保持）。
-- - **玻璃组件默认质感**：开启 `hn-glass` 时自动注入可被作者 CSS 覆盖的默认组件样式（文字亮白清晰；`button`/`input`/`select`/`textarea` 默认 `rgba(255,255,255,0.13)` 半透明玻璃底 + 24% 白描边 + 10px 圆角，卡片/对话框默认 16px 圆角玻璃底），不需要逐个手写 CSS 也有统一协调的毛玻璃观感。
-验证：`demos/glass.html` 演示页与 `spikes/interaction/run_glass_e2e.py`（9/9，已纳入 `verify_all.sh`）——验证宿主毛玻璃创建日志、引擎缓冲四角 alpha=0 与半透明卡片叠层、玻璃视图内按钮 hx 点击正常，并用真实桌面 `screencapture` 验证窗口四角像素透出外部桌面（圆角裁剪生效）以及默认 UA 按钮圆角无直角尖角。无感化配合 `hn-presence="ghost"`（不进 Dock）与 `hn-reveal` 平台淡入（玻璃窗默认同样走平台淡入）。
+- - **玻璃组件默认质感**：开启 `hn-glass` 时自动注入可被作者 CSS 覆盖的默认组件样式（文字亮白清晰；`button`/`input`/`select`/`textarea` 默认 `rgba(255,255,255,0.13)` 半透明玻璃底 + 24% 白描边 + 10px 圆角，卡片/对话框默认 16px 圆角玻璃底），不需要逐个手写 CSS 也有统一协调的毛玻璃观感。按钮内置即时 **`:hover` 微亮（白色透明度 17%→26%、描边增强）与 `:active` 按压淡蓝反馈**（刻意不加 `transition` 以免使全页动画标记 `has_anim` 变 true 而退化成非零克隆样式缓存）。
+验证：`demos/glass.html` 演示页与 `spikes/interaction/run_glass_e2e.py`（10/10，已纳入 `verify_all.sh`）；多动作表单示例见 `demos/glass-actions.html`——验证宿主毛玻璃创建日志、引擎缓冲四角 alpha=0 与半透明卡片叠层、玻璃视图内按钮 hx 点击正常，并用真实桌面 `screencapture` 验证窗口四角像素透出外部桌面（圆角裁剪生效）以及默认 UA 按钮圆角无直角尖角。无感化配合 `hn-presence="ghost"`（不进 Dock）与 `hn-reveal` 平台淡入（玻璃窗默认同样走平台淡入）。
 
 ## `hx` submitter 参数与 `<progress>` 不确定进度动画（2026-12-26）
 

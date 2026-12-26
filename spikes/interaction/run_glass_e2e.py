@@ -107,5 +107,36 @@ im_gd = Image.open(gd_png).convert("RGBA")
 c_gd = im_gd.getpixel((90, 36))
 check("glass default button has semi-transparent glass background (not opaque body bg)", 20 <= c_gd[3] <= 90 and c_gd[0] > 180, c_gd)
 
+
+# Glass button hover & active visual feedback (alpha average increases on hover and active)
+gh_dir = TMP
+gh_html = os.path.join(gh_dir, "ghov.html")
+open(gh_html, "w").write('<html><head><meta name="hn-glass" content="1"></head><body><button id="b" style="width:140px;height:36px;margin:20px;display:block">GlassBtn</button></body></html>')
+# Compare non-hovered engine render vs hovered render via daemon shots
+pg = subprocess.Popen(["host/build/hn-host", "--daemon", "--page", gh_html, "--app-root", TMP, "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--width", "300", "--height", "120", "--timeout-ms", "0"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def gcall(o):
+    import json as _j
+    pg.stdin.write((_j.dumps(o) + "\n").encode()); pg.stdin.flush()
+    return _j.loads(pg.stdout.readline().decode())
+try:
+    import time as _t
+    _t.sleep(0.4)
+    s_n = os.path.join(gh_dir, "gh_n.png"); gcall({"op": "shot", "path": s_n}); _t.sleep(0.12)
+    gcall({"op": "event", "kind": "move", "x": 90, "y": 36}); _t.sleep(0.25)
+    s_h = os.path.join(gh_dir, "gh_h.png"); gcall({"op": "shot", "path": s_h}); _t.sleep(0.12)
+    gcall({"op": "event", "kind": "down", "x": 90, "y": 36}); _t.sleep(0.25)
+    s_a = os.path.join(gh_dir, "gh_a.png"); gcall({"op": "shot", "path": s_a}); _t.sleep(0.12)
+    gcall({"op": "close"})
+    pg.wait(timeout=5)
+finally:
+    try: pg.kill()
+    except Exception: pass
+def avg_alpha(fp):
+    im = Image.open(fp).convert("RGBA")
+    vals = [im.getpixel((x, y))[3] for y in range(22, 52) for x in range(40, 160)]
+    return sum(vals) / len(vals)
+an, ah, aa = avg_alpha(s_n), avg_alpha(s_h), avg_alpha(s_a)
+check("glass button hover brightens (alpha rises) and active press gives stronger tint", an + 8 < ah < aa, (round(an, 1), round(ah, 1), round(aa, 1)))
+
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)
