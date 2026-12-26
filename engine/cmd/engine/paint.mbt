@@ -1279,6 +1279,45 @@ fn paint_node(
   if paint_skip_tex_sources.val && is_tex_source_ref(doc, node) {
     return
   }
+  if tag == "meter" {
+    match layout.boxes.get(node) {
+      Some(mb) => {
+        if mb.w > 0 && mb.h > 0 {
+          let mn = parse_float_simple(attr_str(doc, node, "min"))
+          let mx0 = parse_float_simple(attr_str(doc, node, "max"))
+          let mx = if mx0 > mn { mx0 } else { mn + 1.0 }
+          let span = mx - mn
+          let low = if attr_str(doc, node, "low") != "" { parse_float_simple(attr_str(doc, node, "low")) } else { mn + span * 0.33 }
+          let high = if attr_str(doc, node, "high") != "" { parse_float_simple(attr_str(doc, node, "high")) } else { mn + span * 0.67 }
+          let optimum = if attr_str(doc, node, "optimum") != "" { parse_float_simple(attr_str(doc, node, "optimum")) } else { mn + span * 0.5 }
+          let value = if attr_str(doc, node, "value") != "" { parse_float_simple(attr_str(doc, node, "value")) } else { 0.0 }
+          // HTML meter band coloring: optimal zone green, suboptimal yellow, worst red.
+          let zone = fn(v : Float) -> Int {
+            if v < low { if optimum < low { 0 } else if optimum > high { 2 } else { 1 } }
+            else if v > high { if optimum > high { 0 } else if optimum < low { 2 } else { 1 } }
+            else { if optimum >= low && optimum <= high { 0 } else { 1 } }
+          }
+          let z = zone(value)
+          let col = if z == 0 { @render.rgba(46, 204, 113, 255) } else if z == 1 { @render.rgba(241, 196, 15, 255) } else { @render.rgba(231, 76, 60, 255) }
+          let mut frac = (value - mn) / span
+          if frac < 0.0 { frac = 0.0 }
+          if frac > 1.0 { frac = 1.0 }
+          let fx = Float::from_int(mb.x)
+          let fy = Float::from_int(mb.y)
+          let fw = Float::from_int(mb.w)
+          let fh = Float::from_int(mb.h)
+          let rad = Float::from_int((mb.h / 3).min(6))
+          canvas.fill_round_rect(fx, fy, fw, fh, rad, @render.rgba(40, 48, 66, 255))
+          let fw_fill = fw * frac
+          if fw_fill > 1.0 {
+            canvas.fill_round_rect(fx, fy, fw_fill, fh, rad, col)
+          }
+        }
+      }
+      None => ()
+    }
+    return
+  }
   if tag == "progress" {
     let pb_opt = layout.boxes.get(node)
     match pb_opt {

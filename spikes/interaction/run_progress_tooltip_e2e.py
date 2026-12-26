@@ -89,5 +89,30 @@ finally:
     try: call({"op": "close"}); p.wait(timeout=5)
     except Exception: p.kill()
 
+# <meter> zone coloring: optimum zone green, suboptimal yellow, worst red
+m_page = os.path.join(TMP, "meter.html")
+m_png = os.path.join(TMP, "meter.png")
+open(m_page, "w", encoding="utf-8").write('''<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>body{margin:0;background:#000}meter{display:block;width:120px;height:16px;margin:0 0 8px 0;padding:0}</style>
+</head><body>
+<meter id="mg" min="0" max="100" low="30" high="70" optimum="50" value="50"></meter>
+<meter id="my" min="0" max="100" low="30" high="70" optimum="50" value="80"></meter>
+<meter id="mr" min="0" max="100" low="30" high="70" optimum="90" value="10"></meter>
+</body></html>''')
+subprocess.run([HOST, "--page", m_page, "--app-root", TMP, "--wasm", ENGINE, "--out", m_png, "--width", "200", "--height", "120"],
+               check=True, capture_output=True, timeout=30)
+mim = Image.open(m_png).convert("RGB")
+def color_stats(pred):
+    pts = [(x, y) for y in range(mim.height) for x in range(mim.width) if pred(mim.getpixel((x, y)))]
+    if not pts: return 0, 0
+    return len(pts), max(p[0] for p in pts) + 1
+
+gn, gx = color_stats(lambda c: c[1] > 170 and c[0] < 80)
+yn, yx = color_stats(lambda c: c[0] > 200 and c[1] > 160 and c[2] < 60)
+rn, rx = color_stats(lambda c: c[0] > 200 and c[1] < 100 and c[2] < 100)
+check("meter optimum value -> green fill ~60px wide", gn > 500 and abs(gx - 60) <= 8, (gn, gx))
+check("meter suboptimal value -> yellow fill ~96px wide", yn > 800 and abs(yx - 96) <= 8, (yn, yx))
+check("meter worst value -> red fill ~12px wide", rn > 80 and abs(rx - 12) <= 6, (rn, rx))
+
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)

@@ -104,3 +104,37 @@ test "value parsing: length color transform shadow gradient animation" {
   assert_eq(fs[1].to_string(), "blur(4px)")
   assert_eq(fs[3].to_string(), "grayscale(0.5)")
 }
+
+test "attribute selector operators Exists Equals Includes Dash Prefix Suffix Substring & empty-string rules" {
+  let doc = @dom.Document::new()
+  let root = doc.create_element("div", [])
+  doc.append_child(doc.root, root)
+  doc.set_attr(root, "id", "t")
+  doc.set_attr(root, "data-k", "hello-world foo")
+  doc.set_attr(root, "lang", "en-US")
+  doc.set_attr(root, "title", "")
+  let n = doc.by_id("t").unwrap()
+  let ctx = PseudoContext::new()
+  let hit = fn(s : String) -> Bool {
+    match parse_selector(s) { Some(sel) => matches_selector(doc, n, sel, ctx); None => false }
+  }
+  assert_true(hit("[data-k]"))
+  assert_true(!hit("[missing-attr]"))
+  assert_true(hit("[data-k=\"hello-world foo\"]"))
+  assert_true(!hit("[data-k=\"hello\"]"))
+  assert_true(hit("[data-k~=\"foo\"]"))
+  assert_true(hit("[data-k~=\"hello-world\"]"))
+  assert_true(!hit("[data-k~=\"world\"]"))
+  assert_true(!hit("[data-k~=\"\"]"))
+  assert_true(hit("[lang|=\"en\"]"))
+  assert_true(!hit("[lang|=\"e\"]"))
+  assert_true(hit("[data-k^=\"hello\"]"))
+  assert_true(!hit("[data-k^=\"\"]"))
+  assert_true(hit("[data-k$=\"foo\"]"))
+  assert_true(!hit("[data-k$=\"\"]"))
+  assert_true(hit("[data-k*=\"world\"]"))
+  assert_true(!hit("[data-k*=\"\"]"))
+  assert_true(!hit("[title^=\"\"]"))
+  assert_true(hit("[data-k=\"HELLO-WORLD FOO\" i]"))
+  assert_true(!hit("[data-k=\"HELLO-WORLD FOO\"]"))
+}

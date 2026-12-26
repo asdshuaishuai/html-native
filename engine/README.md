@@ -203,6 +203,11 @@
 - **`hx-trigger="input"` 与 `hx-trigger="change"`**：用户键入改变值时触发 `input` 绑定的 hx 请求（装载时不触发）；checkbox/radio 切换时触发 `change` 绑定的 hx 请求。支持 `sys://` 与 HTTP 后端。
 - 验证：`spikes/interaction/run_form_constraints_e2e.py`（8/8，已纳入 `verify_all.sh`）。
 
+## `<meter>` 计量条与 CSS 属性选择器完整单测（2026-12-25）
+
+- **`<meter>` 计量条**：作为原生 replaced 元素（默认尺寸 80×16px，可用 CSS 覆盖宽高）绘制区间计量条；解析 `min`/`max`（默认 0/1）、`low`/`high`（默认 33%/67%）、`optimum`（默认 50%）与 `value`，按 HTML 规范判定当前值所处区间是否最优，自动选择绿色（最优区间）、黄色（次优区间）或红色（最差区间）填充，并受 `[0,1]` 比例截断保护。验证：`run_progress_tooltip_e2e.py` 增加 3 项像素颜色断言（总计 7/7）。
+- **CSS 属性选择器全面单测与规范加固**：`match_attr` 审计确认 `^=` / `$=` 对空字符串模式未按 CSS 规范拒绝匹配（已补 `!want.is_empty()`，`~=` 同步补齐）；新增 `css_wbtest.mbt` 全操作符测试（Exists/Equals/Includes/DashMatch/Prefix/Suffix/Substring、大小写不敏感 `i` 标志、空模式不匹配与缺失属性不匹配），native 单测总数 **135/135** 通过。
+
 ## 原生 Popover API（`popover` + `popovertarget`）与属性选择器修复（2026-12-25）
 
 ### Popover 弹出层

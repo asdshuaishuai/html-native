@@ -888,6 +888,7 @@ fn match_attr(doc : @dom.Document, node : Int, a : AttrSelector) -> Bool {
         Exists => true
         Equals => av == want
         Includes => {
+          if want.is_empty() { return false }
           let mut found = false
           let n = av.length()
           let mut i = 0
@@ -907,8 +908,8 @@ fn match_attr(doc : @dom.Document, node : Int, a : AttrSelector) -> Bool {
           found
         }
         DashMatch => av == want || av.has_prefix(want + "-")
-        Prefix => av.has_prefix(want)
-        Suffix => av.has_suffix(want)
+        Prefix => !want.is_empty() && av.has_prefix(want)
+        Suffix => !want.is_empty() && av.has_suffix(want)
         Substring => !want.is_empty() && av.find(want) is Some(_)
       }
     }
