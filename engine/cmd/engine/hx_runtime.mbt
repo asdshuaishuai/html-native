@@ -394,6 +394,17 @@ fn carrier_url(doc : @dom.Document, node : Int) -> String {
   }
 }
 
+fn append_submitter_param(doc : @dom.Document, from_node : Int, form : String, scoped : Bool) -> String {
+  if !scoped || from_node < 0 { return form }
+  let b = @hx.find_submit_button(doc, from_node)
+  if b < 0 || doc.has_attr(b, "disabled") { return form }
+  let nm = match doc.get_attr(b, "name") { Some(v) => v; None => "" }
+  if nm == "" { return form }
+  let val = match doc.get_attr(b, "value") { Some(v) => v; None => "" }
+  let pair = @hx.url_encode(nm) + "=" + @hx.url_encode(val)
+  if form == "" { pair } else { form + "&" + pair }
+}
+
 fn form_scope_root(doc : @dom.Document, carrier : Int, from_node : Int) -> Int {
   if doc.tag(carrier) == "form" { return carrier }
   if from_node >= 0 {
@@ -420,7 +431,8 @@ fn hx_perform_node(doc : @dom.Document, carrier : Int, from_node? : Int = -1) ->
   }
   let method = if is_post { "POST" } else { "GET" }
   let f_root = form_scope_root(doc, carrier, from_node)
-  let mut form = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
+  let form_base = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
+  let mut form = append_submitter_param(doc, from_node, form_base, f_root >= 0)
   // hx-vals：JSON 对象，编码为额外表单字段（GET 拼 query / POST 拼 body）。
   match doc.get_attr(carrier, "hx-vals") {
     Some(v) => {
@@ -552,7 +564,8 @@ fn hx_every_parts(doc : @dom.Document, carrier : Int, from_node : Int) -> (Strin
   let is_post = match doc.get_attr(carrier, "hx-post") { Some(v) => v != ""; None => false }
   let method = if is_post { "POST" } else { "GET" }
   let f_root = form_scope_root(doc, carrier, from_node)
-  let mut form = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
+  let form_base = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
+  let mut form = append_submitter_param(doc, from_node, form_base, f_root >= 0)
   match doc.get_attr(carrier, "hx-vals") {
     Some(v) => match @hx.parse_json_object(v) {
       Some(kvs) => for (k, vv) in kvs {

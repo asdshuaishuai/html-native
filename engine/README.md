@@ -200,7 +200,7 @@
 
 - 提交 `<form>` 本身或点击表单内提交按钮触发 `hx-get`/`hx-post` 时，编码的表单字段**只收集该 `<form>` 子树**内的成功控件（有 `name`、非 `disabled`、checkbox/radio 需勾选、`button/submit/reset` 类按钮不编码进 body），同一页面上的其它表单字段不会再串进请求。
 - 同步请求路径（`hx_perform_node`）与交互模式下的异步 HTTP job 路径（`hx_every_parts`）共用同一套 `form_scope_root` 作用域判定；非表单容器（如 `<div hx-post>` 无 `<form>` 祖先）保持整页编码的旧行为兼容。
-- 验证：`spikes/hx/run_form_scope_e2e.py`（6/6，已纳入 `verify_all.sh`），通过本地临时 HTTP 服务捕获真实请求 query 断言双表单字段互不串扰、未勾选与 disabled 字段排除（探针显式以宿主 `--allow-host 127.0.0.1` 授权回环出站网络）。
+- 验证：`spikes/hx/run_form_scope_e2e.py`（8/8，含 submitter 参数验证，已纳入 `verify_all.sh`），通过本地临时 HTTP 服务捕获真实请求 query 断言双表单字段互不串扰、未勾选与 disabled 字段排除（探针显式以宿主 `--allow-host 127.0.0.1` 授权回环出站网络）。
 
 ## `hx-trigger` 默认值按 htmx 规范对齐（2026-12-26）
 
@@ -232,6 +232,11 @@
 - **默认组件半圆角柔和化**：UA 样式把 `button` / `select` 默认圆角从 5px 提至 **9px**，`input` / `textarea` 默认圆角从 4px 提至 **8px**，降低默认直角生硬感（卡片主题默认 12px 圆角保持）。
 - - **玻璃组件默认质感**：开启 `hn-glass` 时自动注入可被作者 CSS 覆盖的默认组件样式（文字亮白清晰；`button`/`input`/`select`/`textarea` 默认 `rgba(255,255,255,0.13)` 半透明玻璃底 + 24% 白描边 + 10px 圆角，卡片/对话框默认 16px 圆角玻璃底），不需要逐个手写 CSS 也有统一协调的毛玻璃观感。
 验证：`demos/glass.html` 演示页与 `spikes/interaction/run_glass_e2e.py`（9/9，已纳入 `verify_all.sh`）——验证宿主毛玻璃创建日志、引擎缓冲四角 alpha=0 与半透明卡片叠层、玻璃视图内按钮 hx 点击正常，并用真实桌面 `screencapture` 验证窗口四角像素透出外部桌面（圆角裁剪生效）以及默认 UA 按钮圆角无直角尖角。无感化配合 `hn-presence="ghost"`（不进 Dock）与 `hn-reveal` 平台淡入（玻璃窗默认同样走平台淡入）。
+
+## `hx` submitter 参数与 `<progress>` 不确定进度动画（2026-12-26）
+
+- **submitter 按钮参数**：表单作用域提交时，若触发提交的是带 `name` 属性的 submit 按钮（`<button type="submit" name="action" value="save">` 或 `<input type="submit" ...>`），除表单字段外自动附带该按钮的 `name=value` 参数（未写 `name` 不附带，disabled 按钮不附带）；非表单作用域（非 form 触发器）不附带。
+- **`<progress>` 不确定进度模式（indeterminate）**：当 `<progress>` 不带 `value` 属性时，绘制一个占槽宽 35% 的蓝色圆角滑块，以 1.6s 周期在轨道内三角波平滑往返滑动表示进行中（下载中 / AI 生成中状态）；引擎自动检测到页面含无 `value` 的 `<progress>` 时进入连续动画帧循环驱动重绘；显式带 `value` 的进度条保持静止。验证：`run_indeterminate_progress_e2e.py`（2/2）验证滑块位置随时间移动且宽度恒为槽宽 35%、同时 determinate 进度条两帧像素零差异。
 
 ## `<meter>` 计量条与 CSS 属性选择器完整单测（2026-12-25）
 

@@ -44,6 +44,7 @@ run input_selection_e2e python3 spikes/interaction/run_input_selection_e2e.py
 run clipboard_keys_e2e python3 spikes/interaction/run_clipboard_keys_e2e.py
 run ellipsis_e2e python3 spikes/interaction/run_ellipsis_e2e.py
 run progress_tooltip_e2e python3 spikes/interaction/run_progress_tooltip_e2e.py
+run indeterminate_progress_e2e python3 spikes/interaction/run_indeterminate_progress_e2e.py
 run dialog_e2e python3 spikes/interaction/run_dialog_e2e.py
 run popover_e2e python3 spikes/interaction/run_popover_e2e.py
 run glass_e2e python3 spikes/interaction/run_glass_e2e.py

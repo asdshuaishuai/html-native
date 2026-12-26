@@ -36,7 +36,7 @@ open(PAGE, "w", encoding="utf-8").write(f'''<!DOCTYPE html><html><head><meta cha
 <form id="login" hx-get="http://127.0.0.1:{port}/login" hx-target="#o1">
   <input name="user" value="alice"><input name="pwd" value="s3cr3t">
   <input type="checkbox" name="remember"> <input name="skipme" value="x" disabled>
-  <button type="submit" id="login_btn">Login</button>
+  <button type="submit" id="login_btn" name="action" value="login">Login</button>
 </form>
 <div id="o1">L_IDLE</div>
 <form id="search" hx-get="http://127.0.0.1:{port}/search" hx-target="#o2">
@@ -68,6 +68,7 @@ try:
     check("login form sent HTTP request", len(login_reqs) >= 1, received)
     q1 = login_reqs[-1].split("?", 1)[1] if login_reqs and "?" in login_reqs[-1] else ""
     check("login request contains user & pwd", "user=alice" in q1 and "pwd=s3cr3t" in q1, q1)
+    check("submitter button name=value appended to form params", "action=login" in q1, q1)
     check("login request does NOT include search field q", "q=" not in q1 and "q=wasm" not in q1, q1)
     check("unchecked checkbox and disabled input excluded from login params", "remember" not in q1 and "skipme" not in q1, q1)
 
@@ -77,6 +78,7 @@ try:
     q2 = search_reqs[-1].split("?", 1)[1] if search_reqs and "?" in search_reqs[-1] else ""
     check("search form sent HTTP request with q=wasm", len(search_reqs) >= 1 and "q=wasm" in q2, received)
     check("search request does NOT leak login user/pwd fields", "user=" not in q2 and "pwd=" not in q2, q2)
+    check("submit button without name adds no empty param", "action=" not in q2, q2)
 finally:
     try: call({"op": "close"}); p.wait(timeout=5)
     except Exception: p.kill()

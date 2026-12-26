@@ -562,3 +562,20 @@ pub fn is_submit_button(doc : @dom.Document, node : Int) -> Bool {
   }
   false
 }
+
+pub fn find_submit_button(doc : @dom.Document, node : Int) -> Int {
+  let mut cur = node
+  while cur >= 0 && doc.is_element(cur) {
+    let t = doc.tag(cur)
+    if t == "button" {
+      let ty = match doc.get_attr(cur, "type") { Some(v) => v.trim().to_lower().to_owned(); None => "submit".to_string() }
+      return if ty == "submit" || ty == "" { cur } else { -1 }
+    }
+    if t == "input" {
+      let ty = match doc.get_attr(cur, "type") { Some(v) => v.trim().to_lower().to_owned(); None => "text".to_string() }
+      return if ty == "submit" { cur } else { -1 }
+    }
+    cur = doc.parent(cur)
+  }
+  -1
+}

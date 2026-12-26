@@ -220,7 +220,11 @@ fn main {
   log_frame_timing.val = manifest.get("hn-frame-log") == Some("1")
   pipe_cache_enabled_ref.val = manifest.get("hn-pipe-cache") != Some("off")
   let full_frame_samples : Array[Int] = []
-  let mut animated = doc_has_animation(doc)
+  let mut has_indet_prog = false
+  for _pid in doc.elements() {
+    if doc.tag(_pid) == "progress" && !doc.has_attr(_pid, "value") { has_indet_prog = true; break }
+  }
+  let mut animated = doc_has_animation(doc) || has_indet_prog
   let mut frames_presented = 0
   let mut events_handled = 0
 

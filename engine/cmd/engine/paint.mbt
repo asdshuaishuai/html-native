@@ -1339,9 +1339,21 @@ fn paint_node(
           let fh = Float::from_int(pb.h)
           let rad = Float::from_int((pb.h / 2).min(8))
           canvas.fill_round_rect(fx, fy, fw, fh, rad, @render.rgba(44, 55, 80, 255))
-          let fw_fill = fw * frac
-          if fw_fill > 1.0 {
-            canvas.fill_round_rect(fx, fy, fw_fill, fh, rad, @render.rgba(59, 130, 246, 255))
+          if !doc.has_attr(node, "value") {
+            // indeterminate：无 value 属性时画 35% 宽滑块在槽内往返滑动表示进行中
+            let span_x = (fw * 0.65).max(1.0)
+            let period = 1600.0
+            let ph_ms = Float::from_int((anim_ms % 1600).to_int())
+            let u = ph_ms / Float::from_int(period.to_int())
+            // triangle wave 0 -> 1 -> 0
+            let tri = if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 }
+            let ox = span_x * tri
+            canvas.fill_round_rect(fx + ox, fy, fw * 0.35, fh, rad, @render.rgba(59, 130, 246, 255))
+          } else {
+            let fw_fill = fw * frac
+            if fw_fill > 1.0 {
+              canvas.fill_round_rect(fx, fy, fw_fill, fh, rad, @render.rgba(59, 130, 246, 255))
+            }
           }
         }
       }
