@@ -96,5 +96,16 @@ for y in range(25):
 max_w = max(row_widths) if row_widths else 0
 check("default UA button (no custom radius) has rounded corners (top row narrower by >8px than full width)", max_w >= 120 and row_widths[0] < max_w - 8, (row_widths[:10], max_w))
 
+
+# Pure default glass component styling (no author CSS needed): default button gets glass background & 10px radius
+gd_html = os.path.join(TMP, "gd.html")
+open(gd_html, "w").write('<html><head><meta name="hn-glass" content="1"></head><body style="padding:20px"><button id="db" style="width:140px;height:36px">Default</button></body></html>')
+gd_png = os.path.join(TMP, "gd.png")
+subprocess.run(["host/build/hn-host", "--page", gd_html, "--app-root", TMP, "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--out", gd_png, "--width", "300", "--height", "120"], capture_output=True, timeout=30, check=True)
+im_gd = Image.open(gd_png).convert("RGBA")
+# Button content+padding fills around (20..184, 20..56); center pixel should have translucent white-ish alpha (not opaque black body bg)
+c_gd = im_gd.getpixel((90, 36))
+check("glass default button has semi-transparent glass background (not opaque body bg)", 20 <= c_gd[3] <= 90 and c_gd[0] > 180, c_gd)
+
 print(f"== RESULT: {PASS} passed, {FAIL} failed")
 sys.exit(0 if FAIL == 0 else 1)

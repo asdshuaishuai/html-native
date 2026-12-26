@@ -20,6 +20,8 @@ fn parse_bench_frames(m : @html.Manifest) -> Int {
   }
 }
 
+const GLASS_DEFAULT_CSS : String = "body { color: #f4f7ff; } button, select, textarea, input:not([type=checkbox]):not([type=radio]) { background: rgba(255, 255, 255, 0.13); border: 1px solid rgba(255, 255, 255, 0.24); color: #f4f7ff; border-radius: 10px; padding: 6px 12px; } button { background: rgba(255, 255, 255, 0.17); cursor: pointer; } .card, dialog { background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 16px; }\n"
+
 fn collect_external_css(doc : @dom.Document, manifest : @html.Manifest) -> Array[String] {
   let external_css : Array[String] = []
   match manifest.get("hn-theme") {
@@ -28,6 +30,9 @@ fn collect_external_css(doc : @dom.Document, manifest : @html.Manifest) -> Array
       if tcss != "" { external_css.push(tcss) }
     }
     None => ()
+  }
+  if truthy_default(mget(manifest, "hn-glass"), false) {
+    external_css.push(GLASS_DEFAULT_CSS)
   }
   match load_sidecar_css() {
     Some(css) => external_css.push(css)
