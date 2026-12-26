@@ -37,10 +37,14 @@ sock = os.path.join(TMP, "d.sock")
 try: os.unlink(sock)
 except FileNotFoundError: pass
 dp = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
-for _ in range(60):
-    if os.path.exists(sock): break
-    time.sleep(0.1)
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+for _ in range(200):
+    try:
+        s.connect(sock); break
+    except OSError:
+        time.sleep(0.05)
+else:
+    raise RuntimeError("daemon socket connect timeout: " + sock)
 f = s.makefile("rwb", buffering=0)
 def call(o):
     f.write((json.dumps(o) + "\n").encode()); line = f.readline()

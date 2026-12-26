@@ -394,7 +394,22 @@ fn carrier_url(doc : @dom.Document, node : Int) -> String {
   }
 }
 
-fn hx_perform_node(doc : @dom.Document, carrier : Int) -> Bool {
+fn form_scope_root(doc : @dom.Document, carrier : Int, from_node : Int) -> Int {
+  if doc.tag(carrier) == "form" { return carrier }
+  if from_node >= 0 {
+    let f_anc = @hx.find_form_ancestor(doc, from_node)
+    if f_anc >= 0 {
+      let mut p_anc = doc.parent(f_anc)
+      while p_anc >= 0 {
+        if p_anc == carrier { return f_anc }
+        p_anc = doc.parent(p_anc)
+      }
+    }
+  }
+  -1
+}
+
+fn hx_perform_node(doc : @dom.Document, carrier : Int, from_node? : Int = -1) -> Bool {
   let url0 = carrier_url(doc, carrier)
   if url0 == "" {
     return false
@@ -404,7 +419,8 @@ fn hx_perform_node(doc : @dom.Document, carrier : Int) -> Bool {
     None => false
   }
   let method = if is_post { "POST" } else { "GET" }
-  let mut form = @hx.form_encode(doc)
+  let f_root = form_scope_root(doc, carrier, from_node)
+  let mut form = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
   // hx-vals：JSON 对象，编码为额外表单字段（GET 拼 query / POST 拼 body）。
   match doc.get_attr(carrier, "hx-vals") {
     Some(v) => {
@@ -500,10 +516,10 @@ pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
         let url = carrier_url(doc, carrier)
         let is_http = (url.length() >= 7 && url[0:7].to_string() == "http://") || (url.length() >= 8 && url[0:8].to_string() == "https://")
         if hx_interactive.val && is_http {
-          let _ = hx_every_start(doc, carrier)
+          let _ = hx_every_start(doc, carrier, from_node=hit)
           return false
         }
-        return hx_perform_node(doc, carrier)
+        return hx_perform_node(doc, carrier, from_node=hit)
       }
       return false
     }
@@ -530,12 +546,13 @@ let hx_interactive : Ref[Bool] = { val: false }
 
 pub fn set_hx_interactive(v : Bool) -> Unit { hx_interactive.val = v }
 
-fn hx_every_parts(doc : @dom.Document, carrier : Int) -> (String, String, String, Array[(String, String)], Int, Int)? {
+fn hx_every_parts(doc : @dom.Document, carrier : Int, from_node : Int) -> (String, String, String, Array[(String, String)], Int, Int)? {
   let url0 = carrier_url(doc, carrier)
   if url0 == "" { return None }
   let is_post = match doc.get_attr(carrier, "hx-post") { Some(v) => v != ""; None => false }
   let method = if is_post { "POST" } else { "GET" }
-  let mut form = @hx.form_encode(doc)
+  let f_root = form_scope_root(doc, carrier, from_node)
+  let mut form = if f_root >= 0 { @hx.form_encode_from(doc, f_root) } else { @hx.form_encode(doc) }
   match doc.get_attr(carrier, "hx-vals") {
     Some(v) => match @hx.parse_json_object(v) {
       Some(kvs) => for (k, vv) in kvs {
@@ -595,8 +612,8 @@ fn hx_every_open(job : HxEveryJob) -> HxEveryJob? {
   }
 }
 
-fn hx_every_start(doc : @dom.Document, carrier : Int) -> Bool {
-  match hx_every_parts(doc, carrier) {
+fn hx_every_start(doc : @dom.Document, carrier : Int, from_node? : Int = -1) -> Bool {
+  match hx_every_parts(doc, carrier, from_node) {
     Some((url, method, body, headers, target, mode)) => {
       let job : HxEveryJob = { carrier, url, method, body, headers, target, mode, fd: 0, buf: [], hops: 0 }
       match hx_every_open(job) {
@@ -866,13 +883,13 @@ pub fn reset_for_reload() -> Unit {
 }
 
 /// Enter 提交指定载体（不受 hx-trigger 是否含 click 限制，原生 Enter 提交语义）。
-pub fn hx_perform_submit(doc : @dom.Document, carrier : Int) -> Bool {
+pub fn hx_perform_submit(doc : @dom.Document, carrier : Int, from_node? : Int = -1) -> Bool {
   if carrier < 0 || !doc.is_attached(carrier) { return false }
   let url = carrier_url(doc, carrier)
   if url == "" { return false }
   if hx_interactive.val && (url.has_prefix("http://") || url.has_prefix("https://")) {
-    let _ = hx_every_start(doc, carrier)
+    let _ = hx_every_start(doc, carrier, from_node=from_node)
     return false
   }
-  hx_perform_node(doc, carrier)
+  hx_perform_node(doc, carrier, from_node=from_node)
 }

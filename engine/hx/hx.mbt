@@ -337,6 +337,22 @@ fn form_walk(doc : @dom.Document, node : Int, parts : Array[String]) -> Unit {
   }
 }
 
+/// 收集指定根节点子树内的表单字段（htmx `<form>` 提交作用域）。
+pub fn form_encode_from(doc : @dom.Document, root : Int) -> String {
+  let parts : Array[String] = []
+  if root >= 0 { form_walk(doc, root, parts) }
+  parts.join("&")
+}
+
+pub fn find_form_ancestor(doc : @dom.Document, node : Int) -> Int {
+  let mut cur = node
+  while cur >= 0 && doc.is_element(cur) {
+    if doc.tag(cur) == "form" { return cur }
+    cur = doc.parent(cur)
+  }
+  -1
+}
+
 /// 收集文档内所有 input/textarea（树序；C99 口径：整文档表单值；name=value&...）。
 pub fn form_encode(doc : @dom.Document) -> String {
   let parts : Array[String] = []

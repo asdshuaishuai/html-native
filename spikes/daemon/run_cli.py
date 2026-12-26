@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hn_cli.py subset e2e against daemon.py."""
-import hashlib, json, os, subprocess, sys, time
+import hashlib, json, os, socket, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
 OUT = "spikes/daemon/out"; os.makedirs(OUT, exist_ok=True)
@@ -8,9 +8,17 @@ sock = os.path.join(OUT, "cli.sock")
 try: os.unlink(sock)
 except FileNotFoundError: pass
 daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
-for _ in range(60):
-    if os.path.exists(sock): break
-    time.sleep(0.1)
+import atexit as _atexit
+def _hn_atexit_guard():
+    try:
+        if daemon.poll() is None: daemon.kill(); daemon.wait(timeout=2)
+    except Exception: pass
+_atexit.register(_hn_atexit_guard)
+for _ in range(200):
+    try:
+        _cs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); _cs.connect(sock); _cs.close(); break
+    except OSError:
+        time.sleep(0.05)
 PASS = FAIL = 0
 def check(name, cond):
     global PASS, FAIL

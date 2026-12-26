@@ -646,7 +646,7 @@ fn main {
                   continue
                 }
                 let sub_carrier = find_form_submit_carrier(doc, focused)
-                let s_ok = if sub_carrier >= 0 { hx_perform_submit(doc, sub_carrier) } else { false }
+                let s_ok = if sub_carrier >= 0 { hx_perform_submit(doc, sub_carrier, from_node=focused) } else { false }
                 if s_ok {
                   publish_dom_text(doc)
                   publish_dom_values(doc)

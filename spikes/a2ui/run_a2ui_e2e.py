@@ -15,10 +15,20 @@ sock = os.path.join(OUT, "a2ui.sock")
 try: os.unlink(sock)
 except FileNotFoundError: pass
 daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT)
-for _ in range(60):
-    if os.path.exists(sock): break
-    time.sleep(0.1)
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
+import atexit as _atexit
+def _hn_atexit_guard():
+    try:
+        if daemon.poll() is None: daemon.kill(); daemon.wait(timeout=2)
+    except Exception: pass
+_atexit.register(_hn_atexit_guard)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+for _ in range(200):
+    try:
+        s.connect(sock); break
+    except OSError:
+        time.sleep(0.05)
+else:
+    raise RuntimeError("daemon socket connect timeout: " + sock)
 f = s.makefile("rwb", buffering=0)
 def call(o):
     f.write((json.dumps(o) + "\n").encode()); line = f.readline()

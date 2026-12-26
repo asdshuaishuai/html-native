@@ -12,9 +12,17 @@ subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-ke
                 "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"],
                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples", "--tls-cert", cert, "--tls-key", key], cwd=ROOT)
-for _ in range(60):
-    if os.path.exists(sock): break
-    time.sleep(0.1)
+import atexit as _atexit
+def _hn_atexit_guard():
+    try:
+        if daemon.poll() is None: daemon.kill(); daemon.wait(timeout=2)
+    except Exception: pass
+_atexit.register(_hn_atexit_guard)
+for _ in range(200):
+    try:
+        _cs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); _cs.connect(sock); _cs.close(); break
+    except OSError:
+        time.sleep(0.05)
 PASS = FAIL = 0
 def check(name, cond):
     global PASS, FAIL

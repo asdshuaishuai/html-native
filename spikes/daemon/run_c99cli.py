@@ -4,7 +4,7 @@
 Uses an isolated HOME so the C99 CLI's fixed default socket path
 (~/.html-native/hn-daemon.sock) points at our daemon.
 """
-import json, os, shutil, subprocess, sys, time
+import json, os, socket, shutil, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
 # dist/ is gitignored: build the C CLI from tracked source tools/hn_cli.c when no binary is provided.
@@ -18,9 +18,17 @@ os.makedirs(os.path.join(OUT, ".html-native"), exist_ok=True)
 sock = os.path.join(OUT, ".html-native", "hn-daemon.sock")
 env = dict(os.environ, HOME=os.path.abspath(OUT))
 daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples"], cwd=ROOT, env=env)
-for _ in range(60):
-    if os.path.exists(sock): break
-    time.sleep(0.1)
+import atexit as _atexit
+def _hn_atexit_guard():
+    try:
+        if daemon.poll() is None: daemon.kill(); daemon.wait(timeout=2)
+    except Exception: pass
+_atexit.register(_hn_atexit_guard)
+for _ in range(200):
+    try:
+        _cs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); _cs.connect(sock); _cs.close(); break
+    except OSError:
+        time.sleep(0.05)
 PASS = FAIL = 0
 def check(name, cond):
     global PASS, FAIL

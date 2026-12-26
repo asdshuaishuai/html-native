@@ -8,6 +8,12 @@ sock = os.path.join(OUT, "auth.sock")
 try: os.unlink(sock)
 except FileNotFoundError: pass
 daemon = subprocess.Popen([sys.executable, "spikes/daemon/daemon.py", "--socket", sock, "--app-root", "examples", "--token", "s3cret"], cwd=ROOT)
+import atexit as _atexit
+def _hn_atexit_guard():
+    try:
+        if daemon.poll() is None: daemon.kill(); daemon.wait(timeout=2)
+    except Exception: pass
+_atexit.register(_hn_atexit_guard)
 for _ in range(60):
     if os.path.exists(sock): break
     time.sleep(0.1)

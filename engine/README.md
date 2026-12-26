@@ -196,6 +196,12 @@
 - **截图时序修复（`pending_shot`）**：修复 daemon 模式下 `event` 返回后立即 `shot` 截到重绘前旧帧的问题——当 `shot` 到达时若刚有事件被消费（脏帧尚未 `present`），host 暂挂该截图请求，等下一次 `frame.present` 写屏后写出最新帧再回包（200ms 无重绘超时兜底写当前帧，不死等）。
 - 验证：`spikes/interaction/run_select_popup_e2e.py`（7/7，已纳入 `verify_all.sh`），含像素级高亮条显隐与红框显隐断言。
 
+## `hx` 表单参数作用域隔离（按 `<form>` 子树收集，2026-12-26）
+
+- 提交 `<form>` 本身或点击表单内提交按钮触发 `hx-get`/`hx-post` 时，编码的表单字段**只收集该 `<form>` 子树**内的成功控件（有 `name`、非 `disabled`、checkbox/radio 需勾选、`button/submit/reset` 类按钮不编码进 body），同一页面上的其它表单字段不会再串进请求。
+- 同步请求路径（`hx_perform_node`）与交互模式下的异步 HTTP job 路径（`hx_every_parts`）共用同一套 `form_scope_root` 作用域判定；非表单容器（如 `<div hx-post>` 无 `<form>` 祖先）保持整页编码的旧行为兼容。
+- 验证：`spikes/hx/run_form_scope_e2e.py`（6/6，已纳入 `verify_all.sh`），通过本地临时 HTTP 服务捕获真实请求 query 断言双表单字段互不串扰、未勾选与 disabled 字段排除（探针显式以宿主 `--allow-host 127.0.0.1` 授权回环出站网络）。
+
 ## `hx-trigger` 默认值按 htmx 规范对齐（2026-12-26）
 
 - 未显式声明 `hx-trigger` 时按元素类型取原生默认触发器（对齐 htmx）：

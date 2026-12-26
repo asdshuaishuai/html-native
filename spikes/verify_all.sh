@@ -25,6 +25,7 @@ echo "== regressions =="
 run window_e2e bash spikes/window/run_e2e.sh --no-build
 run hx_e2e bash spikes/hx/run_e2e.sh --no-build
 run default_triggers_e2e python3 spikes/hx/run_default_triggers_e2e.py
+run form_scope_e2e python3 spikes/hx/run_form_scope_e2e.py
 run net_e2e bash spikes/net/run_e2e.sh
 run host_policy_unit bash spikes/security/run_host_policy_test.sh
 run sandbox_limits python3 spikes/security/run_sandbox_limits.py
