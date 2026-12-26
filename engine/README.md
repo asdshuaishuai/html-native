@@ -196,6 +196,14 @@
 - **截图时序修复（`pending_shot`）**：修复 daemon 模式下 `event` 返回后立即 `shot` 截到重绘前旧帧的问题——当 `shot` 到达时若刚有事件被消费（脏帧尚未 `present`），host 暂挂该截图请求，等下一次 `frame.present` 写屏后写出最新帧再回包（200ms 无重绘超时兜底写当前帧，不死等）。
 - 验证：`spikes/interaction/run_select_popup_e2e.py`（7/7，已纳入 `verify_all.sh`），含像素级高亮条显隐与红框显隐断言。
 
+## `hx-trigger` 默认值按 htmx 规范对齐（2026-12-26）
+
+- 未显式声明 `hx-trigger` 时按元素类型取原生默认触发器（对齐 htmx）：
+  - **`<form>`**：默认 `submit`（点击表单内部任意区域或勾选 checkbox 不再误触发整个表单的 hx 请求；点击表单内 `type="submit"` 或缺省 `type` 的 `<button>`、或 `<input type="submit">` 时提交整个表单参数）；
+  - **`<input>` / `<select>` / `<textarea>`**：默认 `change`（如 `<select hx-get="...">` 不写 `hx-trigger` 即可在选项变化时直接发起请求，鼠标点选与键盘上下切换 option 均触发）；
+  - **按钮及其它元素**：默认 `click` 保持不变；显式 `hx-trigger` 声明优先于默认值。
+- 验证：`spikes/hx/run_default_triggers_e2e.py`（4/4，已纳入 `verify_all.sh`）与既有 `hx_e2e`（69/69）全部通过。
+
 ## 原生表单 `type="reset"` 重置（2026-12-25）
 
 - 支持 `<button type="reset">` 和 `<input type="reset">`：点击后把所属 `<form>` 内所有表单控件恢复为 **HTML 声明的初始默认值**（`input` 的初始 `value` 与 `checked`、`textarea` 初始文本、`option` 初始 `selected`），并清除这些控件的 `required`/`pattern` 校验失败红框。

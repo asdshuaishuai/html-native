@@ -496,7 +496,7 @@ pub fn hx_click_trigger(doc : @dom.Document, hit : Int) -> Bool {
   let carriers = @hx.scan(doc)
   for c in carriers {
     if c.node == carrier {
-      if c.click {
+      if c.click || (c.submit_event && @hx.is_submit_button(doc, hit)) {
         let url = carrier_url(doc, carrier)
         let is_http = (url.length() >= 7 && url[0:7].to_string() == "http://") || (url.length() >= 8 && url[0:8].to_string() == "https://")
         if hx_interactive.val && is_http {

@@ -17,6 +17,7 @@ pub(all) struct HxCarrier {
   every_ms : Int
   input_event : Bool
   change_event : Bool
+  submit_event : Bool
 }
 
 pub fn swap_mode(s : String) -> Int {
@@ -60,9 +61,8 @@ pub fn parse_trigger(trigger : String) -> (Bool, Bool, Int) {
     let tk = toks[i].trim().to_owned()
     if tk == "load" {
       load = true
-    } else if tk == "click" || tk == "submit" || tk == "change" || tk == "input" {
-      // M3 首版：click/submit 都按点击处理；change/input 未实现事件源
-      if tk == "click" || tk == "submit" {
+    } else if tk == "click" || tk == "change" || tk == "input" {
+      if tk == "click" {
         click = true
       }
     } else if tk == "every" {
@@ -144,18 +144,24 @@ pub fn scan(doc : @dom.Document) -> Array[HxCarrier] {
     let target = match doc.get_attr(id, "hx-target") { Some(v) => v; None => "" }
     let swap = match doc.get_attr(id, "hx-swap") { Some(v) => swap_mode(v); None => SWAP_INNER }
     let trig = match doc.get_attr(id, "hx-trigger") { Some(v) => v; None => "" }
-    let (load, click, every) = parse_trigger(trig)
+    let (load0, click0, every) = parse_trigger(trig)
+    let tag_l = doc.tag(id)
+    // htmx 默认触发器规范：未显式声明 hx-trigger 时，<form> 默认 submit，input/select/textarea 默认 change，其余默认 click。
+    let def_is_form = trig == "" && tag_l == "form"
+    let def_is_field = trig == "" && (tag_l == "input" || tag_l == "select" || tag_l == "textarea")
+    let click = if def_is_form || def_is_field { false } else { click0 }
     out.push({
       node: id,
       method: if post { "POST" } else { "GET" },
       url,
       target,
       swap,
-      load,
+      load: load0,
       click,
       every_ms: every,
       input_event: trig_has_token(trig, "input"),
-      change_event: trig_has_token(trig, "change"),
+      change_event: if def_is_field { true } else { trig_has_token(trig, "change") },
+      submit_event: if def_is_form { true } else { trig_has_token(trig, "submit") },
     })
   }
   out
@@ -512,11 +518,31 @@ pub fn find_event_carrier(doc : @dom.Document, node : Int, kind : String) -> Int
       let has_url = (match doc.get_attr(cur, "hx-get") { Some(v) => v != ""; None => false }) ||
         (match doc.get_attr(cur, "hx-post") { Some(v) => v != ""; None => false })
       if has_url {
-        let trig = match doc.get_attr(cur, "hx-trigger") { Some(v) => v; None => "click" }
+        let tag_c = doc.tag(cur)
+        let def_t = if tag_c == "input" || tag_c == "select" || tag_c == "textarea" { "change" } else if tag_c == "form" { "submit" } else { "click" }
+        let trig = match doc.get_attr(cur, "hx-trigger") { Some(v) => v; None => def_t }
         if trig_has_token(trig, kind) { return cur }
       }
     }
     cur = doc.parent(cur)
   }
   -1
+}
+
+/// 是否为提交按钮（沿祖先找 button[type=submit] 或无 type 的 button，或 input[type=submit]）。
+pub fn is_submit_button(doc : @dom.Document, node : Int) -> Bool {
+  let mut cur = node
+  while cur >= 0 && doc.is_element(cur) {
+    let t = doc.tag(cur)
+    if t == "button" {
+      let ty = match doc.get_attr(cur, "type") { Some(v) => v.trim().to_lower().to_owned(); None => "submit".to_string() }
+      return ty == "submit" || ty == ""
+    }
+    if t == "input" {
+      let ty = match doc.get_attr(cur, "type") { Some(v) => v.trim().to_lower().to_owned(); None => "text".to_string() }
+      return ty == "submit"
+    }
+    cur = doc.parent(cur)
+  }
+  false
 }

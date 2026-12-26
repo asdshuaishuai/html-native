@@ -739,6 +739,10 @@ fn main {
                     j += 1
                   }
                   log_str("select: index=" + next.to_string())
+                  if hx_event_trigger(doc, focused, "change") {
+                    publish_dom_text(doc)
+                    publish_dom_values(doc)
+                  }
                   dirty = true
                 }
               }
