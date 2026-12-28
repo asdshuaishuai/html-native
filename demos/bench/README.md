@@ -16,6 +16,6 @@
 
 ## 典型页冷启动与全帧门限（env 覆盖）
 
-- `run_typical.sh`：典型页 `examples/inline-flow.html` 首帧 paint ≤25ms（`TYPICAL_PAINT_LIMIT_MS` 可覆盖，默认 25）。
+- `run_typical.sh`：典型页 `examples/inline-flow.html` 首帧 paint ≤25ms（`TYPICAL_PAINT_LIMIT_MS` 可覆盖，默认 25）；已纳入 `verify_all.sh` 与 `switch_gate.sh`。
 - `run_fullframe_bench.sh`：2000 卡交互全帧（style+layout+paint+present）P95 ≤25ms（`FULLFRAME_P95_LIMIT_MS` 可覆盖，默认 25）。
 - 本地默认值保持严格；GitHub Actions 的 macOS runner 较慢，工作流在 job 级把两者放宽到 80ms，其余门禁不变。
