@@ -33,7 +33,7 @@ else
   echo "  ok   text-aware core parity gate (non-core image-lab FAIL/strict pixel parity tracked separately)"
 fi
 
-echo "== 3. performance: steady paint <=16.67ms & typical paint <=25ms (continuity) + full-pipeline P95 <=40ms (hard gate) =="
+echo "== 3. performance: steady paint <=16.67ms & typical paint <=25ms (TYPICAL_PAINT_LIMIT_MS override) + full-pipeline P95 <=25ms (FULLFRAME_P95_LIMIT_MS override) =="
 if bash demos/bench/run_typical.sh >/tmp/hn_switch_typical.log 2>&1 && bash demos/bench/run_bench.sh >/tmp/hn_switch_bench.log 2>&1; then
   echo "  ok   steady paint + typical paint budgets ($(grep -E 'typical inline-flow' /tmp/hn_switch_typical.log | tail -1); $(grep -E 'bench:' /tmp/hn_switch_bench.log | tail -1))"
 else
