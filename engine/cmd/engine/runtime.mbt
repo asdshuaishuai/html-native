@@ -111,12 +111,17 @@ fn window_desc(m : @html.Manifest, def_w : Int, def_h : Int) -> (String, Int, In
   if surf == "popup" || surf == "layer" { flags = flags | 0x40 }
   let pres = mget(m, "hn-presence")
   if pres == "app" || (surf == "window" && pres != "ghost") { flags = flags | 0x80 }
+  let activate_meta = mget(m, "hn-activate")
   if truthy_default(mget(m, "hn-glass"), false) {
     flags = flags | 0x200 | 0x2 | 0x1
     let gm = mget(m, "hn-glass-material")
     let mi = if gm == "sidebar" { 1 } else if gm == "hud" { 2 } else if gm == "under-window" { 3 } else { 0 }
     flags = flags | (mi << 12)
+    // 无感出现：玻璃窗默认 NSPanel 非激活形态——不激活 App、不抢键盘焦点、不动鼠标指针，
+    // 只 orderFrontRegardless 浮在桌面上；需要交互输入焦点时显式声明 hn-activate="1"。
+    if !truthy_default(activate_meta, false) { flags = flags | 0x40 }
   }
+  if activate_meta == "0" { flags = flags | 0x40 }
   if mget(m, "hn-reveal") == "none" { flags = flags | 0x100 }
   (title, w, h, flags, x, y)
 }

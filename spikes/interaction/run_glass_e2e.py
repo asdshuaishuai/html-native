@@ -5,7 +5,7 @@
 - UI inside frosted view still receives clicks (hx-get updates DOM text);
 - real desktop screencapture shows rounded transparent corners differing from glass interior.
 """
-import json, os, socket, subprocess, sys, time
+import json, os, re, socket, subprocess, sys, time
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
@@ -83,6 +83,77 @@ p = subprocess.run(["host/build/hn-host", "--page", "demos/glass.html", "--app-r
                    capture_output=True, text=True, timeout=30)
 check("host log confirms NSVisualEffectView glass surface with cornerRadius created",
       "glass surface enabled (NSVisualEffectView material=" in p.stderr, p.stderr[-400:])
+
+# ---- Non-intrusive (无感) appearance: glass window must not steal focus/keyboard ----
+check("glass window opens as nonactivating NSPanel surface (no app activation)",
+      "created nonactivating NSPanel surface" in p.stderr, p.stderr[-400:])
+check("glass window open state: visible=1, key=0, active=0 (did not become key or activate app)",
+      "visible=1 key=0 active=0" in p.stderr,
+      [l for l in p.stderr.splitlines() if "[hn_window] open" in l][:2])
+
+
+def front_app_name():
+    try:
+        front = subprocess.check_output(["lsappinfo", "front"], text=True).strip().splitlines()[0].strip()
+        info = subprocess.check_output(["lsappinfo", "info", "-only", "name", front], text=True)
+        mm = re.search(r'"([^"]+)"', info)
+        return mm.group(1) if mm else None
+    except Exception:
+        return None
+
+
+ev_ni = os.path.join(TMP, "ni.events")
+open(ev_ni, "w").write("wait 800\nclose\n")
+before_front = front_app_name()
+pn = subprocess.Popen(["host/build/hn-host", "--page", "demos/glass.html", "--app-root", "demos",
+                       "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--window",
+                       "--events", ev_ni, "--out", os.path.join(TMP, "ni.png"), "--width", "640", "--height", "400"],
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+time.sleep(0.45)
+during_front = front_app_name()
+_, err_ni = pn.communicate(timeout=25)
+after_front = front_app_name()
+check("frontmost app stays unchanged while glass window appears (before == during == after)",
+      before_front is not None and before_front == during_front == after_front,
+      (before_front, during_front, after_front))
+
+# ---- Cursor-avoid placement: an auto-positioned nonactivating window must not appear under the pointer ----
+try:
+    import Quartz
+except Exception:
+    Quartz = None
+if Quartz is not None and sys.platform == "darwin":
+    prev_mouse = Quartz.NSEvent.mouseLocation()
+    av_html = os.path.join(TMP, "glass_avoid.html")
+    open(av_html, "w").write('<html><head><meta charset="utf-8"><meta name="hn-glass" content="1">'
+                             '<meta name="hn-window" content="640x400@100,100"></head><body style="padding:20px">avoid cursor</body></html>')
+    try:
+        # CG coords (top-left origin): point (420,300) lies inside the 640x400 window placed at (100,100).
+        Quartz.CGWarpMouseCursorPosition((420, 300))
+        time.sleep(0.15)
+        p_av = subprocess.run(["host/build/hn-host", "--page", av_html, "--app-root", TMP,
+                               "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--window",
+                               "--events", ev_file, "--out", os.path.join(TMP, "avoid.png"),
+                               "--width", "640", "--height", "400"],
+                              capture_output=True, text=True, timeout=30)
+        check("glass window repositions away when it would appear under the mouse cursor",
+              "repositioned to avoid covering mouse cursor" in p_av.stderr, p_av.stderr[-500:])
+    finally:
+        try:
+            Quartz.CGWarpMouseCursorPosition((prev_mouse.x, prev_mouse.y))
+        except Exception:
+            pass
+
+# Explicit opt-out: hn-activate="1" restores the normal activating glass window path.
+act_html = os.path.join(TMP, "glass_activate.html")
+open(act_html, "w").write('<html><head><meta charset="utf-8"><meta name="hn-glass" content="1"><meta name="hn-activate" content="1"></head><body style="padding:20px"><button>Act</button></body></html>')
+p_act = subprocess.run(["host/build/hn-host", "--page", act_html, "--app-root", TMP,
+                        "--wasm", "engine/_build/wasm/release/build/cmd/engine/engine.wasm", "--window",
+                        "--events", ev_file, "--out", os.path.join(TMP, "act.png"), "--width", "320", "--height", "160"],
+                       capture_output=True, text=True, timeout=30)
+check("hn-activate=1 opts glass window back into normal activating path (no NSPanel)",
+      "nonactivating NSPanel surface" not in p_act.stderr and "glass surface enabled" in p_act.stderr,
+      p_act.stderr[-400:])
 # Verify UA default button corner radius is softer (button box corner shows non-button background)
 ua_html = os.path.join(TMP, "ua_btn.html")
 ua_png = os.path.join(TMP, "ua_btn.png")

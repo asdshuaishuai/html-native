@@ -894,6 +894,28 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
                                                o);
   }
 
+  /* 无感窗口（nonactivating NSPanel / hn-glass）：若出现位置正好盖在鼠标指针上，
+     先挪到指针下方（可见区不足则上方），避免窗口出现瞬间截获用户正要点的鼠标事件。
+     这里统一用 Cocoa 全局坐标（左下原点）：NSEvent.mouseLocation 与 NSWindow.frame 同一坐标系。 */
+  if (flags & HN_WIN_FLAG_NONACTIVATING) {
+    CGPoint ml = MSG0(CGPoint, hn_cls("NSEvent"), "mouseLocation");
+    CGRect fr = MSG0(CGRect, win, "frame");
+    if (ml.x >= fr.origin.x && ml.x < fr.origin.x + fr.size.width &&
+        ml.y >= fr.origin.y && ml.y < fr.origin.y + fr.size.height) {
+      CGRect sf = { {0, 0}, {0, 0} };
+      id scr = MSG0(id, hn_cls("NSScreen"), "mainScreen");
+      if (scr) sf = MSG0(CGRect, scr, "visibleFrame");
+      if (sf.size.height <= 0) { sf.origin.x = 0; sf.origin.y = 0; sf.size.width = 100000; sf.size.height = 100000; }
+      double ny = ml.y - fr.size.height - 24.0;           /* window below the pointer */
+      if (ny < sf.origin.y) ny = ml.y + 24.0;              /* not enough room below -> above */
+      if (ny < sf.origin.y) ny = sf.origin.y;
+      CGPoint o = {fr.origin.x, ny};
+      ((void (*)(id, SEL, CGPoint))objc_msgSend)(win, hn_sel("setFrameOrigin:"), o);
+      fprintf(stderr, "[hn:os] window: repositioned to avoid covering mouse cursor (y %.0f -> %.0f)\n",
+              (double)fr.origin.y, ny);
+    }
+  }
+
   /* Dock presence policy: ghost/default popup stays accessory (no Dock); hn-presence=app or hn-surface=window gets Dock. */
   g_dock_policy_val = (flags & HN_WIN_FLAG_DOCK_APP) ? 0 : 1;
   MSGI(void, g.app, "setActivationPolicy:", g_dock_policy_val);
@@ -936,12 +958,13 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
 
   int visible = (int)MSG0(signed char, win, "isVisible");
   int key = (int)MSG0(signed char, win, "isKeyWindow");
+  int active = (int)MSG0(signed char, g.app, "isActive");
   long wnum = ((long (*)(id, SEL))objc_msgSend)(win, hn_sel("windowNumber"));
   fprintf(stderr,
           "[hn_window] open title=\"%s\" content=%dx%d flags=0x%02x style=%lu "
-          "visible=%d key=%d number=%ld\n",
+          "visible=%d key=%d active=%d number=%ld\n",
           title ? title : "hn", aw, ah, (unsigned)flags, style, visible, key,
-          wnum);
+          active, wnum);
   fflush(stderr);
   hn_pool_pop(pool);
   return 0;
