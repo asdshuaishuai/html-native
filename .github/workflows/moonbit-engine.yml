@@ -97,7 +97,7 @@ jobs:
       - name: Install system dependencies (Wasmtime, libpng, OpenSSL)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl libpng-dev libssl-dev
+          sudo apt-get install -y build-essential curl libpng-dev libssl-dev openssl
           curl -L https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz -o /tmp/wt.tar.xz
           sudo mkdir -p /opt/wasmtime
           sudo tar -xf /tmp/wt.tar.xz -C /opt/wasmtime --strip-components=1
@@ -121,7 +121,30 @@ jobs:
           (cd engine && moon build --target wasm --release)
           (cd engine && moon test --target native)
 
-      - name: Run Python A2UI unit checks & HTTP parser tests (no X11 required)
+      - name: Install Python test deps
         run: |
           python3 -m py_compile spikes/daemon/daemon.py spikes/a2ui/a2ui_adapter.py
           python3 -c "import PIL, numpy" 2>/dev/null || pip install --quiet pillow numpy || true
+
+      - name: Headless portability suites (A2UI v0.9.1 + daemon protocol + security, stub host)
+        # host/build.sh on Linux built host/build/hn-host with the portable stub window/text/OS
+        # backends. These suites need no window/GPU: A2UI adapter & catalog/checks, daemon
+        # JSON-lines protocol (incl. headless render/shot hashes), auth/policy/peer/sign/TLS.
+        # Window-dependent suites stay in the macOS job (verify_all.sh).
+        run: |
+          set -e
+          for t in \
+            spikes/a2ui/run_a2ui_e2e.py \
+            spikes/a2ui/run_a2ui_catalog_e2e.py \
+            spikes/a2ui/run_a2ui_checks_e2e.py \
+            spikes/daemon/run_e2e.py \
+            spikes/daemon/run_multi.py \
+            spikes/daemon/run_cli.py \
+            spikes/daemon/run_auth.py \
+            spikes/daemon/run_policy.py \
+            spikes/daemon/run_peer.py \
+            spikes/daemon/run_sign.py \
+            spikes/daemon/run_tls.py; do
+            echo "== $t =="
+            python3 "$t"
+          done
