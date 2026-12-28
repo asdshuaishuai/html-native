@@ -1098,7 +1098,7 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       if (json_field_str(line, "text", ktxt, sizeof(ktxt)) && ktxt[0]) {
         snprintf((char *)ev.text, sizeof(ev.text), "%s", ktxt);
         ev.text_len = (int32_t)strlen((char *)ev.text);
-      } else if (keyname && strlen(keyname) == 1) {
+      } else if (strlen(keyname) == 1) {
         char c = (char)keyname[0];
         if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
         ev.text[0] = (uint8_t)c; ev.text[1] = 0; ev.text_len = 1;
@@ -2766,7 +2766,6 @@ static wasm_trap_t *cb_text_shape(void *env, wasmtime_caller_t *caller,
   (void)env;
   (void)nargs;
   (void)nresults;
-  hn_host_t *st = (hn_host_t *)env;
   uint8_t *base = NULL;
   size_t mem_size = 0;
   results[0].kind = WASMTIME_I32;

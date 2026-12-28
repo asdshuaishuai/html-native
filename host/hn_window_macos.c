@@ -850,7 +850,7 @@ int hn_window_open(const char *title, int32_t width, int32_t height,
     if (mi == 1) mat = 7;        /* Sidebar */
     else if (mi == 2) mat = 13;  /* HUDWindow */
     else if (mi == 3) mat = 21;  /* UnderWindowBackground */
-    Class veCls = hn_cls("NSVisualEffectView");
+    Class veCls = (Class)hn_cls("NSVisualEffectView");
     id vev = MSG0(id, veCls, "alloc");
     CGRect cb = { {0, 0}, { (double)width, (double)height } };
     vev = ((id(*)(id, SEL, CGRect))objc_msgSend)(vev, hn_sel("initWithFrame:"), cb);
