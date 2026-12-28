@@ -16,6 +16,9 @@
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <sys/resource.h>
 
 extern int sysctlbyname(const char *, void *, size_t *, const void *, size_t);
 
@@ -135,4 +138,20 @@ int hn_os_notify(const char *title, const char *text) {
   }
   if (pid < 0) return 0;
   return 1;
+}
+
+int hn_os_self_exe_path(char *out, size_t cap) {
+  char exe[PATH_MAX];
+  uint32_t sz = (uint32_t)sizeof(exe);
+  if (_NSGetExecutablePath(exe, &sz) != 0) return 0;
+  char real[PATH_MAX];
+  if (!realpath(exe, real)) return 0;
+  snprintf(out, cap, "%s", real);
+  return 1;
+}
+
+size_t hn_os_rss_kb(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  return (size_t)ru.ru_maxrss / 1024; /* macOS reports bytes */
 }

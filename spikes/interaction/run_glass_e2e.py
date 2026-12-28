@@ -32,6 +32,26 @@ def check(name, cond, got=None):
     else: FAIL += 1; print("  FAIL", name, "got=", got)
 
 try:
+    # Deterministic backdrop: a full-screen solid-green window behind the glass window, so rounded
+    # corner cut-out and frosted blur can be verified regardless of wallpaper or other windows.
+    try:
+        from AppKit import NSScreen as _NS
+        _fr = _NS.mainScreen().frame()
+        scr_w, scr_h = int(_fr.size.width), int(_fr.size.height)
+    except Exception:
+        try:
+            import Quartz as _Q
+            _did = _Q.CGMainDisplayID()
+            scr_w, scr_h = int(_Q.CGDisplayPixelsWide(_did)), int(_Q.CGDisplayPixelsHigh(_did))
+        except Exception:
+            scr_w, scr_h = 3440, 1440
+    bg_html = os.path.join(TMP, "backdrop.html")
+    open(bg_html, "w").write(
+        '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="hn-window" content="%dx%d@0,0">'
+        '</head><body style="margin:0;width:100%%;height:100%%;background:#00e000"></body></html>' % (scr_w, scr_h))
+    call({"op": "open", "id": "bg", "path": bg_html, "w": scr_w, "h": scr_h, "window": 1})
+    time.sleep(0.8)
+
     r = call({"op": "open", "id": "g", "path": "demos/glass.html", "w": 640, "h": 400, "window": 1})
     check("glass window opens via daemon", r and r.get("ok") and r.get("pid"), r)
     pid = r.get("pid") if r else 0
@@ -56,19 +76,29 @@ try:
     tx = call({"op": "text", "id": "g", "element": "host_txt"})
     check("button inside glass window receives click and hx updates text", tx and tx.get("text") and "点击按钮获取" not in tx["text"], tx)
 
-    # Real desktop screen capture to verify rounded outer corners cut out to desktop
+    # Deterministic desktop capture: the glass window sits over the full-screen green backdrop.
+    # Rounded corners must cut through to the green background; the frosted interior must be glass-tinted.
     wx, wy = st.get("win_x", -1), st.get("win_y", -1)
+    margin = 8 if wx >= 8 and wy >= 8 else 0
+    x0, y0 = wx - margin, wy - margin
+    cw, chs = 640 + 2 * margin, 400 + 2 * margin
     scr = os.path.join(TMP, "desktop.png")
-    subprocess.run(["screencapture", "-x", f"-R{wx},{wy},640,400", scr], check=True)
+    subprocess.run(["screencapture", "-x", f"-R{x0},{y0},{cw},{chs}", scr], check=True)
     im_d = Image.open(scr).convert("RGB")
-    interior = im_d.getpixel((w - 30, h - 25))
-    corners_rgb = [im_d.getpixel((1, 1)), im_d.getpixel((w - 2, 1)), im_d.getpixel((1, h - 2)), im_d.getpixel((w - 2, h - 2))]
-    def dist(a, b): return sum(abs(a[i] - b[i]) for i in range(3))
-    check("desktop capture corners (outside rounded corner radius) differ from frosted glass interior",
-          all(dist(c, interior) > 18 for c in corners_rgb), (corners_rgb, interior))
+    cpts = [(margin + 1, margin + 1), (margin + 640 - 2, margin + 1),
+            (margin + 1, margin + 400 - 2), (margin + 640 - 2, margin + 400 - 2)]
+    corners_rgb = [im_d.getpixel(p) for p in cpts]
+    center_rgb = im_d.getpixel((margin + 640 // 2, margin + 400 // 2))
+    def is_green(c): return c[1] > 150 and c[1] - c[0] > 80 and c[1] - c[2] > 80
+    check("desktop capture: rounded corner pixels cut through to green backdrop behind (corners rounded)",
+          all(is_green(c) for c in corners_rgb), corners_rgb)
+    check("desktop capture: frosted glass interior is glass-tinted (not raw green backdrop)",
+          not is_green(center_rgb), center_rgb)
 finally:
     try:
         call({"op": "close", "id": "g"})
+        try: call({"op": "close", "id": "bg"})
+        except Exception: pass
         f.close(); s.close()
         dp.terminate(); dp.wait(timeout=3)
     except Exception:

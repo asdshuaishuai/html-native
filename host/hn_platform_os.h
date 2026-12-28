@@ -42,6 +42,13 @@ int hn_os_open_url(const char *url);
 /* Show a desktop notification. Returns 1 if dispatched. */
 int hn_os_notify(const char *title, const char *text);
 
+/* Resolve the current executable's real path into `out` (NUL-terminated).
+ * Returns 1 on success. Used to locate bundled wasm/fonts relative to the exe. */
+int hn_os_self_exe_path(char *out, size_t cap);
+
+/* Peak resident set size in KiB; 0 when unavailable. */
+size_t hn_os_rss_kb(void);
+
 #ifdef __cplusplus
 }
 #endif

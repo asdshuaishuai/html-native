@@ -81,10 +81,6 @@
 #include "hn_text.h"
 #include "hn_platform_os.h"
 
-#ifdef __APPLE__
-#include <crt_externs.h>
-#include <mach-o/dyld.h>
-#endif
 
 #define HN_DEFAULT_WIDTH 960
 #define HN_DEFAULT_HEIGHT 600
@@ -360,21 +356,10 @@ static bool read_entire_file(const char *path, uint8_t **out, size_t *out_len,
 }
 
 static bool get_self_path(char *out, size_t out_sz, size_t *file_size) {
-  char exe[PATH_MAX];
-#ifdef __APPLE__
-  uint32_t sz = (uint32_t)sizeof(exe);
-  if (_NSGetExecutablePath(exe, &sz) != 0) return false;
-#else
-  ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-  if (n <= 0) return false;
-  exe[n] = 0;
-#endif
-  char real[PATH_MAX];
-  if (!realpath(exe, real)) return false;
-  snprintf(out, out_sz, "%s", real);
+  if (!hn_os_self_exe_path(out, out_sz)) return false;
   if (file_size) {
     struct stat sb;
-    *file_size = (stat(real, &sb) == 0) ? (size_t)sb.st_size : 0;
+    *file_size = (stat(out, &sb) == 0) ? (size_t)sb.st_size : 0;
   }
   return true;
 }
@@ -415,15 +400,7 @@ static bool resolve_builtin_font(const char *filename, char *out, size_t out_sz)
   return access(out, R_OK) == 0;
 }
 
-static size_t rss_kb(void) {
-  struct rusage ru;
-  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
-#ifdef __APPLE__
-  return (size_t)ru.ru_maxrss / 1024; /* macOS reports bytes */
-#else
-  return (size_t)ru.ru_maxrss; /* Linux reports KiB */
-#endif
-}
+static size_t rss_kb(void) { return hn_os_rss_kb(); }
 
 static bool str_ends_with_ci(const char *s, const char *suffix) {
   size_t ls = strlen(s), lf = strlen(suffix);
