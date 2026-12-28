@@ -75,6 +75,16 @@ echo "== parity (strict; informational) =="
 HN_PARITY_REPORT=/tmp/hn_verify_parity_REPORT.md bash spikes/parity/run_parity.sh --compare-only >/tmp/hn_verify_parity.log 2>&1
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
 echo "== release bundle =="
+# Rebuild the release bundle whenever we built (it embeds host/wasm/dylib packaging). In --no-build
+# mode rebuild only if missing or older than the current wasm, so bundle_e2e never tests a stale dist.
+DIST_WASM=$(ls -t dist/hn-wasm-*/share/hn/engine.wasm 2>/dev/null | head -1)
+if [ "${1:-}" != "--no-build" ] || [ -z "$DIST_WASM" ] || [ "$DIST_WASM" -ot engine/_build/wasm/release/build/cmd/engine/engine.wasm ]; then
+  if bash scripts/build-release-bundle.sh >/tmp/hn_verify_bundle_build.log 2>&1; then
+    echo "  rebuilt release bundle -> dist (fresh host/wasm)"
+  else
+    echo "FAIL release bundle build (see /tmp/hn_verify_bundle_build.log)"; exit 1
+  fi
+fi
 run bundle_e2e env HN_BUNDLE_SKIP_BUILD=1 python3 spikes/release/run_bundle_e2e.py
 
 echo "== RESULT: $FAIL failed suite(s)"
