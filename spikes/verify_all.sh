@@ -11,6 +11,8 @@ run() { # name cmd...
     printf '  ok   %-22s %s\n' "$name" "$(grep -E 'RESULT|PASS|Total tests' /tmp/hn_verify_"$name".log | tail -1)"
   else
     printf '  FAIL %-22s (see /tmp/hn_verify_%s.log)\n' "$name" "$name"; FAIL=$((FAIL+1))
+    # Surface the failing assertions right in the matrix output (also visible in CI logs).
+    grep -E '^  FAIL|FAIL |RESULT: [1-9]' /tmp/hn_verify_"$name".log 2>/dev/null | head -6 | sed 's/^/       /'
   fi
 }
 if [ "${1:-}" != "--no-build" ]; then

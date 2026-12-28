@@ -48,18 +48,6 @@ jobs:
       - name: Run full verification (verify_all.sh)
         run: bash spikes/verify_all.sh
 
-      - name: Dump failed suite logs (on failure)
-        if: failure()
-        run: |
-          for f in /tmp/hn_verify_*.log; do
-            [ -f "$f" ] || continue
-            if grep -qE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f"; then
-              echo "===== $f ====="
-              grep -nE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f" | head -40
-              tail -120 "$f"
-            fi
-          done
-
       - name: Switch gate (excluding platform 6b which requires Linux/Windows hosts)
         run: |
           set +e
@@ -75,6 +63,24 @@ jobs:
             grep '^  FAIL' switch-gate.log || true
             exit 1
           fi
+
+      - name: Dump failed logs (on failure)
+        if: failure()
+        run: |
+          # Runs after the switch gate so it also covers its nested verify_all --no-build.
+          for f in /tmp/hn_verify_*.log; do
+            [ -f "$f" ] || continue
+            if grep -qE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f"; then
+              echo "===== $f ====="
+              grep -nE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f" | head -40
+              tail -120 "$f"
+            fi
+          done
+          for f in /tmp/hn_switch_typical.log /tmp/hn_switch_bench.log /tmp/hn_switch_fullframe.log; do
+            [ -f "$f" ] || continue
+            echo "===== $f ====="
+            tail -40 "$f"
+          done
 
       - name: Assert git working tree clean after tests (no report/screenshot pollution)
         run: |
