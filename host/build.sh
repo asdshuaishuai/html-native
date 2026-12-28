@@ -59,6 +59,8 @@ WINDOW_SRC="hn_window_stub.c"
 WINDOW_LIBS=""
 TEXT_SRC="hn_text_stub.c"
 TEXT_LIBS=""
+# Platform OS services (memory/battery/clipboard/open/notify): macOS impl or portable stub.
+PLATFORM_OS_SRC="hn_platform_os_stub.c"
 FORCE_STUB="${HN_FORCE_STUB:-0}"
 case "$(uname -s)" in
   Darwin)
@@ -67,12 +69,13 @@ case "$(uname -s)" in
       WINDOW_LIBS="-framework Cocoa -framework QuartzCore -framework CoreGraphics -framework CoreFoundation"
       TEXT_SRC="hn_text_macos.c"
       TEXT_LIBS="-framework CoreText -framework CoreFoundation"
+      PLATFORM_OS_SRC="hn_platform_os_macos.c"
     fi
     ;;
 esac
 
-echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC text=$TEXT_SRC)"
-$CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o "$OUT_EXE"
+echo "[build] C host -> build/hn-host (wasmtime=$WASMTIME_PREFIX libpng=$PNG_PREFIX; window=$WINDOW_SRC text=$TEXT_SRC platform_os=$PLATFORM_OS_SRC)"
+$CC $CFLAGS hn_host.c $WINDOW_SRC $TEXT_SRC $PLATFORM_OS_SRC $LIBS $WINDOW_LIBS $TEXT_LIBS -o "$OUT_EXE"
 
 if [ "$FORCE_STUB" = "1" ]; then
   echo "[build] HN_FORCE_STUB=1: stub window/text backends; skipping MoonBit native host (hardcodes macOS frameworks)"

@@ -79,6 +79,7 @@
 
 #include "hn_window.h"
 #include "hn_text.h"
+#include "hn_platform_os.h"
 
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -543,7 +544,6 @@ static void manifest_policy_load(const char *html);
 static void drain_actions_respond(void);
 static void refresh_epoch_deadline(hn_host_t *st);
 static void geom_save(const char *key, int32_t x, int32_t y);
-static int pclose_pipe(FILE *f);
 static void sys_parse_list(const char *spec, char out[16][32], int *out_n);
 static int sys_policy_mode; /* forward decl (defined in M3 sys policy section) */
 static bool sys_policy_locked; /* host CLI --sys-policy-locked: ignore guest set_policy */
@@ -3353,112 +3353,10 @@ static double sys_cpu_load(void) {
   return load * 100.0;
 }
 
-/* macOS: sysctlbyname (same approximation as rt/hn_sys.c); other platforms 0. */
-#ifdef __APPLE__
-extern int sysctlbyname(const char *, void *, size_t *, const void *, size_t);
-#endif
-
-static long sys_mem_used_mb(void) {
-#ifdef __APPLE__
-  uint64_t total = 0, free_pgs = 0, inactive = 0;
-  size_t sz = sizeof(total);
-  if (sysctlbyname("hw.memsize", &total, &sz, NULL, 0) != 0 || total == 0)
-    return 0;
-  sz = sizeof(free_pgs);
-  if (sysctlbyname("vm.page_free_count", &free_pgs, &sz, NULL, 0) != 0)
-    free_pgs = 0;
-  sz = sizeof(inactive);
-  if (sysctlbyname("vm.page_inactive_count", &inactive, &sz, NULL, 0) != 0)
-    inactive = 0;
-  long pg = 4096;
-  sz = sizeof(pg);
-  if (sysctlbyname("vm.pagesize", &pg, &sz, NULL, 0) != 0 || pg <= 0)
-    pg = 4096;
-  uint64_t avail = (free_pgs + inactive) * (uint64_t)pg;
-  return (long)((total > avail ? total - avail : 0) / 1048576);
-#else
-  return 0;
-#endif
-}
-
-static long sys_mem_total_mb(void) {
-#ifdef __APPLE__
-  uint64_t v = 0;
-  size_t sz = sizeof(v);
-  if (sysctlbyname("hw.memsize", &v, &sz, NULL, 0) != 0) return 0;
-  return (long)(v / 1048576);
-#else
-  return 0;
-#endif
-}
-
 static long sys_disk_free_gb(void) {
   struct statvfs st;
   if (statvfs("/", &st) != 0) return -1;
   return (long)((double)st.f_bavail * (double)st.f_frsize / 1073741824.0);
-}
-
-/* -1 = unavailable. `pmset -g batt` is fast and needs no GUI session. */
-static int sys_battery_pct(void) {
-#ifdef __APPLE__
-  FILE *f = popen("pmset -g batt 2>/dev/null", "r");
-  if (!f) return -1;
-  char line[512];
-  int pct = -1;
-  while (fgets(line, sizeof(line), f)) {
-    char *pc = strchr(line, '%');
-    if (!pc) continue;
-    char *d = pc;
-    while (d > line && d[-1] >= '0' && d[-1] <= '9') d--;
-    if (d == pc) continue;
-    int v = atoi(d);
-    if (v >= 0 && v <= 100) {
-      pct = v;
-      break;
-    }
-  }
-  if (pclose_pipe(f) != 0) return -1;
-  return pct;
-#else
-  return -1;
-#endif
-}
-
-/* Clipboard via pbcopy/pbpaste (macOS; harmless failure elsewhere). */
-static int pclose_pipe(FILE *f);
-
-static int pclose_pipe(FILE *f) {
-  if (!f) return -1;
-  errno = 0;
-  int rc = pclose(f);
-  /* When SIGCHLD is SIG_IGN (set to auto-reap launcher children), the kernel reaps
-   * popen children automatically so pclose's waitpid returns ECHILD (-1). Treat
-   * ECHILD as clean completion since the pipe output was already drained. */
-  if (rc == -1 && errno == ECHILD) return 0;
-  return rc;
-}
-
-static int sys_clip_set(const char *text) {
-  FILE *f = popen("pbcopy", "w");
-  if (!f) return 0;
-  size_t n = strlen(text);
-  int ok = (n == 0 || fwrite(text, 1, n, f) == n);
-  if (pclose_pipe(f) != 0) ok = 0;
-  return ok;
-}
-
-static void sys_clip_get(char *out, size_t cap) {
-  if (!out || cap == 0) return;
-  out[0] = 0;
-  FILE *f = popen("pbpaste", "r");
-  if (!f) return;
-  size_t n = 0;
-  int c;
-  while ((c = fgetc(f)) != EOF) {
-    if (n + 1 < cap) out[n++] = (char)c;
-  }
-  out[n] = 0;
-  if (pclose_pipe(f) != 0) out[0] = 0;
 }
 
 /* Build the HTML fragment for one sys:// route (without the "sys://" prefix).
@@ -3505,7 +3403,7 @@ static char *sys_fragment(const char *route, const char *form_body) {
              "<div style=\"font-size:11;color:#6b7386\">CPU load average</div>",
              load < 0 ? 0.0 : load);
   } else if (route_is(route, "memory") || route_is(route, "mem")) {
-    long used = sys_mem_used_mb(), total = sys_mem_total_mb();
+    long used = hn_os_mem_used_mb(), total = hn_os_mem_total_mb();
     int pct = total > 0 ? (int)(used * 100 / total) : 0;
     snprintf(out, HN_SYS_FRAG_CAP,
              "<div style=\"font-size:20;font-weight:700;color:#7fdbca\">%ld MB</div>"
@@ -3529,7 +3427,7 @@ static char *sys_fragment(const char *route, const char *form_body) {
              "<div style=\"font-size:16;font-weight:600;color:#e8eaf0\">%s</div>",
              escaped);
   } else if (route_is(route, "battery") || route_is(route, "power")) {
-    int pct = sys_battery_pct();
+    int pct = hn_os_battery_pct();
     if (pct < 0) snprintf(out, HN_SYS_FRAG_CAP, "<span>battery unavailable</span>");
     else snprintf(out, HN_SYS_FRAG_CAP, "<div>%d%%</div><div>battery</div>", pct);
   } else if (route_is(route, "info")) {
@@ -3553,14 +3451,14 @@ static char *sys_fragment(const char *route, const char *form_body) {
   } else if (route_is(route, "clipboard/get")) {
     char text[HN_SYS_CLIP_BYTES] = {0};
     char ev[HN_SYS_CLIP_BYTES * 6];
-    sys_clip_get(text, sizeof(text));
+    hn_os_clip_get(text, sizeof(text));
     sys_esc_html(text, ev, sizeof(ev));
     snprintf(out, HN_SYS_FRAG_CAP, "<div id=\"clip\">%s</div>", ev);
   } else if (route_is(route, "clipboard/set")) {
     char v[HN_SYS_CLIP_BYTES] = {0};
     int ok = (qparam(q, "value", v, sizeof(v)) ||
               qparam(form_body, "value", v, sizeof(v))) &&
-             sys_clip_set(v);
+             hn_os_clip_set(v);
     snprintf(out, HN_SYS_FRAG_CAP,
              ok ? "<span>copied</span>" : "<span>clip unavailable</span>");
   } else if (route_is(route, "action")) {
@@ -3608,19 +3506,11 @@ static char *sys_fragment(const char *route, const char *form_body) {
       if (getenv("HN_GUI_DRYRUN")) {
         fprintf(stderr, "[hn:os] system.open: (dry-run) would launch %s\n", target);
         snprintf(out, HN_SYS_FRAG_CAP, "<span>opened</span>");
+      } else if (hn_os_open_url(target)) {
+        snprintf(out, HN_SYS_FRAG_CAP, "<span>opened</span>");
       } else {
-#ifdef __APPLE__
-      pid_t pid = fork();
-      if (pid == 0) {
-        execl("/usr/bin/open", "open", target, (char *)NULL);
-        _exit(127);
-      }
-      fprintf(stderr, "[hn:os] system.open: launched %s (pid=%d)\n", target, (int)pid);
-      snprintf(out, HN_SYS_FRAG_CAP, "<span>opened</span>");
-#else
-      fprintf(stderr, "[hn:os] system.open: unsupported platform for url %s\n", target);
-      snprintf(out, HN_SYS_FRAG_CAP, "<span>open unsupported</span>");
-#endif
+        fprintf(stderr, "[hn:os] system.open: unsupported platform for url %s\n", target);
+        snprintf(out, HN_SYS_FRAG_CAP, "<span>open unsupported</span>");
       }
     } else {
       fprintf(stderr, "[hn:os] system.open: rejected unsafe or missing url (allow http/https/mailto/file)\n");
@@ -3633,40 +3523,20 @@ static char *sys_fragment(const char *route, const char *form_body) {
     qparam(q, "title", title, sizeof(title));
     qparam(form_body, "text", text, sizeof(text));
     qparam(form_body, "title", title, sizeof(title));
-#ifdef __APPLE__
     if (text[0] && getenv("HN_GUI_DRYRUN")) {
       fprintf(stderr, "[hn:os] system.notify: (dry-run) would notify %s\n", text);
       snprintf(out, HN_SYS_FRAG_CAP, "<span>notified</span>");
     } else if (text[0]) {
-      /* Escape backslashes and double quotes for AppleScript literal. */
-      char te[2048], he[512];
-      size_t tj = 0, hj = 0;
-      for (const char *p = text; *p && tj + 2 < sizeof(te); p++) {
-        if (*p == '\\' || *p == '"') te[tj++] = '\\';
-        if (*p != '\n' && *p != '\r') te[tj++] = *p;
+      if (hn_os_notify(title, text)) {
+        fprintf(stderr, "[hn:os] system.notify: sent notification title=%s\n", title);
+        snprintf(out, HN_SYS_FRAG_CAP, "<span>notified</span>");
+      } else {
+        fprintf(stderr, "[hn:os] system.notify: %s (unsupported platform)\n", text);
+        snprintf(out, HN_SYS_FRAG_CAP, "<span>notify unsupported</span>");
       }
-      te[tj] = 0;
-      for (const char *p = title; *p && hj + 2 < sizeof(he); p++) {
-        if (*p == '\\' || *p == '"') he[hj++] = '\\';
-        if (*p != '\n' && *p != '\r') he[hj++] = *p;
-      }
-      he[hj] = 0;
-      char script[2700];
-      snprintf(script, sizeof(script), "display notification \"%s\" with title \"%s\"", te, he);
-      pid_t pid = fork();
-      if (pid == 0) {
-        execl("/usr/bin/osascript", "osascript", "-e", script, (char *)NULL);
-        _exit(127);
-      }
-      fprintf(stderr, "[hn:os] system.notify: sent notification title=%s\n", title);
-      snprintf(out, HN_SYS_FRAG_CAP, "<span>notified</span>");
     } else {
       snprintf(out, HN_SYS_FRAG_CAP, "<span>missing text</span>");
     }
-#else
-    fprintf(stderr, "[hn:os] system.notify: %s (unsupported platform)\n", text);
-    snprintf(out, HN_SYS_FRAG_CAP, "<span>notify unsupported</span>");
-#endif
   } else {
     free(out);
     return NULL;

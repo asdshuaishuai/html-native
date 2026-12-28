@@ -14,7 +14,10 @@ Phase 0 实测报告：`docs/phase0-host-spike.md`；M1 验收：`spikes/window/
 | `hn_window.h` | M1 原生窗口后端接口（不透明单窗 + `hn_event_t` 事件 / `HN_EV_*` / `HN_WIN_FLAG_*` / `HN_EVENT_QUEUE_CAP=256`）；`hnp_key`/`hnp_cursor` 直接包含 `platform/hn_platform.h`（单源）。 |
 | `hn_window_macos.c` | M1 macOS 真窗后端：Cocoa/AppKit via ObjC runtime（`objc_msgSend` + 运行期子类；链接 `-framework Cocoa -framework QuartzCore -framework CoreGraphics`）；NSWindow/NSView、RGBA→预乘 BGRA→CGImage、鼠标/键盘/滚轮/焦点/关窗/拖拽、`nextEventMatchingMask:…:sendEvent:` 泵（不 `[NSApp run]`）。 |
 | `hn_window_stub.c` | 非 macOS/无窗口后端：`hn_window_supported()==0`，`open` 返回 `-1`（headless `--events` 仍可用）。 |
-| `build.sh` | 构建 C 宿主 `build/hn-host` + MoonBit native 宿主 `build/hn-host-mb`（`--no-mb` 只构建 C）；macOS 上自动链接窗口后端与三个 framework，其他平台链接 stub。 |
+| `hn_platform_os.h` | **平台 OS 服务抽象接口**：`hn_os_mem_used_mb`/`hn_os_mem_total_mb`（内存）、`hn_os_battery_pct`（电量）、`hn_os_clip_set`/`hn_os_clip_get`（剪贴板）、`hn_os_open_url`（打开链接）、`hn_os_notify`（系统通知）。通用宿主 `hn_host.c` 只调用这层抽象，不含任何 macOS 命令/API。 |
+| `hn_platform_os_macos.c` | macOS 实现：`sysctlbyname` 内存统计、`pmset` 电量、`pbcopy/pbpaste` 剪贴板、`/usr/bin/open` 打开 URL、`osascript` 通知（含 AppleScript 转义与 `pclose_pipe` 的 `ECHILD` 容错）。 |
+| `hn_platform_os_stub.c` | 可移植空实现（非 macOS / `HN_FORCE_STUB=1`）：各服务返回不可用，`sys://` 对应路由返回 documented unavailable 片段；引擎与 `hn:os` ABI 保持完全一致。 |
+| `build.sh` | 构建 C 宿主 `build/hn-host` + MoonBit native 宿主 `build/hn-host-mb`（`--no-mb` 只构建 C）；macOS 上自动链接窗口后端、平台 OS 实现与三个 framework，其他平台链接 stub（`HN_FORCE_STUB=1` 可在 macOS 上强制走可移植 stub 路径）。 |
 | `moonbit/` | MoonBit native 入口：`main.mbt` 调 `hn_host_entry()`；`shim.c` include `../hn_host.c` 与 `../hn_window_macos.c`（非 Apple 为 stub）并从 OS 读 argv；`moon.pkg` 用 `native-stub` + `link.native` 链接 libwasmtime.a / libpng / 三个 framework。 |
 | `build/` | 构建产物（gitignore）：`hn-host`、`hn-host-mb`。 |
 
@@ -369,3 +372,16 @@ trap（退出 1 + backtrace）、坏帧错误码（-5/-6）、CLI 错误路径�
 ## 文本 fast path（M4 性能）
 
 - `hn_text_macos.c`：`text_len <= 12` 且全为可打印 ASCII、`CTFontGetGlyphsForCharacters` 全部有字形时，走 `CTFontGetAdvancesForGlyphs` 直出（无 CTLine/attributed-string、无 kerning）；缺字形回退完整 CTLine。冷启动 2000 卡首帧 372→348ms；对等/回归无变化（见 `docs/phase2-performance.md`）。
+
+
+## 平台抽象层边界（2026-12-28 收口）
+
+通用宿主 `hn_host.c` 与具体操作系统之间只通过三个接口头文件交互，`hn_host.c` 内不再出现 macOS 专属系统命令/API（`pbcopy`/`pmset`/`osascript`/`/usr/bin/open`/`sysctlbyname` 等全部下沉）：
+
+| 抽象接口 | 接口头 | macOS 实现 | 可移植回退 |
+|---|---|---|---|
+| 窗口与输入事件 | `hn_window.h` | `hn_window_macos.c`（Cocoa/AppKit） | `hn_window_stub.c` |
+| 文本整形/光栅回退 | `hn_text.h` | `hn_text_macos.c`（CoreText） | `hn_text_stub.c` |
+| 平台 OS 服务（内存/电量/剪贴板/打开链接/通知） | `hn_platform_os.h` | `hn_platform_os_macos.c` | `hn_platform_os_stub.c` |
+
+移植到新平台只需按接口头实现对应文件并在 `build.sh` 里选用，无需改动 `hn_host.c` 与引擎 `hn:os` ABI；`HN_FORCE_STUB=1` 可构建纯可移植 stub 宿主做回归（`spikes/platform/run_stub.sh`）。

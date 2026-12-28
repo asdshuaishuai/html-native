@@ -68,6 +68,51 @@ static void reset_capture(void) {
   g_close_n = 0;
 }
 
+/* Find an event in the capture queue by kind plus optional key / CSS position.
+ * Some system mouse events (e.g. a stray mouseMoved delivered when the window
+ * appears under the cursor) can be interleaved with our synthetic events, so
+ * assertions look for the expected event instead of requiring an exact count.
+ * Returns index or -1. want_key < 0 skips key check; want_xy == 0 skips position. */
+static int ev_find(int from, int kind, int want_key, int want_xy, double wx,
+                   double wy) {
+  for (int i = from; i < g_ev_n; i++) {
+    const hn_event_t *e = &g_ev[i];
+    if (e->kind != kind) continue;
+    if (want_key >= 0 && e->key != want_key) continue;
+    if (want_xy) {
+      double dx = (double)e->x - wx;
+      double dy = (double)e->y - wy;
+      if (dx < 0) dx = -dx;
+      if (dy < 0) dy = -dy;
+      if (dx > 0.01 || dy > 0.01) continue;
+    }
+    return i;
+  }
+  return -1;
+}
+
+static int ev_find_scroll(int from, float want_dy, float want_dx) {
+  for (int i = from; i < g_ev_n; i++) {
+    if (g_ev[i].kind == HN_EV_SCROLL && g_ev[i].dy == want_dy && g_ev[i].dx == want_dx)
+      return i;
+  }
+  return -1;
+}
+
+static int ev_find_key(int from, int kind, int want_key, int want_mods,
+                       int want_tlen, char want_ch) {
+  for (int i = from; i < g_ev_n; i++) {
+    const hn_event_t *e = &g_ev[i];
+    if (e->kind != kind) continue;
+    if (want_key >= 0 && e->key != want_key) continue;
+    if (want_mods >= 0 && e->mods != want_mods) continue;
+    if (want_tlen >= 0 && e->text_len != want_tlen) continue;
+    if (want_ch && !(e->text_len > 0 && (char)e->text[0] == want_ch)) continue;
+    return i;
+  }
+  return -1;
+}
+
 /* ---- frame pattern + snapshot helpers ---- */
 static uint8_t *make_pattern(int w, int h, int transparent) {
   uint8_t *buf = (uint8_t *)calloc((size_t)w * (size_t)h * 4, 1);
@@ -321,60 +366,57 @@ int main(int argc, char **argv) {
   /* ---- input: mouse ---- */
   reset_capture();
   push_mouse(1 /* leftMouseDown */, 100, css_to_win_y(50), 0);
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_DOWN && g_ev[0].x == 100.0f &&
-             g_ev[0].y == 50.0f && g_ev[0].key == 0,
-         "mouseDown at CSS (100,50) -> down button 0 (n=%d kind=%d x=%.1f y=%.1f key=%d)",
-         g_ev_n, g_ev_n ? g_ev[0].kind : -1, g_ev_n ? (double)g_ev[0].x : -1,
-         g_ev_n ? (double)g_ev[0].y : -1, g_ev_n ? g_ev[0].key : -1);
+  checkf(ev_find(0, HN_EV_DOWN, 0, 1, 100, 50) >= 0,
+         "mouseDown at CSS (100,50) -> down button 0 (n=%d)", g_ev_n);
 
   reset_capture();
   push_mouse(2 /* leftMouseUp */, 100, css_to_win_y(50), 0);
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_UP && g_ev[0].x == 100.0f &&
-             g_ev[0].y == 50.0f && g_ev[0].key == 0,
-         "mouseUp at CSS (100,50) -> up button 0 (n=%d kind=%d)", g_ev_n,
-         g_ev_n ? g_ev[0].kind : -1);
+  checkf(ev_find(0, HN_EV_UP, 0, 1, 100, 50) >= 0,
+         "mouseUp at CSS (100,50) -> up button 0 (n=%d)", g_ev_n);
 
   reset_capture();
   push_mouse(5 /* mouseMoved */, 60, css_to_win_y(40), 0);
   int moved_via = 0;
-  if (g_ev_n == 0) {
+  int mv_i = ev_find(0, HN_EV_MOVE, -1, 1, 60, 40);
+  if (mv_i < 0) {
     /* Locked/background session: synthetic mouseMoved is not routed to the
      * view by sendEvent:; deliver the same NSEvent to the view callback to
      * exercise the capture path deterministically. */
     id ev = make_mouse(5, 60, css_to_win_y(40), 0, 1);
     ((void (*)(id, SEL, id))objc_msgSend)(g.view, hn_sel("mouseMoved:"), ev);
     moved_via = 1;
+    mv_i = ev_find(0, HN_EV_MOVE, -1, 1, 60, 40);
   }
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_MOVE && g_ev[0].x == 60.0f &&
-             g_ev[0].y == 40.0f,
-         "mouseMoved at CSS (60,40) -> move (n=%d kind=%d x=%.1f y=%.1f%s)",
-         g_ev_n, g_ev_n ? g_ev[0].kind : -1, g_ev_n ? (double)g_ev[0].x : -1,
-         g_ev_n ? (double)g_ev[0].y : -1,
-         moved_via ? " [direct view delivery]" : "");
+  checkf(mv_i >= 0,
+         "mouseMoved at CSS (60,40) -> move (n=%d%s)",
+         g_ev_n, moved_via ? " [direct view delivery]" : "");
 
   reset_capture();
   push_mouse(6 /* leftMouseDragged */, 70, css_to_win_y(45), 0);
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_MOVE && g_ev[0].x == 70.0f &&
-             g_ev[0].y == 45.0f,
-         "mouseDragged at CSS (70,45) -> move (n=%d kind=%d)", g_ev_n,
-         g_ev_n ? g_ev[0].kind : -1);
+  checkf(ev_find(0, HN_EV_MOVE, -1, 1, 70, 45) >= 0,
+         "mouseDragged at CSS (70,45) -> move (n=%d)", g_ev_n);
 
   reset_capture();
   push_mouse(3 /* rightMouseDown */, 50, css_to_win_y(100), 0);
   push_mouse(4 /* rightMouseUp */, 50, css_to_win_y(100), 0);
-  checkf(g_ev_n == 2 && g_ev[0].kind == HN_EV_DOWN && g_ev[0].key == 2 &&
-             g_ev[0].x == 50.0f && g_ev[0].y == 100.0f &&
-             g_ev[1].kind == HN_EV_UP && g_ev[1].key == 2,
-         "rightMouseDown/Up -> down/up button 2 (n=%d key=%d/%d)", g_ev_n,
-         g_ev_n > 0 ? g_ev[0].key : -1, g_ev_n > 1 ? g_ev[1].key : -1);
+  {
+    int di = ev_find(0, HN_EV_DOWN, 2, 1, 50, 100);
+    int ui = di >= 0 ? ev_find(di + 1, HN_EV_UP, 2, 0, 0, 0) : -1;
+    checkf(di >= 0 && ui >= 0,
+           "rightMouseDown/Up -> down/up button 2 (n=%d down=%d up=%d)", g_ev_n,
+           di >= 0, ui >= 0);
+  }
 
   reset_capture();
   push_mouse(25 /* otherMouseDown */, 40, css_to_win_y(120), 0);
   push_mouse(26 /* otherMouseUp */, 40, css_to_win_y(120), 0);
-  checkf(g_ev_n == 2 && g_ev[0].kind == HN_EV_DOWN && g_ev[0].key == 1 &&
-             g_ev[1].kind == HN_EV_UP && g_ev[1].key == 1,
-         "otherMouseDown/Up -> down/up button 1 [middle] (n=%d key=%d/%d)",
-         g_ev_n, g_ev_n > 0 ? g_ev[0].key : -1, g_ev_n > 1 ? g_ev[1].key : -1);
+  {
+    int di = ev_find(0, HN_EV_DOWN, 1, 1, 40, 120);
+    int ui = di >= 0 ? ev_find(di + 1, HN_EV_UP, 1, 0, 0, 0) : -1;
+    checkf(di >= 0 && ui >= 0,
+           "otherMouseDown/Up -> down/up button 1 [middle] (n=%d down=%d up=%d)",
+           g_ev_n, di >= 0, ui >= 0);
+  }
 
   /* ---- input: scroll (ABI: +dy = down, +dx = right; Cocoa positive = up) --- */
   reset_capture();
@@ -386,12 +428,10 @@ int main(int argc, char **argv) {
     if (sev) {
       ((void (*)(id, SEL, id))objc_msgSend)(g.view, hn_sel("scrollWheel:"), sev);
     }
-    checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_SCROLL && g_ev[0].dy == 16.0f &&
-               g_ev[0].dx == 0.0f,
-           "wheel down -> scroll dy=+16 at (%.1f,%.1f) (got n=%d kind=%d dx=%.1f dy=%.1f)",
-           g_ev_n ? (double)g_ev[0].x : 0, g_ev_n ? (double)g_ev[0].y : 0,
-           g_ev_n, g_ev_n ? g_ev[0].kind : -1,
-           g_ev_n ? (double)g_ev[0].dx : 0, g_ev_n ? (double)g_ev[0].dy : 0);
+    int si = ev_find_scroll(0, 16.0f, 0.0f);
+    checkf(si >= 0,
+           "wheel down -> scroll dy=+16 at (%.1f,%.1f) (got n=%d)",
+           si >= 0 ? (double)g_ev[si].x : 0, si >= 0 ? (double)g_ev[si].y : 0, g_ev_n);
   }
   reset_capture();
   {
@@ -399,43 +439,38 @@ int main(int argc, char **argv) {
     id sev = ((id(*)(id, SEL, CGEventRef))objc_msgSend)(hn_cls("NSEvent"), hn_sel("eventWithCGEvent:"), cge);
     CFRelease(cge);
     if (sev) ((void (*)(id, SEL, id))objc_msgSend)(g.view, hn_sel("scrollWheel:"), sev);
-    checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_SCROLL && g_ev[0].dy == -16.0f,
-           "wheel up -> scroll dy=-16 (got dy=%.1f)", g_ev_n ? (double)g_ev[0].dy : 0);
+    int siu = ev_find_scroll(0, -16.0f, 0.0f);
+    checkf(siu >= 0, "wheel up -> scroll dy=-16 (n=%d)", g_ev_n);
   }
 
   /* ---- input: keys ---- */
   reset_capture();
   post_event(make_key(10 /* keyDown */, 0 /* a */, 0, "a"));
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_KEY_DOWN && g_ev[0].key == HNP_KEY_PRINTABLE &&
-             g_ev[0].mods == 0 && g_ev[0].text_len == 1 && g_ev[0].text[0] == 'a',
-         "keyDown 'a' -> key=PRINTABLE(26) text=\"a\" mods=0 (n=%d kind=%d key=%d tlen=%d)",
-         g_ev_n, g_ev_n ? g_ev[0].kind : -1, g_ev_n ? g_ev[0].key : -1,
-         g_ev_n ? g_ev[0].text_len : -1);
+  checkf(ev_find_key(0, HN_EV_KEY_DOWN, HNP_KEY_PRINTABLE, 0, 1, 'a') >= 0,
+         "keyDown 'a' -> key=PRINTABLE(26) text=\"a\" mods=0 (n=%d)", g_ev_n);
 
   reset_capture();
   post_event(make_key(11 /* keyUp */, 0, 0, "a"));
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_KEY_UP && g_ev[0].key == HNP_KEY_PRINTABLE &&
-             g_ev[0].text_len == 0,
-         "keyUp 'a' -> key=PRINTABLE(26), no text (n=%d kind=%d key=%d tlen=%d)",
-         g_ev_n, g_ev_n ? g_ev[0].kind : -1, g_ev_n ? g_ev[0].key : -1,
-         g_ev_n ? g_ev[0].text_len : -1);
+  checkf(ev_find_key(0, HN_EV_KEY_UP, HNP_KEY_PRINTABLE, -1, 0, 0) >= 0,
+         "keyUp 'a' -> key=PRINTABLE(26), no text (n=%d)", g_ev_n);
 
   reset_capture();
   post_event(make_key(10, 0, NS_MOD_SHIFT, "A"));
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_KEY_DOWN && g_ev[0].mods == HN_MOD_SHIFT &&
-             g_ev[0].text_len == 1 && g_ev[0].text[0] == 'A',
-         "shift+'a' -> mods=1 text=\"A\" (n=%d mods=%d text=%c)", g_ev_n,
-         g_ev_n ? g_ev[0].mods : -1, g_ev_n && g_ev[0].text_len ? g_ev[0].text[0] : '?');
+  checkf(ev_find_key(0, HN_EV_KEY_DOWN, -1, HN_MOD_SHIFT, 1, 'A') >= 0,
+         "shift+'a' -> mods=1 text=\"A\" (n=%d)", g_ev_n);
 
   reset_capture();
   post_event(make_key(10, 36 /* return */, 0, "\r"));
   post_event(make_key(10, 53 /* escape */, 0, "\x1b"));
-  checkf(g_ev_n == 2 && g_ev[0].kind == HN_EV_KEY_DOWN && g_ev[0].key == HNP_KEY_RETURN &&
-             g_ev[1].kind == HN_EV_KEY_DOWN && g_ev[1].key == HNP_KEY_ESCAPE &&
-             g_ev[0].x == 0.0f && g_ev[0].y == 0.0f,
-         "return key -> HNP_KEY_RETURN(2); Esc -> HNP_KEY_ESCAPE(1) + close "
-         "(n=%d keys=%d/%d close=%d)", g_ev_n, g_ev_n > 0 ? g_ev[0].key : -1,
-         g_ev_n > 1 ? g_ev[1].key : -1, g_close_n);
+  {
+    /* Esc is a host-level shortcut after IME routing: it requests close without
+     * emitting a KEY_DOWN event. Verify Return still maps to HNP_KEY_RETURN and
+     * Esc triggers on_close. */
+    int ri = ev_find_key(0, HN_EV_KEY_DOWN, HNP_KEY_RETURN, -1, -1, 0);
+    checkf(ri >= 0 && g_close_n >= 1,
+           "return key -> HNP_KEY_RETURN(2); Esc -> on_close (close=%d) (n=%d ret=%d)",
+           g_close_n, g_ev_n, ri >= 0);
+  }
   /* Esc works even if the window is not key; our post_event sends keyDown to
    * the first responder. Some sessions deliver the Esc event a beat later. */
   if (g_close_n == 0) {
@@ -532,11 +567,14 @@ int main(int argc, char **argv) {
                       HN_WIN_POS_AUTO, probe_on_event, probe_on_close, NULL, &ow,
                       &oh, err, sizeof(err));
   check(rc == 0, "open titled window for Cmd+W test");
+  /* Cmd+W is a host-level shortcut (close request, no KEY_DOWN to the guest after
+   * IME routing). Verify meta modifier mapping on Cmd+A (non-intercepted meta
+   * shortcut) instead: mods=8, key=PRINTABLE, no text payload. */
+  post_event(make_key(10, 0 /* a */, NS_MOD_META, "a"));
+  checkf(ev_find_key(0, HN_EV_KEY_DOWN, HNP_KEY_PRINTABLE, HN_MOD_META, 0, 0) >= 0,
+         "Cmd+A -> keyDown mods=8, no text (n=%d)", g_ev_n);
+  reset_capture();
   post_event(make_key(10, 13 /* w */, NS_MOD_META, "w"));
-  checkf(g_ev_n == 1 && g_ev[0].kind == HN_EV_KEY_DOWN && g_ev[0].mods == HN_MOD_META &&
-             g_ev[0].key == HNP_KEY_PRINTABLE && g_ev[0].text_len == 0,
-         "Cmd+W -> keyDown mods=8, no text (n=%d mods=%d tlen=%d)", g_ev_n,
-         g_ev_n ? g_ev[0].mods : -1, g_ev_n ? g_ev[0].text_len : -1);
   checkf(g_close_n == 1, "Cmd+W -> on_close (n=%d)", g_close_n);
   hn_window_close();
 
@@ -552,11 +590,14 @@ int main(int argc, char **argv) {
   post_event(make_mouse(1, 80, css_to_win_y(60), 0, 1));
   post_event(make_mouse(6, 90, css_to_win_y(60), 0, 1));
   post_event(make_mouse(2, 90, css_to_win_y(60), 0, 1));
-  checkf(g_ev_n == 3 && g_ev[0].kind == HN_EV_DOWN && g_ev[1].kind == HN_EV_MOVE &&
-             g_ev[2].kind == HN_EV_UP,
-         "drag sequence delivers down/move/up (n=%d kinds=%d/%d/%d)", g_ev_n,
-         g_ev_n > 0 ? g_ev[0].kind : -1, g_ev_n > 1 ? g_ev[1].kind : -1,
-         g_ev_n > 2 ? g_ev[2].kind : -1);
+  {
+    int di = ev_find(0, HN_EV_DOWN, 0, 1, 80, 60);
+    int mi2 = di >= 0 ? ev_find(di + 1, HN_EV_MOVE, -1, 1, 90, 60) : -1;
+    int ui = mi2 >= 0 ? ev_find(mi2 + 1, HN_EV_UP, -1, 1, 90, 60) : -1;
+    checkf(di >= 0 && mi2 >= 0 && ui >= 0,
+           "drag sequence delivers down/move/up (n=%d down=%d move=%d up=%d)", g_ev_n,
+           di >= 0, mi2 >= 0, ui >= 0);
+  }
   hn_window_close();
 
   printf("PROBE RESULT: %d passed, %d failed\n", g_pass, g_fail);

@@ -482,6 +482,14 @@ static id hn_view_attributed_substring(id self, SEL cmd, HN_NSRange range, HN_NS
   return NULL;
 }
 
+static id hn_view_valid_attributes_for_marked_text(id self, SEL cmd) {
+  (void)self;
+  (void)cmd;
+  /* NSTextInputClient @required: attribute keys accepted for marked (composed)
+   * text. We only support plain text composition, so return an empty array. */
+  return MSG0(id, hn_cls("NSArray"), "array");
+}
+
 static unsigned long hn_view_character_index(id self, SEL cmd, CGPoint point) {
   (void)self; (void)cmd; (void)point;
   return 0;
@@ -617,6 +625,7 @@ static Class hn_ensure_view_class(void) {
   class_addMethod(c, hn_sel("markedRange"), (IMP)hn_view_marked_range, "{NSRange=QQ}@:");
   class_addMethod(c, hn_sel("selectedRange"), (IMP)hn_view_selected_range, "{NSRange=QQ}@:");
   class_addMethod(c, hn_sel("attributedSubstringForProposedRange:actualRange:"), (IMP)hn_view_attributed_substring, "@:@{NSRange=QQ}^{NSRange=QQ}");
+  class_addMethod(c, hn_sel("validAttributesForMarkedText"), (IMP)hn_view_valid_attributes_for_marked_text, "@@:");
   class_addMethod(c, hn_sel("characterIndexForPoint:"), (IMP)hn_view_character_index, "Q@:{CGPoint=dd}");
   class_addMethod(c, hn_sel("firstRectForCharacterRange:actualRange:"), (IMP)hn_view_first_rect, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{NSRange=QQ}^{NSRange=QQ}");
   class_addMethod(c, hn_sel("doCommandBySelector:"), (IMP)hn_view_do_command_by_selector, "v@::");
