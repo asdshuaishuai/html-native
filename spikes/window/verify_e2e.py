@@ -335,10 +335,12 @@ def test_timing() -> None:
     events = parse_events(err)
     check(kinds(events) == [1, 2, 4], f"timing event kinds = move,down,scroll (got {kinds(events)})")
     if len(events) == 3:
-        d1 = events[1]["at_ms"] - events[0]["at_ms"]
-        d2 = events[2]["at_ms"] - events[1]["at_ms"]
-        check(d1 >= 110, f"move -> down waited >= 150 ms (delta {d1} ms)")
-        check(d2 >= 70, f"down -> scroll waited >= 100 ms (delta {d2} ms)")
+        # Script waits are relative to the first event.next call: move@0, down@150, scroll@250.
+        # A slow frame on CI can make the guest ask for the next event late; the host then
+        # legitimately delivers several already-due events back-to-back (delta 0). Assert the
+        # absolute due-time lower bounds instead of inter-event deltas.
+        check(events[1]["at_ms"] >= 140, f"down delivered after >= 150 ms wait (at {events[1]['at_ms']} ms)")
+        check(events[2]["at_ms"] >= 240, f"scroll delivered after >= 250 ms cumulative wait (at {events[2]['at_ms']} ms)")
         check(events[0]["at_ms"] < 120, f"first event delivered promptly (at {events[0]['at_ms']} ms)")
     s = parse_summary(err)
     check(s is not None and s["frames"] == 4 and s["events"] == 3 and s["next_rc"] == -1,

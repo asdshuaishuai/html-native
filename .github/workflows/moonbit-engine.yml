@@ -70,9 +70,9 @@ jobs:
           # Runs after the switch gate so it also covers its nested verify_all --no-build.
           for f in /tmp/hn_verify_*.log; do
             [ -f "$f" ] || continue
-            if grep -qE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f"; then
+            if grep -qE "^  FAIL|^FAIL |RESULT: [1-9]|Traceback" "$f"; then
               echo "===== $f ====="
-              grep -nE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f" | head -40
+              grep -nE "^  FAIL|^FAIL |RESULT: [1-9]|Traceback" "$f" | head -40
               tail -120 "$f"
             fi
           done
