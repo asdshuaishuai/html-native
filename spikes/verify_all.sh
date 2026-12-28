@@ -22,7 +22,8 @@ echo "== engine =="
 run native bash -c 'cd engine && moon test --target native'
 run abi_contract python3 spikes/abi/check_abi_contract.py
 echo "== regressions =="
-run window_e2e bash spikes/window/run_e2e.sh --no-build
+# window_e2e builds its own cocoa_probe (compiles hn_window_macos.c) + event_guest; must rebuild after host window-backend changes.
+run window_e2e bash spikes/window/run_e2e.sh
 run hx_e2e bash spikes/hx/run_e2e.sh --no-build
 run default_triggers_e2e python3 spikes/hx/run_default_triggers_e2e.py
 run form_scope_e2e python3 spikes/hx/run_form_scope_e2e.py
