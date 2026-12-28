@@ -1057,7 +1057,7 @@ static void daemon_handle_line(hn_host_t *st, const char *line) {
       if (tl2 > 0) memcpy(ev.text + tl1 + 1, val, tl2);
       ev.text_len = (int32_t)(tl1 + 1 + tl2);
       ok = evq_push(st, &ev);
-    } else if (strcmp(kind, "text") == 0 || strcmp(kind, "input") == 0) {
+    } else if (strcmp(kind, "text") == 0) {
       /* Synthetic text insertion into focused input/textarea (agent text typing).
        * Use "value" field to avoid matching kind:"text" in naive strstr JSON lookup. */
       char txt[512] = {0};

@@ -341,7 +341,7 @@ fn handle_input_set_event(doc : @dom.Document, payload : String) -> Bool {
           if ty == "radio" && (v == "true" || v == "1" || v == "on") { let _ = apply_click_defaults(doc, node) }
         } else {
           doc.set_attr(node, "value", apply_maxlength(doc, node, val))
-          if field_text_of(doc, node).trim() != "" && field_pattern_valid(doc, node) { invalid_nodes.remove(node) }
+          if field_text_of(doc, node).trim() != "" && field_pattern_valid(doc, node) { invalid_nodes.remove(node); invalid_msgs.remove(node) }
         }
       } else if tag == "textarea" {
         for k in doc.children(node) { doc.remove_subtree(k) }
@@ -390,6 +390,7 @@ fn parse_int_simple(s : String) -> Int {
 /// 原生 required 校验：查找候选根（form 祖先或 body）内所有 required 的 input/textarea/select，
 /// 返回第一个值为空的节点 id（全部有效返回 -1）。
 let invalid_nodes : Map[Int, Bool] = Map([])
+let invalid_msgs : Map[Int, String] = Map([])
 
 fn first_invalid_required(doc : @dom.Document, anchor : Int) -> Int {
   let mut root = anchor
@@ -428,9 +429,13 @@ fn first_invalid_required(doc : @dom.Document, anchor : Int) -> Int {
     }
     if bad {
       invalid_nodes.set(id, true)
+      let custom = attr_str(doc, id, "data-error")
+      let msg = if custom != "" { custom } else if !field_pattern_valid(doc, id) { "输入格式不正确" } else { "此字段为必填项" }
+      invalid_msgs.set(id, msg)
       if first_bad < 0 { first_bad = id }
     } else {
       invalid_nodes.remove(id)
+      invalid_msgs.remove(id)
     }
   }
   first_bad

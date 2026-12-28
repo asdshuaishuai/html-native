@@ -376,6 +376,7 @@ fn main {
               clear_select_popup()
               clear_text_selection()
               invalid_nodes.clear()
+              invalid_msgs.clear()
               drawable_invalidate_all()
               hx_due.clear()
               hovered = -1
@@ -701,7 +702,7 @@ fn main {
                     text_cursor_pos.val = if ev.key == 6 { @text.edit_left(text_cursor_pos.val) } else if ev.key == 7 { @text.edit_right(text_cursor_pos.val, n_chars) } else if ev.key == 10 { 0 } else { n_chars }
                   }
                 }
-                if new_val != val { dirty = true; invalid_nodes.remove(focused); clear_select_popup() } else if ev.kind == EV_KEY_DOWN && (ev.key >= 6 && ev.key <= 11) { dirty = true }
+                if new_val != val { dirty = true; invalid_nodes.remove(focused); invalid_msgs.remove(focused); clear_select_popup() } else if ev.kind == EV_KEY_DOWN && (ev.key >= 6 && ev.key <= 11) { dirty = true }
                 if tag == "input" {
                   doc.set_attr(focused, "value", new_val)
                 } else {

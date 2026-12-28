@@ -1817,6 +1817,7 @@ fn paint_document(
   draw_scrollbars(doc, layout, style_map, canvas)
   paint_select_popup(doc, style_map, layout, canvas, vw, vh)
   let hov_tt = match hover_id { Some(h) => h; None => -1 }
+  paint_validation_bubbles(layout, canvas, vw, vh)
   paint_hover_tooltip(doc, hov_tt, layout, canvas, vw, vh)
   // 发布近似绘制操作计数（daemon dump / CLI 健康自检；非 display list 精确指令数）。
   let s = paint_ops.val.to_string()
@@ -1850,4 +1851,25 @@ fn parse_float_simple(s : String) -> Float {
     }
   }
   Float::from_int(sign) * v
+}
+
+fn paint_validation_bubbles(layout : @layout.Layout, canvas : @render.Canvas, vw : Int, vh : Int) -> Unit {
+  if invalid_msgs.is_empty() { return }
+  for node_id, msg in invalid_msgs {
+    let b = match layout.boxes.get(node_id) { Some(bb) => bb; None => continue }
+    let txt = @text.text_prefix_chars(msg, 40)
+    let st_txt : @layout.StyleView = { ..@layout.StyleView::default(), font_size: 12 }
+    let tw = measure_text_styled(txt, st_txt).width
+    let bw = (tw + 16).max(110)
+    let bh = 24
+    let mut bx = b.x
+    if bx + bw > vw - 4 { bx = (vw - 4 - bw).max(4) }
+    let mut by = b.y + b.h + 4
+    if by + bh > vh - 4 && b.y - bh - 4 >= 0 { by = b.y - bh - 4 }
+    let fx = Float::from_int(bx)
+    let fy = Float::from_int(by)
+    canvas.fill_round_rect(fx, fy, Float::from_int(bw), Float::from_int(bh), 6.0, @render.rgba(58, 18, 26, 245))
+    canvas.stroke_round_rect(fx, fy, Float::from_int(bw), Float::from_int(bh), 6.0, 1.0, @render.rgba(255, 92, 99, 245))
+    draw_text(canvas, bx + 8, by + 16, txt, @render.rgba(255, 170, 175, 255), 1)
+  }
 }

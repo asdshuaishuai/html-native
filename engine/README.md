@@ -210,6 +210,13 @@
   - **按钮及其它元素**：默认 `click` 保持不变；显式 `hx-trigger` 声明优先于默认值。
 - 验证：`spikes/hx/run_default_triggers_e2e.py`（4/4，已纳入 `verify_all.sh`）与既有 `hx_e2e`（69/69）全部通过。
 
+## 校验错误提示气泡（2026-12-27）
+
+表单 `required` / `pattern` 提交校验失败时，除输入框红框外，还在无效输入框下方（空间不足时翻到上方）绘制深色圆角错误气泡（红边 + 浅红提示文字）：
+- 文案优先级：控件 `data-error` 属性自定义文案 > `pattern` 不匹配默认「输入格式不正确」> `required` 空值默认「此字段为必填项」；
+- 同一表单内所有无效项都会各自显示气泡，填入合法值/通过 `input` 事件修正后对应气泡自动清除；页面热更时清空全部错误状态；
+- 验证：`spikes/interaction/run_validation_bubble_e2e.py`（4/4，已纳入 `verify_all.sh`）。
+
 ## 原生表单 `type="reset"` 重置（2026-12-25）
 
 - 支持 `<button type="reset">` 和 `<input type="reset">`：点击后把所属 `<form>` 内所有表单控件恢复为 **HTML 声明的初始默认值**（`input` 的初始 `value` 与 `checked`、`textarea` 初始文本、`option` 初始 `selected`），并清除这些控件的 `required`/`pattern` 校验失败红框。
