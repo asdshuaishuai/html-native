@@ -19,7 +19,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Homebrew dependencies
-        run: brew install wasmtime libpng openssl@3 moonbit || brew install moonbit
+        run: brew install wasmtime libpng openssl@3
+
+      - name: Install MoonBit toolchain (no Homebrew formula; official unix installer)
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          "$HOME/.moon/bin/moon" version
 
       - name: Build host and wasm engine
         run: |
@@ -78,18 +84,16 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
           "$HOME/.moon/bin/moon" version
 
-      - name: Build native + portable stub host and wasm engine
+      - name: Build portable stub host and wasm engine
         env:
           WASMTIME_PREFIX: /opt/wasmtime
           PNG_PREFIX: /usr
           OPENSSL_PREFIX: /usr
           CC: cc
         run: |
-          export WASMTIME_PREFIX=/opt/wasmtime PNG_PREFIX=/usr OPENSSL_PREFIX=/usr CC=cc
-          # host/build.sh links libpng16.a or libpng16 via -l:png16; on Debian use -lpng16:
-          $CC -O2 -Wall -I$WASMTIME_PREFIX/include -I/usr/include \
-            host/hn_host.c host/hn_window_stub.c host/hn_text_stub.c \
-            $WASMTIME_PREFIX/lib/libwasmtime.a -lpng16 -lz -lpthread -ldl -lm -o host/build/hn-host-check
+          # host/build.sh auto-selects stub window/text/platform-os backends on non-Darwin and
+          # skips the MoonBit native host when the prefix is not Homebrew.
+          bash host/build.sh
           (cd engine && moon build --target wasm --release)
           (cd engine && moon test --target native)
 
