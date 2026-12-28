@@ -196,4 +196,4 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
 
 1. A2UI v0.9.1 `a2ui` socket op + 受信组件目录（模板产出 `drawable` 片段）+ action 回传；补 `hn-md` Markdown 直染与 JPEG 解码；按需评审声明式 `<hn-path>`。
 2. Linux（X11 优先）/ Windows（Win32 优先）真窗口与输入/剪贴板/网络薄宿主实现，HiDPI 像素比支持，`switch_gate` 6b 三平台真窗矩阵通过。
-3. 自包含分发包（单一 `hn` CLI + 静态/自包含 host + 随包或内嵌 wasm 引擎与字体，消除 Homebrew 绝对路径 dylib 依赖）、GitHub Actions CI、`.hnapp` 完整还原。
+3. 自包含分发包（单一 `hn` CLI + 静态/自包含 host + 随包或内嵌 wasm 引擎与字体，消除 Homebrew 绝对路径 dylib 依赖）与 GitHub Actions CI（`.github/workflows/moonbit-engine.yml`：macOS 全量 `verify_all` + `switch_gate` + bundle artifact；Linux stub host + 无头套件）**已落地（2026-12-29 CI 全绿）**；`.hnapp` 完整还原仍待做。

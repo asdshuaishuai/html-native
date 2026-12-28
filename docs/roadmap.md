@@ -663,7 +663,7 @@ P4 CSS 模块化设计评审(先评审后实施)。
 | **Phase 0** | **地基求真** | ~1 周（当前） | 修 `switch_gate` 的 ERROR 漏检与安全假门禁、6b 改真实探测；修 HTTPS 证书过期；测试不再改写 git 跟踪报告/截图；修 `theme.mbt` 乱码与默认字体 cwd 依赖。**出口**：完整重建 `verify_all.sh` 0 failed；除 6b 外门禁真实通过且篡改测试退出码会被拦截；门禁连跑两次工作树干净；`/tmp` 下启动能加载内置 wasm 字体。 |
 | **Phase 1** | **2D HTML-in-Canvas + 日常交互闭环** | ~3–4 周 | `content="drawable"` + `drawable` 独立布局与快照缓存 + `hn-draw` 放置 + `dirty_subtrees` 增量重绘 + 逆矩阵命中；滚动、Tab、checkbox/radio、details、select 弹层、IME 中文输入与光标编辑；同进程真热更（保窗口/状态）；window 模式支持 `text/shot/event/dom`；权限默认拒绝与 host 强制能力校验、Wasmtime 升级、真 `sys://open/notify`。**出口**：`canvas_drawable_probe` 与交互 e2e 全过，update 保 pid 保状态，越权 sys 调用在 host 层被拒。 |
 | **Phase 2** | **3D HTML 活纹理 + GPU 命令缓冲** | ~4–6 周 | `<hn-mesh hn-tex="#id">` 活纹理与 3D 投影命中/IME 跟随；`hn:os/gpu` 命令缓冲 + macOS Metal 后端（软光栅对账与回退）；移除 `.tilt-card` 特判；`flex-shrink`；popup/layer（NSPanel）、ghost 窗口形态、几何记忆。**出口**：3D 中 ≥2 块活 HTML 面板旋转后交互准确，完整帧 P95 ≤16.67ms，GPU/软光栅容差达标。 |
-| **Phase 3** | **A2UI、富媒体补充与跨平台分发** | 持续 | A2UI v0.9.1 `a2ui` op + 受信组件目录；`hn-md`、JPEG；Linux(X11)/Windows(Win32) 真窗口与输入；自包含发布包（去 Homebrew 绝对路径 dylib 与 cwd 依赖）、CI、完整 `.hnapp`。 |
+| **Phase 3** | **A2UI、富媒体补充与跨平台分发** | 持续 | A2UI v0.9.1 `a2ui` op + 受信组件目录；`hn-md`、JPEG；Linux(X11)/Windows(Win32) 真窗口与输入；自包含发布包（去 Homebrew 绝对路径 dylib 与 cwd 依赖）与 GitHub Actions CI **已落地**、完整 `.hnapp`。 |
 
 ### 10.3 2026-12-24 审查基线备忘（诚实记录）
 
