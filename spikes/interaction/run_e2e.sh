@@ -65,5 +65,20 @@ check "Tab key moves focus ring" "[ $F1 -eq 0 ]"
 check "Enter submits focused hx form control" "[ $E1 -eq 0 ]"
 check "frame written" "[ -s '$OUT/final.png' ]"
 
+# Regression: scroll + pointer events arriving in one batch (no wait between) must re-layout
+# before hit-testing the click -- otherwise the click uses pre-scroll geometry and misses.
+cat > "$OUT/burst.events" <<'BURSTEOF'
+scroll 0 300 80 60
+move 120 112
+down 120 112
+up 120 112
+wait 80
+close
+BURSTEOF
+"$HOST" --page demos/interaction.html --app-root . --wasm "$ENGINE" --events "$OUT/burst.events" \
+  --out "$OUT/burst.png" --width 640 --height 620 --timeout-ms 15000 > "$OUT/burst.log" 2>&1
+grep -q "hx: GET sys://uptime" "$OUT/burst.log"; B1=$?
+check "same-batch scroll+click re-layouts before hit test (scrolled button hx fires)" "[ $B1 -eq 0 ]"
+
 echo "== RESULT: $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

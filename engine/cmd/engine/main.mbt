@@ -345,6 +345,7 @@ fn main {
       timeout = wait
     }
     let mut rc = event_next(evbuf, 512, timeout)
+    let mut stop_drain = false
     while rc > 0 {
       match decode_event(evbuf, rc) {
         Some(ev) => {
@@ -560,6 +561,11 @@ fn main {
                       } else if ev.kind == EV_SCROLL {
             if scroll_wheel_at(doc, last_styles, last_layout, ev.x.to_int(), ev.y.to_int(), ev.dy) {
               dirty = true
+              // Scroll changes the layout→hit-test mapping (scroll offsets): stop draining the rest
+              // of the event queue so the outer loop re-layouts BEFORE the next pointer event is
+              // hit-tested (otherwise a scroll + click arriving in the same batch would use stale
+              // pre-scroll layout; reproduced as a CI-only flake in interaction e2e).
+              stop_drain = true
               log_str("scroll: wheel dy=" + ev.dy.to_int().to_string())
             }
           } else if ev.kind == EV_INPUT_SET {
@@ -756,6 +762,7 @@ fn main {
         }
         None => ()
       }
+      if stop_drain { break }
       rc = event_next(evbuf, 512, 0)
     }
     if rc < 0 {
