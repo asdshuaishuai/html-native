@@ -159,3 +159,13 @@ jobs:
             echo "== $t =="
             python3 "$t"
           done
+
+      - name: Host policy unit + sandbox limit tests (stub host, compiled C test)
+        env:
+          WASMTIME_PREFIX: /opt/wasmtime
+          PNG_PREFIX: /usr
+          OPENSSL_PREFIX: /usr
+          CC: cc
+        run: |
+          bash spikes/security/run_host_policy_test.sh
+          python3 spikes/security/run_sandbox_limits.py
