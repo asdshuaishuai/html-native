@@ -7,6 +7,8 @@
 > - `switch_gate.sh` 修复三处放水：第 2 条现在检查 `run_parity.sh` 退出码并把 `ERROR/SKIP` 计入失败（消除“全崩也算 PASS”）；第 7 条改为实跑 `run_auth/run_policy/run_peer/run_capsule/run_sign/run_tls` 测试而非 grep 文档；第 6b 条改为真实平台后端文件与 `run_window.py` e2e 探测（仍 FAIL，但不再裸写死）。
 > - 第 1 条 `verify_all.sh` 默认先完整重建 host + wasm（`--no-build` 仅在显式 `SWITCH_GATE_NO_BUILD=1` 时使用）；parity 报告与字体 gate 截图写 `/tmp` 临时文件，不再污染 git 工作树。
 > - 同日修复了导致 `hx_e2e` 失败的过期自签证书（每次检查有效期、重签 3650 天）与内置默认字体依赖 cwd 的问题。2026-12-24 实跑 `verify_all.sh` **0 failed**，`switch_gate.sh` **仅 6b FAIL**。
+>
+> **2026-12-29 CI 首次全绿**：GitHub Actions [`.github/workflows/moonbit-engine.yml`](../.github/workflows/moonbit-engine.yml) 双 job 通过——macOS runner 构建 host + wasm → `verify_all.sh` 0 failed → `switch_gate.sh` 仅 6b 预期 FAIL → 工作树干净 → 上传 `hn-wasm-macos-arm64` 发行包 artifact；Linux runner 以 stub 后端 `host/build.sh` 构建并跑 `moon test --target native`。CI 慢机通过 `FULLFRAME_P95_LIMIT_MS=80`、`TYPICAL_PAINT_LIMIT_MS=80` 放宽两个绘制延迟门（本地默认 25ms，`run_typical.sh` 新增 env 覆盖）。CI 首跑还暴露并修复了一个真实引擎竞态：scroll 与后续指针事件同批到达时用滚动前布局做 hit-test（`68aea7d`，含 interaction e2e 回归）。
 
 ## 门禁条件（全部满足才可切默认）
 1. **全量验证**：`spikes/verify_all.sh`（默认含完整构建）0 failed（2026-12-24 实测 **通过**）。

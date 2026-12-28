@@ -45,6 +45,18 @@ cd dist/hn-wasm-darwin-arm64      # 或对应平台目录
 
 发行包内置原生 `bin/hn` CLI、`bin/hn-host`（不依赖 `/opt/homebrew` 动态库路径）、`engine.wasm` 与默认字体；运行需本机 `python3`（本地 socket 监管进程），运行环境校验见 `spikes/release/run_bundle_e2e.py`（21 项断言，在隔离临时目录运行通过）。
 
+### 验证与 CI
+
+```bash
+bash spikes/verify_all.sh                                   # 全量门禁：native 单测 + 全部 e2e + 性能 + 发行包（自动重建 host/wasm/dist）
+SWITCH_GATE_NO_BUILD=1 bash spikes/parity/switch_gate.sh    # 切换门：除 6b（Linux/Windows 真宿主）外应全部通过
+```
+
+GitHub Actions 工作流 [`.github/workflows/moonbit-engine.yml`](.github/workflows/moonbit-engine.yml) 在 push 时运行：
+
+- **macOS（`macos-15`，arm64）**：构建 host + wasm → `verify_all.sh` → `switch_gate.sh`（仅允许 6b 预期失败）→ 断言工作树干净 → 上传 `hn-wasm-macos-arm64` 发行包 artifact。CI runner 较慢，两个绘制延迟门通过 `FULLFRAME_P95_LIMIT_MS` / `TYPICAL_PAINT_LIMIT_MS` 在 CI 中放宽为 80ms（本地默认 25ms），其余门限保持严格。
+- **Linux（`ubuntu-latest`）**：`host/build.sh` 自动选用可移植 stub 窗口/文本/OS 服务后端构建 host → 编译 wasm 引擎 → `moon test --target native` → A2UI/HTTP 单测。
+
 ---
 
 ## 历史存档：C99 / Neb 引擎说明（已冻结，不再演进）
