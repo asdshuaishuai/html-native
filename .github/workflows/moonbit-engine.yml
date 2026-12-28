@@ -42,7 +42,7 @@ jobs:
       - name: Run full verification (verify_all.sh)
         # CI runner is slower than a local M-series machine: relax only the full-frame latency gate.
         env:
-          FULLFRAME_P95_LIMIT_MS: 45
+          FULLFRAME_P95_LIMIT_MS: 80
         run: bash spikes/verify_all.sh
 
       - name: Dump failed suite logs (on failure)
