@@ -33,14 +33,19 @@ def cli(*args):
     try: return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
     except Exception: return p.returncode, {"_raw": p.stdout, "_err": p.stderr}
 try:
-    # 明文连接应失败（服务端 TLS 握手失败/关闭）
+    # 明文连接应失败（服务端 TLS 握手失败/关闭）。OpenSSL 可能先回一个 TLS alert 二进制记录，
+    # 是否读到取决于平台/时序（Linux 能读到，macOS 常为空），所以断言"不返回 JSON"而非"零字节"。
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(1.5); s.connect(sock)
     try:
         s.sendall(b'{"op":"ping"}\n'); line = s.recv(1024)
     except Exception:
         line = b""
     s.close()
-    check("plaintext client gets no JSON", line == b"")
+    try:
+        json.loads(line.decode("utf-8", "replace")); got_json = True
+    except Exception:
+        got_json = False
+    check("plaintext client gets no JSON", not got_json)
     rc, r = cli("--tls-insecure", "ping"); check("TLS insecure ping", rc == 0 and r.get("ok"))
     rc, r = cli("--tls-ca", cert, "ping"); check("TLS CA-verified ping", rc == 0 and r.get("ok"))
     rc, r = cli("--tls-insecure", "open", "t", "examples/hx-test-get.html"); check("TLS open", rc == 0 and r.get("ok"))
