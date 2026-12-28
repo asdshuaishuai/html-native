@@ -27,13 +27,34 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
           "$HOME/.moon/bin/moon" version
 
+      - name: Install Python test deps + wabt (Pillow/numpy for pixel e2e, wasm-objdump for ABI audit)
+        run: |
+          brew install wabt
+          python3 -m pip install --user --break-system-packages pillow numpy || python3 -m pip install --user pillow numpy || pip3 install --user pillow numpy
+          python3 -c "import PIL, numpy; print('PIL', PIL.__version__, 'numpy', numpy.__version__)"
+          wasm-objdump --version | head -1
+
       - name: Build host and wasm engine
         run: |
           bash host/build.sh
           (cd engine && moon build --target wasm --release)
 
       - name: Run full verification (verify_all.sh)
+        # CI runner is slower than a local M-series machine: relax only the full-frame latency gate.
+        env:
+          FULLFRAME_P95_LIMIT_MS: 45
         run: bash spikes/verify_all.sh
+
+      - name: Dump failed suite logs (on failure)
+        if: failure()
+        run: |
+          for f in /tmp/hn_verify_*.log; do
+            [ -f "$f" ] || continue
+            if grep -qE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f"; then
+              echo "===== $f ====="
+              tail -60 "$f"
+            fi
+          done
 
       - name: Switch gate (excluding platform 6b which requires Linux/Windows hosts)
         run: |
