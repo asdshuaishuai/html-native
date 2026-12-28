@@ -97,7 +97,7 @@ jobs:
       - name: Install system dependencies (Wasmtime, libpng, OpenSSL)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl libpng-dev libssl-dev openssl
+          sudo apt-get install -y build-essential curl libpng-dev libssl-dev openssl wabt
           curl -L https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz -o /tmp/wt.tar.xz
           sudo mkdir -p /opt/wasmtime
           sudo tar -xf /tmp/wt.tar.xz -C /opt/wasmtime --strip-components=1
@@ -120,6 +120,10 @@ jobs:
           bash host/build.sh
           (cd engine && moon build --target wasm --release)
           (cd engine && moon test --target native)
+
+      - name: ABI contract audit (wasm imports vs host linker table + docs)
+        # Platform-neutral: checks every non-WASI import against host/hn_host.c and docs/hn-os-abi.md.
+        run: python3 spikes/abi/check_abi_contract.py
 
       - name: Install Python test deps
         run: |
