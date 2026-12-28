@@ -22,7 +22,7 @@ jobs:
       FULLFRAME_P95_LIMIT_MS: 80
       TYPICAL_PAINT_LIMIT_MS: 80
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Homebrew dependencies
         run: brew install wasmtime libpng openssl@3
@@ -88,7 +88,7 @@ jobs:
           git diff --exit-code -- spikes/parity/REPORT.md
 
       - name: Upload bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: hn-wasm-macos-arm64
           path: dist/hn-wasm-darwin-arm64/
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install system dependencies (Wasmtime, libpng, OpenSSL)
         run: |
