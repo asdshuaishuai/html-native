@@ -80,9 +80,32 @@ HN_PARITY_REPORT=/tmp/hn_verify_parity_REPORT.md bash spikes/parity/run_parity.s
 grep -E '^\[parity\]' /tmp/hn_verify_parity.log | tail -1
 echo "== release bundle =="
 # Rebuild the release bundle whenever we built (it embeds host/wasm/dylib packaging). In --no-build
-# mode rebuild only if missing or older than the current wasm, so bundle_e2e never tests a stale dist.
-DIST_WASM=$(ls -t dist/hn-wasm-*/share/hn/engine.wasm 2>/dev/null | head -1)
-if [ "${1:-}" != "--no-build" ] || [ -z "$DIST_WASM" ] || [ "$DIST_WASM" -ot engine/_build/wasm/release/build/cmd/engine/engine.wasm ]; then
+# mode rebuild when missing or any bundled input (host, wasm, daemon/adapter, CLI, fonts, builder)
+# is newer than its copy in dist, so bundle_e2e never tests a stale bundle.
+DIST_DIR=$(ls -dt dist/hn-wasm-* 2>/dev/null | head -1)
+BUNDLE_STALE=0
+if [ -z "$DIST_DIR" ] || [ ! -x "$DIST_DIR/bin/hn" ]; then
+  BUNDLE_STALE=1
+else
+  for pair in \
+    "engine/_build/wasm/release/build/cmd/engine/engine.wasm:$DIST_DIR/share/hn/engine.wasm" \
+    "spikes/daemon/daemon.py:$DIST_DIR/libexec/hn/spikes/daemon/daemon.py" \
+    "spikes/a2ui/a2ui_adapter.py:$DIST_DIR/libexec/hn/spikes/a2ui/a2ui_adapter.py" \
+    "tools/hn_next.c:$DIST_DIR/bin/hn" \
+    "assets/fonts/NotoSansSC-Regular.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Regular.ttf" \
+    "assets/fonts/NotoSansSC-Bold.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Bold.ttf" \
+    "assets/fonts/OFL.txt:$DIST_DIR/share/hn/assets/fonts/OFL.txt" \
+    "scripts/build-release-bundle.sh:$DIST_DIR/bin/hn"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    if [ ! -f "$dst" ] || [ "$src" -nt "$dst" ]; then BUNDLE_STALE=1; fi
+  done
+  # host/build.sh always recompiles hn-host (fresh mtime), so compare host *sources* to the
+  # bundled binary instead of the build output.
+  if [ -n "$(find host -maxdepth 1 \( -name '*.c' -o -name '*.h' -o -name 'build.sh' \) -newer "$DIST_DIR/bin/hn-host" 2>/dev/null)" ]; then
+    BUNDLE_STALE=1
+  fi
+fi
+if [ "${1:-}" != "--no-build" ] || [ "$BUNDLE_STALE" = "1" ]; then
   if bash scripts/build-release-bundle.sh >/tmp/hn_verify_bundle_build.log 2>&1; then
     echo "  rebuilt release bundle -> dist (fresh host/wasm)"
   else

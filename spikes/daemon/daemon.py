@@ -15,6 +15,9 @@ from a2ui_adapter import A2UIAdapter, A2UIError
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.environ.get("HN_HOST", os.path.join(ROOT, "host/build/hn-host"))
 ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/release/build/cmd/engine/engine.wasm"))
+# Runtime state (resident registry, per-app extra CSS, restored pages) lives under the
+# user's state dir, never the install tree: a release bundle may be installed read-only.
+STATE_DIR = os.environ.get("HN_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".html-native", "state")
 
 class App:
     def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False, window=False, extra_css=None):
@@ -132,8 +135,8 @@ class Daemon:
             self.tls_ctx.load_cert_chain(tls_cert, tls_key)
         self.lock = threading.Lock()
         self.shutdown_requested = False
-        os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-        self.resident_path = os.environ.get("HN_RESIDENT_FILE") or os.path.join(ROOT, "spikes/daemon/out/resident.json")
+        os.makedirs(os.path.join(STATE_DIR, "apps"), exist_ok=True)
+        self.resident_path = os.environ.get("HN_RESIDENT_FILE") or os.path.join(STATE_DIR, "resident.json")
         self.resident = {}  # id -> {file,w,h,app_root,allow_host}
         self._load_resident()
 
@@ -290,7 +293,7 @@ class Daemon:
                 if html is None:
                     return {"ok": False, "error": "open: path or html required"}
                 inline = True
-                apps_dir = os.path.join(ROOT, "spikes/daemon/out/apps")
+                apps_dir = os.path.join(STATE_DIR, "apps")
                 os.makedirs(apps_dir, exist_ok=True)
                 path = os.path.join(apps_dir, app_id + ".html")
                 with open(path, "w", encoding="utf-8") as f:
@@ -329,8 +332,8 @@ class Daemon:
             window = bool(req.get("window", 0)) or (req.get("headless", 1) == 0)
             extra_css = None
             if req.get("css") and not inline:
-                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-                extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
+                os.makedirs(os.path.join(STATE_DIR, "apps"), exist_ok=True)
+                extra_css = os.path.join(STATE_DIR, "apps", app_id + ".extra.css")
                 with open(extra_css, "w", encoding="utf-8") as f:
                     f.write(req["css"])
             try:
@@ -391,7 +394,7 @@ class Daemon:
                 if a.inline and os.path.isfile(a.path):
                     reload_path = a.path
                 else:
-                    apps_dir = os.path.join(ROOT, "spikes/daemon/out/apps")
+                    apps_dir = os.path.join(STATE_DIR, "apps")
                     os.makedirs(apps_dir, exist_ok=True)
                     reload_path = os.path.join(apps_dir, "update_" + app_id + ".html")
                 tmp_write = reload_path + ".tmp"
@@ -408,8 +411,8 @@ class Daemon:
                     with open(req["css_path"], encoding="utf-8") as cf: req = dict(req, css=cf.read())
                 except Exception: pass
             if "css" in req:
-                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-                extra_css = os.path.join(ROOT, "spikes/daemon/out/apps", app_id + ".extra.css")
+                os.makedirs(os.path.join(STATE_DIR, "apps"), exist_ok=True)
+                extra_css = os.path.join(STATE_DIR, "apps", app_id + ".extra.css")
                 with open(extra_css, "w", encoding="utf-8") as f:
                     f.write(req["css"])
             pid_before = a.pid
@@ -579,8 +582,8 @@ class Daemon:
             allow = cap.get("allow_host") or self.default_allow
             window = cap.get("kind") == "window"
             try:
-                os.makedirs(os.path.join(ROOT, "spikes/daemon/out/apps"), exist_ok=True)
-                page_path = os.path.join(ROOT, "spikes/daemon/out/apps", "restore_" + app_id + ".html")
+                os.makedirs(os.path.join(STATE_DIR, "apps"), exist_ok=True)
+                page_path = os.path.join(STATE_DIR, "apps", "restore_" + app_id + ".html")
                 with open(page_path, "w", encoding="utf-8") as f:
                     f.write(cap["html"])
                 if cap.get("css"):

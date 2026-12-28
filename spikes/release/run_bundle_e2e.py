@@ -91,6 +91,14 @@ try:
     run_hn("a2ui", df, "--socket", sock)
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
+    # Runtime state must live under HOME (~/.html-native/state), never the install tree
+    # (bundles may be installed read-only).
+    check("bundle install tree untouched: no runtime out/ dir",
+          not os.path.exists(os.path.join(pkg, "libexec/hn/spikes/daemon/out")))
+    check("bundle install tree untouched: no __pycache__",
+          not os.path.exists(os.path.join(pkg, "libexec/hn/spikes/a2ui/__pycache__")))
+    check("runtime state written under isolated HOME state dir",
+          os.path.isdir(os.path.join(fake_home, ".html-native", "state")))
 finally:
     subprocess.run([hn, "daemon", "stop", "--socket", sock], cwd=tmp, env=env, capture_output=True, timeout=10)
     shutil.rmtree(tmp, ignore_errors=True)

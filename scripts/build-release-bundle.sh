@@ -111,6 +111,8 @@ A2UI v0.9.1 streaming:
 
 Environment variables:
 - `HN_SOCKET`: Unix socket path (default `~/.html-native/hn.sock`).
+- `HN_STATE_DIR`: runtime state directory (default `~/.html-native/state`) for the resident
+  registry and per-app extra CSS / restored pages. The install tree is never written to.
 MD
 # Include sample HTML inside share/hn/examples for out-of-the-box testing:
 mkdir -p "$OUT_DIR/share/hn/examples"

@@ -187,6 +187,8 @@ int main(int argc, char **argv) {
         setenv("HN_HOST", host_arg, 1);
         setenv("HN_ENGINE", eng_arg, 1);
         setenv("HN_DAEMON_SOCKET", sock, 1);
+        /* Keep the install tree read-only friendly: don't write __pycache__ next to daemon.py. */
+        setenv("PYTHONDONTWRITEBYTECODE", "1", 0);
         execvp(args[0], args);
         _exit(127);
       }
