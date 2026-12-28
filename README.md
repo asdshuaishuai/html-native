@@ -55,7 +55,7 @@ SWITCH_GATE_NO_BUILD=1 bash spikes/parity/switch_gate.sh    # 切换门：除 6b
 GitHub Actions 工作流 [`.github/workflows/moonbit-engine.yml`](.github/workflows/moonbit-engine.yml) 在 push 时运行：
 
 - **macOS（`macos-15`，arm64）**：构建 host + wasm → `verify_all.sh` → `switch_gate.sh`（仅允许 6b 预期失败）→ 断言工作树干净 → 上传 `hn-wasm-macos-arm64` 发行包 artifact。CI runner 较慢，两个绘制延迟门通过 `FULLFRAME_P95_LIMIT_MS` / `TYPICAL_PAINT_LIMIT_MS` 在 CI 中放宽为 80ms（本地默认 25ms），其余门限保持严格。
-- **Linux（`ubuntu-latest`）**：`host/build.sh` 自动选用可移植 stub 窗口/文本/OS 服务后端构建 host → 编译 wasm 引擎 → `moon test --target native` → ABI 契约审计（wasm import 签名 vs 宿主表/文档）→ 11 个无头套件（A2UI 协议/目录/校验、daemon 协议与无头渲染截图哈希、auth/policy/peer/sign/TLS，共 159 项断言）；窗口相关套件仍只在 macOS job 运行。
+- **Linux（`ubuntu-latest`）**：`host/build.sh` 自动选用可移植 stub 窗口/文本/OS 服务后端构建 host → 编译 wasm 引擎 → `moon test --target native` → ABI 契约审计（wasm import 签名 vs 宿主表/文档）→ 11 个无头套件（A2UI 协议/目录/校验、daemon 协议与无头渲染截图哈希、auth/policy/peer/sign/TLS，共 159 项断言）→ host 策略单测 + 沙箱限额测试（epoch 中断/内存上限/空闲预算）；窗口相关套件仍只在 macOS job 运行。
 
 ---
 

@@ -11,6 +11,8 @@
 > **2026-12-29 CI 首次全绿**：GitHub Actions [`.github/workflows/moonbit-engine.yml`](../.github/workflows/moonbit-engine.yml) 双 job 通过——macOS runner 构建 host + wasm → `verify_all.sh` 0 failed → `switch_gate.sh` 仅 6b 预期 FAIL → 工作树干净 → 上传 `hn-wasm-macos-arm64` 发行包 artifact；Linux runner 以 stub 后端 `host/build.sh` 构建并跑 `moon test --target native`。CI 慢机通过 `FULLFRAME_P95_LIMIT_MS=80`、`TYPICAL_PAINT_LIMIT_MS=80` 放宽两个绘制延迟门（本地默认 25ms，`run_typical.sh` 新增 env 覆盖）。CI 首跑还暴露并修复了一个真实引擎竞态：scroll 与后续指针事件同批到达时用滚动前布局做 hit-test（`68aea7d`，含 interaction e2e 回归）。
 >
 > **2026-12-29 Linux job 补齐真实无头覆盖**：此前 Linux job 最后一步只做 `py_compile`；现改为在 stub host 上实跑 11 个无窗口套件（A2UI e2e/目录/校验 51 项、daemon e2e/multi/cli 77 项、auth/policy/peer/sign/TLS 31 项，共 **159 项断言**）。真实 Ubuntu 首跑即暴露 `run_tls.py` 的跨平台断言问题（明文连 TLS socket 时 Linux 会读到 OpenSSL 的 TLS alert 字节、macOS 为空），改为断言“不返回 JSON”（`f305eaf`）。
+>
+> **2026-12-29 Linux 再补 host 安全套件**：新增 `run_host_policy_test.sh`（以 stub 后端编译运行 C 策略单测）与 `run_sandbox_limits.py`（epoch 中断、内存上限、空闲交互预算），在 Ubuntu stub host 上均通过（策略 PASS、沙箱 6/6），并加入 ABI 契约审计（4/4）。
 
 ## 门禁条件（全部满足才可切默认）
 1. **全量验证**：`spikes/verify_all.sh`（默认含完整构建）0 failed（2026-12-24 实测 **通过**）。
