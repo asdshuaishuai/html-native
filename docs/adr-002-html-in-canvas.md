@@ -51,6 +51,25 @@ MoonBit/wasm 引擎（同一实例、同一事件循环）
 hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄宿主（macOS / Linux / Windows）
 ```
 
+### 3.1.1 平台抽象边界（2026-12-29 收口）
+
+通用宿主 `host/hn_host.c` 与平台的边界收敛为三个接口头，`hn_host.c` 内已无任何 `#ifdef __APPLE__` 或 macOS 专属系统调用：
+
+| 抽象接口 | 头文件 | macOS 实现 | 可移植回退 |
+|---|---|---|---|
+| 窗口与输入事件 | `hn_window.h` | `hn_window_macos.c`（Cocoa/AppKit） | `hn_window_stub.c` |
+| 文本整形 / 光栅回退 | `hn_text.h` | `hn_text_macos.c`（CoreText） | `hn_text_stub.c` |
+| OS 服务（内存 / 电量 / 剪贴板 / open / notify / 自身路径 / RSS） | `hn_platform_os.h` | `hn_platform_os_macos.c` | `hn_platform_os_stub.c` |
+
+引擎侧只依赖标准 WASI Preview1 与 `hn:os` 抽象 ABI（完整清单与自动对账见 `docs/hn-os-abi.md`）。移植新平台只需按三个接口头实现对应文件（并在 `build.sh` 选用）＋提供 WASI 宿主，无需改动 `hn_host.c` 与引擎；`HN_FORCE_STUB=1` 可在任意平台构建可移植 stub 宿主做回归（`spikes/platform/run_stub.sh`）。
+
+### 3.1.2 无感出现（Non-intrusive appearance，2026-12-29）
+
+- `hn-glass` 玻璃窗**默认以 `NSPanel` 非激活形态出现**（`NSWindowStyleMaskNonactivatingPanel` + `becomesKeyOnlyIfNeeded` + `floatingPanel`，只 `orderFrontRegardless`，不走 `makeKeyAndOrderFront`/`activateIgnoringOtherApps`）：不激活本 App、不抢 key window/键盘焦点，**前台 App 在打开前/中/后保持不变**（宿主日志 `key=0 active=0`）。`hn-presence=ghost` 不占 Dock。
+- **不影响鼠标**：无感窗口出现位置若盖在鼠标指针上，会在显示前先挪到指针下方/上方（屏幕可见区内允许时），避免截获用户正要点的鼠标事件；不移动指针本身。
+- 显式开关：`hn-activate="1"` 让玻璃窗退回普通激活窗口路径；`hn-activate="0"` 让普通窗也强制无感出现；`hn-click-through` 可让纯展示窗鼠标穿透给下方窗口。
+- 验证：`spikes/interaction/run_glass_e2e.py`（16/16），含 NSPanel 非激活 / `key=0 active=0` / 前台 App 不变 / 光标避让 / 满屏绿色 backdrop 上的圆角透出断言。
+
 ### 3.2 声明式语法（扩展属性命名，已拍板）
 
 严格使用标准属性标识“可绘制”关系；放置参数沿用 `hn-*` 扩展属性命名空间：
