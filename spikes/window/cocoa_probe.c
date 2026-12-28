@@ -266,6 +266,23 @@ static int own_window_info(int *onscreen, int *layer, double *bw, double *bh,
 }
 
 
+/* Wait for WindowServer to list our window (a fresh window appears a beat after
+ * makeKeyAndOrderFront:). CI runners can be slow, so poll up to ~1.8s instead of
+ * relying on a fixed sleep; returns the last own_window_info() match count. */
+static int wait_own_window(int *onscreen, int *layer, double *bw, double *bh,
+                           char *name, size_t name_cap, int need_layer) {
+  int found = 0;
+  for (int i = 0; i < 60; i++) {
+    found = own_window_info(onscreen, layer, bw, bh, name, name_cap);
+    if (found >= 1 && onscreen && *onscreen == 1 &&
+        (need_layer < 0 || (layer && *layer == need_layer)))
+      return found;
+    hn_window_pump(20);
+    usleep(30000);
+  }
+  return found;
+}
+
 /* Save an NSBitmapImageRep snapshot as PNG (visual evidence of what the real
  * NSView drew). Returns 1 on success. */
 static int save_png(id rep, const char *path) {
@@ -316,12 +333,10 @@ int main(int argc, char **argv) {
           (int)MSG0(signed char, g.win, "isKeyWindow"));
   {
     /* WindowServer lists a fresh window a beat after makeKeyAndOrderFront:. */
-    hn_window_pump(80);
-    usleep(150000);
     int ons = -1, lay = -1;
     double bw = 0, bh = 0;
     char wname[128];
-    int found = own_window_info(&ons, &lay, &bw, &bh, wname, sizeof(wname));
+    int found = wait_own_window(&ons, &lay, &bw, &bh, wname, sizeof(wname), 0);
     checkf(found >= 1 && ons == 1 && lay == 0,
            "WindowServer: titled window on screen, normal layer 0 (found=%d onscreen=%d layer=%d)",
            found, ons, lay);
@@ -505,12 +520,10 @@ int main(int argc, char **argv) {
         "draggable -> movableByWindowBackground=1");
   {
     /* Let WindowServer settle after Phase A's close before listing windows. */
-    hn_window_pump(80);
-    usleep(150000);
     int ons = -1, lay = -1;
     double bw = 0, bh = 0;
     char wname[128];
-    int found = own_window_info(&ons, &lay, &bw, &bh, wname, sizeof(wname));
+    int found = wait_own_window(&ons, &lay, &bw, &bh, wname, sizeof(wname), 3);
     checkf(found >= 1 && ons == 1,
            "WindowServer CGWindowList: own window on screen (found=%d onscreen=%d layer=%d)",
            found, ons, lay);

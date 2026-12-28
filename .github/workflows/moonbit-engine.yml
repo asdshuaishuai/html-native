@@ -55,7 +55,8 @@ jobs:
             [ -f "$f" ] || continue
             if grep -qE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f"; then
               echo "===== $f ====="
-              tail -60 "$f"
+              grep -nE "^  FAIL|FAIL |RESULT: [1-9]|Traceback|Error" "$f" | head -40
+              tail -120 "$f"
             fi
           done
 
