@@ -253,6 +253,7 @@ def check_sys(S):
     m = re.match(r'^<div style="font-size:20;font-weight:700;color:#7fdbca">(\d+) s</div>'
                  r'<div style="font-size:11;color:#6b7386">uptime</div>$', up)
     S.check("sys: uptime fragment (N s + label)", bool(m) and int(m.group(1)) >= 1, up)
+    up_secs = int(m.group(1)) if m else 0
     up_frag = up
 
     cpu = s.get("cpu", (None, None))[1] or ""
@@ -290,8 +291,13 @@ def check_sys(S):
     S.check("sys: power alias == battery", s.get("power", (None, None))[1] == bat, s.get("power"))
 
     info = s.get("info", (None, None))[1] or ""
-    S.check("sys: info starts with host + ends with uptime",
-            info.startswith(host_frag) and info.endswith(up_frag), info[:120])
+    # uptime ticks between the separate sys:// requests, so compare the trailing uptime
+    # fragment by shape and ">= earlier sample" instead of exact string equality.
+    info_up = re.search(r'<div style="font-size:20;font-weight:700;color:#7fdbca">(\d+) s</div>'
+                        r'<div style="font-size:11;color:#6b7386">uptime</div>$', info)
+    S.check("sys: info starts with host + ends with uptime (N s >= earlier sample)",
+            info.startswith(host_frag) and info_up is not None and int(info_up.group(1)) >= up_secs,
+            info[:120])
     S.check("sys: info concatenates cpu/memory/disk/battery",
             all(x in info for x in ["CPU load average", "MB total (", "disk free", "battery"]), info)
     S.check("sys: info has 4 #7fdbca metric cards", info.count("color:#7fdbca") == 4, info.count("color:#7fdbca"))

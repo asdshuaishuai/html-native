@@ -516,13 +516,18 @@ def test_window() -> None:
     check("[hn_window] open" in err and "[hn_window] closed" in err,
           "window opened and closed on timeout exit")
     s = parse_summary(err)
-    check(s is not None and s["open_rc"] == 0 and s["frames"] == 1 and s["events"] == 0
-          and s["next_rc"] == -1,
-          f"window timeout summary: open_rc=0 frames=1 events=0 next_rc=-1 (got {s})", err[-1500:])
+    # A stray mouseMoved can be delivered if the new window appears under the pointer, so
+    # events may be > 0 (each event repaints once). Essential invariants: opened, ran until
+    # the timeout budget, closed with next_rc=-1, and saved the last frame's counters.
+    check(s is not None and s["open_rc"] == 0 and s["frames"] >= 1
+          and s["frames"] == s["events"] + 1 and s["next_rc"] == -1,
+          f"window timeout summary: open_rc=0 frames=events+1 next_rc=-1 (got {s})", err[-1500:])
     check(350 <= wall <= 6000, f"window run bounded by timeout (wall {wall:.0f} ms)")
     img = open_png(png, 320, 200, "window-timeout")
-    if img:
-        check(px(img, 20, 20) == block_color(0), "window timeout: initial frame saved to --out")
+    if img and s is not None:
+        want_px = block_color(s["events"])
+        check(px(img, 20, 20) == want_px,
+              f"window timeout: last frame saved to --out (ev_count={s['events']}) (got {px(img,20,20)} want {want_px})")
     print(f"  info window timeout wall={wall:.0f} ms")
 
 
