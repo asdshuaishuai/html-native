@@ -93,11 +93,12 @@ No browser, WebView, Homebrew libraries, or repository checkout is needed.
 
 ```bash
 ./bin/hn daemon start
-./bin/hn open hello examples_page.html --w 640 --h 480     # or --window for a real desktop window
-./bin/hn text hello --element status
-./bin/hn event hello --kind click --target btn
+./bin/hn open hello share/hn/examples/hx-test-get.html --w 640 --h 480   # add --window for a real desktop window
+./bin/hn text hello --element out                        # placeholder:等待换入
+./bin/hn event hello --kind click --target go            # hx-get sys://host
+./bin/hn text hello --element out                        # -> hostname
 ./bin/hn shot hello /tmp/hello.png
-./bin/hn update hello edited_page.html                     # in-place hot reload: same pid, keeps window & input values
+./bin/hn update hello share/hn/examples/inline-flow.html # in-place hot reload: same pid
 ./bin/hn close hello
 ./bin/hn daemon stop
 ```
@@ -109,10 +110,15 @@ Bundled demos under `share/hn/examples/`:
 ./bin/hn open inter share/hn/examples/interaction.html          # forms, scroll, hx
 ```
 
-A2UI v0.9.1 streaming:
+A2UI v0.9.1 streaming (JSON array or single message object; stdin with `-`):
 
 ```bash
-./bin/hn a2ui flight_messages.json
+cat > /tmp/msgs.json <<'JSON'
+[{"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+ {"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"hello A2UI"}]}}]
+JSON
+./bin/hn a2ui /tmp/msgs.json
+./bin/hn text s1 --element a2_root
 ./bin/hn a2ui-poll
 ```
 
