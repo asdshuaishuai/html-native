@@ -148,6 +148,19 @@ html, body { margin: 0; font-size: 13; }
           j and j.get("text") and "suptime" in j["text"], j)
     run_hn("close", "sc", "--socket", sock)
 
+    # Documented stdin form `hn open - --id <id> < page.html` must work (--id is a flag, not a file).
+    p = subprocess.run([hn, "open", "-", "--id", "stdinapp"], cwd=tmp, env=env,
+                       input='<div id="o">STDIN_OK</div>', capture_output=True, text=True, timeout=40)
+    try:
+        j = json.loads(p.stdout.strip())
+    except Exception:
+        j = None
+    check("hn open - --id <id> (stdin) opens", p.returncode == 0 and j and j.get("ok") is True,
+          (p.returncode, p.stdout, p.stderr[-200:]))
+    rc, out, j = run_hn("text", "stdinapp", "--element", "o", "--socket", sock)
+    check("stdin app text matches", j and j.get("text") == "STDIN_OK", j)
+    run_hn("close", "stdinapp", "--socket", sock)
+
     # Opening a directory (not a file) is rejected by the CLI instead of opening an empty page.
     rc, out, j = run_hn("open", "dir", tmp, "--socket", sock, expect_ok=False)
     check("opening a directory rejected by CLI (exit 1)", rc == 1 and not j, (rc, out))

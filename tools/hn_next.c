@@ -162,6 +162,22 @@ static const char *opt_arg(int argc, char **argv, const char *name, const char *
   return def;
 }
 
+/* Positional args of open/update, skipping flags and their values (so `open - --id x` and
+ * `open page --id x` both work instead of treating "--id" as the file name). */
+static int collect_positionals(int argc, char **argv, const char **pos, int max_pos) {
+  int n = 0;
+  for (int i = 2; i < argc; i++) {
+    if (strcmp(argv[i], "--window") == 0) continue;
+    if (strcmp(argv[i], "--id") == 0 || strcmp(argv[i], "--w") == 0 ||
+        strcmp(argv[i], "--h") == 0 || strcmp(argv[i], "--css") == 0) {
+      i++;
+      continue;
+    }
+    if (n < max_pos) pos[n++] = argv[i];
+  }
+  return n;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { usage(); return 2; }
   const char *home = getenv("HOME");
@@ -265,12 +281,17 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "list") == 0) {
     resp = rpc(sock, "{\"op\":\"list\"}");
   } else if (strcmp(cmd, "open") == 0 || strcmp(cmd, "update") == 0) {
-    if (argc < 4) { usage(); return 2; }
-    const char *id = argv[2];
-    const char *file = argv[3];
-    if (strcmp(cmd, "open") == 0 && strcmp(file, "-") == 0) {
-      for (int i = 2; i < argc - 1; i++) if (strcmp(argv[i], "--id") == 0) id = argv[i + 1];
+    const char *pos[4];
+    int npos = collect_positionals(argc, argv, pos, 4);
+    const char *id = opt_arg(argc, argv, "--id", NULL);
+    const char *file = NULL;
+    if (npos >= 2) {
+      if (!id) id = pos[0];
+      file = pos[1];
+    } else if (npos == 1) {
+      file = pos[0];
     }
+    if (!file || !id || !*id) { usage(); return 2; }
     char id_e[256]; json_escape(id, id_e, sizeof(id_e));
     size_t hlen = 0;
     char *html = read_file(file, &hlen);
