@@ -94,6 +94,8 @@ else
     "tools/hn_next.c:$DIST_DIR/bin/hn" \
     "examples/hx-test-get.html:$DIST_DIR/share/hn/examples/hx-test-get.html" \
     "examples/inline-flow.html:$DIST_DIR/share/hn/examples/inline-flow.html" \
+    "demos/glass.html:$DIST_DIR/share/hn/examples/glass.html" \
+    "demos/interaction.html:$DIST_DIR/share/hn/examples/interaction.html" \
     "assets/fonts/NotoSansSC-Regular.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Regular.ttf" \
     "assets/fonts/NotoSansSC-Bold.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Bold.ttf" \
     "assets/fonts/OFL.txt:$DIST_DIR/share/hn/assets/fonts/OFL.txt" \

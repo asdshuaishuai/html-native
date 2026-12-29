@@ -156,6 +156,18 @@ try:
     check("no file escaped STATE_DIR/apps",
           not os.path.exists(os.path.join(fake_home, ".html-native", "state", "evil.html")))
 
+    # Bundled demos ship under share/hn/examples/: glass.html and interaction.html open and render.
+    glass_html = os.path.join(pkg, "share", "hn", "examples", "glass.html")
+    inter_html = os.path.join(pkg, "share", "hn", "examples", "interaction.html")
+    run_hn("open", "glassapp", glass_html, "--socket", sock)
+    rc, out, j = run_hn("text", "glassapp", "--element", "host_txt", "--socket", sock)
+    check("bundled glass demo renders (host_txt placeholder)", j and j.get("text") == "点击按钮获取", j)
+    run_hn("close", "glassapp", "--socket", sock)
+    run_hn("open", "interapp", inter_html, "--socket", sock)
+    rc, out, j = run_hn("text", "interapp", "--element", "scrollOut", "--socket", sock)
+    check("bundled interaction demo renders (scrollOut placeholder)", j and j.get("text") == "未点击", j)
+    run_hn("close", "interapp", "--socket", sock)
+
     # Large page (>256KB escaped) with JSON control characters: the CLI request must not be
     # truncated by a fixed buffer nor rejected for unescaped control bytes.
     big = os.path.join(tmp, "big.html")

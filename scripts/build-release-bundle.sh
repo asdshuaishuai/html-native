@@ -102,6 +102,13 @@ No browser, WebView, Homebrew libraries, or repository checkout is needed.
 ./bin/hn daemon stop
 ```
 
+Bundled demos under `share/hn/examples/`:
+
+```bash
+./bin/hn open glass share/hn/examples/glass.html --window      # hn-glass frosted NSPanel
+./bin/hn open inter share/hn/examples/interaction.html          # forms, scroll, hx
+```
+
 A2UI v0.9.1 streaming:
 
 ```bash
@@ -117,6 +124,7 @@ MD
 # Include sample HTML inside share/hn/examples for out-of-the-box testing:
 mkdir -p "$OUT_DIR/share/hn/examples"
 cp examples/hx-test-get.html examples/inline-flow.html "$OUT_DIR/share/hn/examples/" 2>/dev/null || true
+cp demos/glass.html demos/interaction.html "$OUT_DIR/share/hn/examples/" 2>/dev/null || true
 
 echo "== [4/5] Bundle size =="
 du -sh "$OUT_DIR"
