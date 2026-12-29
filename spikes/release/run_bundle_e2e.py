@@ -10,13 +10,19 @@ import json, os, shutil, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
 
-if os.environ.get("HN_BUNDLE_SKIP_BUILD") != "1":
-    subprocess.run(["bash", "scripts/build-release-bundle.sh"], check=True, stdout=subprocess.DEVNULL)
-
-dist_dir = os.path.join(ROOT, "dist")
-cands = sorted([d for d in os.listdir(dist_dir) if d.startswith("hn-wasm-")])
-assert cands, "no hn-wasm bundle built under dist/"
-src_pkg = os.path.join(dist_dir, cands[-1])
+bundle_env = os.environ.get("HN_BUNDLE_DIR")
+if bundle_env:
+    # Test an explicit bundle directory (e.g. a downloaded CI artifact); don't rebuild.
+    src_pkg = os.path.abspath(bundle_env)
+    assert os.path.isdir(src_pkg), f"HN_BUNDLE_DIR not found: {src_pkg}"
+else:
+    if os.environ.get("HN_BUNDLE_SKIP_BUILD") != "1":
+        subprocess.run(["bash", "scripts/build-release-bundle.sh"], check=True, stdout=subprocess.DEVNULL)
+    dist_dir = os.path.join(ROOT, "dist")
+    cands = [d for d in os.listdir(dist_dir) if d.startswith("hn-wasm-")] if os.path.isdir(dist_dir) else []
+    assert cands, "no hn-wasm bundle built under dist/"
+    # Newest bundle by mtime, matching verify_all.sh's selection.
+    src_pkg = os.path.join(dist_dir, max(cands, key=lambda d: os.path.getmtime(os.path.join(dist_dir, d))))
 
 tmp = tempfile.mkdtemp(prefix="hn_release_e2e_")
 pkg = os.path.join(tmp, "pkg")

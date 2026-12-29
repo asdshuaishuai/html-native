@@ -52,6 +52,7 @@ cd dist/hn-wasm-darwin-arm64      # 或对应平台目录
 ```bash
 bash spikes/verify_all.sh                                   # 全量门禁：native 单测 + 全部 e2e + 性能 + 发行包（自动重建 host/wasm/dist）
 SWITCH_GATE_NO_BUILD=1 bash spikes/parity/switch_gate.sh    # 切换门：除 6b（Linux/Windows 真宿主）外应全部通过
+HN_BUNDLE_DIR=/path/to/bundle python3 spikes/release/run_bundle_e2e.py   # 验证指定 bundle（如下载的 artifact；不重建）
 ```
 
 GitHub Actions 工作流 [`.github/workflows/moonbit-engine.yml`](.github/workflows/moonbit-engine.yml) 在 push 时运行：
