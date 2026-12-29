@@ -19,6 +19,11 @@ ENGINE = os.environ.get("HN_ENGINE", os.path.join(ROOT, "engine/_build/wasm/rele
 # user's state dir, never the install tree: a release bundle may be installed read-only.
 STATE_DIR = os.environ.get("HN_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".html-native", "state")
 
+def _safe_name(s):
+    """App ids / applet names become file names under STATE_DIR/apps or ~/.html-native/applets:
+    reject empty, dot names, path separators and NUL so a request cannot escape those dirs."""
+    return isinstance(s, str) and bool(s) and s not in (".", "..") and "/" not in s and "\0" not in s
+
 class App:
     def __init__(self, app_id, path, w, h, app_root, allow_host, inline=False, window=False, extra_css=None):
         self.id = app_id
@@ -284,6 +289,8 @@ class Daemon:
             return {"ok": True, "apps": [{"id": a.id, "kind": "window" if a.window else "headless", "w": a.w, "h": a.h, "pid": a.pid} for a in self.apps.values()]}
         if op == "open":
             app_id = req.get("id") or ("app%d" % (len(self.apps) + 1))
+            if not _safe_name(app_id):
+                return {"ok": False, "error": "invalid app id: must be non-empty and contain no '/'"}
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
             path = req.get("path")
@@ -316,6 +323,8 @@ class Daemon:
                 else:
                     m0 = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page0)
                     if m0: applet_name = m0.group(1)
+                if applet_name and not _safe_name(applet_name):
+                    applet_name = None
             except Exception:
                 pass
             slot0 = {}
@@ -473,6 +482,8 @@ class Daemon:
             name = req.get("name")
             if not name:
                 return {"ok": False, "error": "applet-remove: name required"}
+            if not _safe_name(name):
+                return {"ok": False, "error": "applet-remove: invalid applet name"}
             p = os.path.join(self._applets_dir(), name + ".json")
             try:
                 os.unlink(p)
@@ -559,6 +570,8 @@ class Daemon:
                 if not hmac.compare_digest(str(sig), want):
                     return {"ok": False, "error": "restore: bad signature"}
             if isinstance(cap.get("applet"), dict) and cap["applet"].get("name"):
+                if not _safe_name(cap["applet"]["name"]):
+                    return {"ok": False, "error": "restore: invalid applet name"}
                 try:
                     adir = self._applets_dir()
                     os.makedirs(adir, exist_ok=True)
@@ -575,6 +588,8 @@ class Daemon:
                 except Exception as e:
                     return {"ok": False, "error": "restore: write kv failed: %s" % e}
             app_id = req.get("id") or cap.get("id") or ("res%d" % (len(self.apps) + 1))
+            if not _safe_name(app_id):
+                return {"ok": False, "error": "invalid app id: must be non-empty and contain no '/'"}
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
             w = int(cap.get("w", 360)); h = int(cap.get("h", 180))
@@ -616,6 +631,8 @@ class Daemon:
         if op == "resident":
             window = bool(req.get("window", 0)) or (req.get("headless", 1) == 0)
             app_id = req.get("id") or ("res%d" % (len(self.resident) + 1))
+            if not _safe_name(app_id):
+                return {"ok": False, "error": "invalid app id: must be non-empty and contain no '/'"}
             if app_id in self.apps:
                 return {"ok": False, "error": "duplicate id"}
             file = req.get("file") or req.get("path")
@@ -631,6 +648,8 @@ class Daemon:
                 else:
                     m0 = re.search(r'<meta[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']hn-applet["\']', page0)
                     if m0: applet_name = m0.group(1)
+                if applet_name and not _safe_name(applet_name):
+                    applet_name = None
             except Exception:
                 pass
             slot0 = {}

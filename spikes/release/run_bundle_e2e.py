@@ -95,6 +95,16 @@ try:
     df = os.path.join(tmp, "del.json")
     with open(df, "w") as f: json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2cli"}}, f)
     run_hn("a2ui", df, "--socket", sock)
+    # App ids become file names under STATE_DIR/apps: reject separators / traversal clearly.
+    rc, out, j = run_hn("open", "a/b", demo_html, "--socket", sock, expect_ok=False)
+    check("invalid app id with '/' rejected clearly",
+          j and j.get("ok") is False and "invalid app id" in (j.get("error") or ""), j)
+    rc, out, j = run_hn("open", "../evil", demo_html, "--socket", sock, expect_ok=False)
+    check("path-traversal app id rejected",
+          j and j.get("ok") is False and "invalid app id" in (j.get("error") or ""), j)
+    check("no file escaped STATE_DIR/apps",
+          not os.path.exists(os.path.join(fake_home, ".html-native", "state", "evil.html")))
+
     # Large page (>256KB escaped) with JSON control characters: the CLI request must not be
     # truncated by a fixed buffer nor rejected for unescaped control bytes.
     big = os.path.join(tmp, "big.html")

@@ -35,6 +35,10 @@ try:
     except Exception: r = {}
     check("hn wrapper ping", p.returncode == 0 and r.get("ok") is True)
     rc, r = cli("open", "a", "examples/hx-test-get.html", "--w", "360", "--h", "180"); check("cli open (C99 style id file)", rc == 0 and r.get("ok") and r.get("id") == "a")
+    rc, r = cli("open", "a/b", "examples/hx-test-get.html")
+    check("cli open rejects id with '/'", rc != 0 and r.get("ok") is False and "invalid app id" in (r.get("error") or ""))
+    rc, r = cli("open", "../evil", "examples/hx-test-get.html")
+    check("cli open rejects path-traversal id", rc != 0 and r.get("ok") is False and "invalid app id" in (r.get("error") or ""))
     rc, r = cli("shot", "a", f"{OUT}/cli_before.png"); check("cli shot before", rc == 0 and r.get("ok"))
     rc, r = cli("event", "a", "click", "--x", "180", "--y", "34"); check("cli event click", rc == 0 and r.get("ok"))
     time.sleep(0.5)
