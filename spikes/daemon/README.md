@@ -1,5 +1,7 @@
 # M3 daemon JSON-lines 最小子集（headless 单页）
 
+> 注：本文中的断言计数为 M3 阶段历史记录；当前各套件断言数以 `spikes/verify_all.sh` 实际输出为准。`daemon.py` 已远超 M3 最小子集：inline html、window、update、text/dom/eval、A2UI、persist/restore、resident、applet、token/peer/TLS 鉴权均已支持。
+
 `python3 spikes/daemon/run_e2e.py` → **13/13**：启动 `hn-host --daemon --page examples/hx-test-get.html ...`，stdin/stdout 一行 JSON：
 
 - `{"op":"ping"}` → `{"ok":true,"engine":"moonbit","impl":"moonbit-wasm","w":360,"h":180,"daemon":"m3-subset"}`

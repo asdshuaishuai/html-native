@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""M3 multi-app daemon subset (Unix socket JSON-lines supervisor).
+"""Multi-app daemon supervisor (Unix socket JSON-lines).
 
-Protocol ops: ping / open / event / shot / close / list.
-- open: spawns one `hn-host --daemon --page <path>` child per app (headless);
-  `html` inline is NOT supported (use `path`); `window` not supported.
-- event/shot are proxied to the child's stdin JSON-lines; `text`/`eval`/`dom`/`update`
-  are unsupported (see docs/phase1-network-agent.md §5).
-- No auth; intended for local agent/test use (not production).
+One `hn-host` child per app (headless `--daemon` or real `--window`). Ops:
+- ping / list / shutdown.
+- open / update / close: page from `path` or inline `html` (written under
+  STATE_DIR/apps), optional `css`/`css_path`, `w`/`h`, `app_root`, `allow_host`,
+  `window`/`headless`, applet slots, resident specs.
+- event / shot / text / dom / stats / eval / dump: proxied to the child's stdin
+  JSON-lines (event: click/move/down/up/scroll/text/input/change/ime/key).
+- a2ui / a2ui_poll: A2UI v0.9.1 messages via a2ui_adapter; persist / restore:
+  signed .hnapp capsule subset; applets / applet-remove: applet slot registry;
+  resident: apps that survive daemon restart.
+- Optional auth: shared token (--token / HN_DAEMON_TOKEN), peer uid
+  (--same-uid / --peer-uid), TLS-encrypted socket (--tls-cert/--tls-key),
+  capsule HMAC (--capsule-key). Runtime state lives under ~/.html-native/state
+  (override HN_STATE_DIR); the install tree is never written to.
 """
 import argparse, ctypes, hashlib, hmac, json, os, re, select, signal, socket, ssl, struct, subprocess, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'a2ui'))

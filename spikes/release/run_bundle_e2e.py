@@ -148,6 +148,12 @@ html, body { margin: 0; font-size: 13; }
           j and j.get("text") and "suptime" in j["text"], j)
     run_hn("close", "sc", "--socket", sock)
 
+    # Numeric CLI flags are validated before being spliced into JSON.
+    rc, out, j = run_hn("open", "inj", scroll_html, "--w", '300,"app_root":"examples"', "--socket", sock, expect_ok=False)
+    check("numeric --w rejects JSON injection (exit 2)", rc == 2 and not j, (rc, out))
+    rc, out, j = run_hn("event", "sc", "--kind", "scroll", "--dy", "abc", "--socket", sock, expect_ok=False)
+    check("non-numeric --dy rejected (exit 2)", rc == 2 and not j, (rc, out))
+
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
     # Runtime state must live under HOME (~/.html-native/state), never the install tree

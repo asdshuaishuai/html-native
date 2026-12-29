@@ -2,11 +2,11 @@
  * hn_next.c — 新引擎（MoonBit/wasm + Python supervisor daemon）的原生 `hn` CLI。
  *
  * 零第三方依赖、纯 POSIX + Unix socket JSON-lines；不内嵌 HTML/CSS 语义。
- * 通过 socket 与 daemon 通信，若 socket 不存在且执行 `hn daemon start`（或自动拉起）时
- * 从发行包内的 share/hn/engine.wasm 与 libexec/hn/daemon.py 启动 daemon。
+ * 通过 socket 与 daemon 通信；daemon 未运行时先执行 `hn daemon start`（显式启动，
+ * 不会自动拉起），它会从发行包内的 share/hn/engine.wasm 与 libexec/hn/daemon.py 启动 daemon。
  *
  * 用法：
- *   hn daemon start [--socket PATH] [--window-default]
+ *   hn daemon start [--socket PATH]
  *   hn daemon stop  [--socket PATH]
  *   hn ping | list
  *   hn open <id> <file.html> [--window] [--w N] [--h N] [--css f.css]
@@ -14,7 +14,7 @@
  *   hn update <id> <file.html> [--css f.css]
  *   hn close <id>
  *   hn text <id> [--element id] | hn dump <id>
- *   hn event <id> --kind click --target id [--x N --y N] [--value V]
+ *   hn event <id> --kind click --target id [--x N --y N] [--dx N --dy N] [--value V]
  *   hn shot <id> <out.png>
  *   hn a2ui <messages.json>        # 发送 A2UI v0.9.1 JSON 数组或单对象
  *   hn a2ui-poll                   # 拉取客户端回传的 action 消息
@@ -115,6 +115,24 @@ static char *read_file(const char *path, size_t *out_len) {
   if (f != stdin) fclose(f);
   *out_len = n;
   return b;
+}
+
+/* Numeric CLI flags are spliced into JSON; validate them so a bad value gives a clear
+ * error instead of invalid JSON (or, worse, injecting extra fields like --w '1,"window":1'). */
+static int num_ok(const char *s) {
+  if (!s || !*s) return 0;
+  char *end = NULL;
+  errno = 0;
+  double v = strtod(s, &end);
+  return end && *end == 0 && errno == 0 && v == v && v > -1e18 && v < 1e18;
+}
+
+static int pos_int_ok(const char *s) {
+  if (!s || !*s) return 0;
+  char *end = NULL;
+  errno = 0;
+  long v = strtol(s, &end, 10);
+  return end && *end == 0 && errno == 0 && v > 0 && v <= 100000;
 }
 
 static void usage(void) {
@@ -257,6 +275,8 @@ int main(int argc, char **argv) {
     json_escape(html, hesc, hesc_cap);
     const char *w = opt_arg(argc, argv, "--w", NULL);
     const char *h = opt_arg(argc, argv, "--h", NULL);
+    if (w && !pos_int_ok(w)) { fprintf(stderr, "hn: --w expects a positive integer (got '%s')\n", w); return 2; }
+    if (h && !pos_int_ok(h)) { fprintf(stderr, "hn: --h expects a positive integer (got '%s')\n", h); return 2; }
     const char *css = opt_arg(argc, argv, "--css", NULL);
     int win = 0;
     for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--window") == 0) win = 1;
@@ -305,6 +325,10 @@ int main(int argc, char **argv) {
     json_escape(opt_arg(argc, argv, "--value", ""), ve, sizeof(ve));
     const char *x = opt_arg(argc, argv, "--x", "0"), *y = opt_arg(argc, argv, "--y", "0");
     const char *dx = opt_arg(argc, argv, "--dx", "0"), *dy = opt_arg(argc, argv, "--dy", "0");
+    if (!num_ok(x) || !num_ok(y) || !num_ok(dx) || !num_ok(dy)) {
+      fprintf(stderr, "hn: event --x/--y/--dx/--dy expect numbers\n");
+      return 2;
+    }
     snprintf(req, sizeof(req), "{\"op\":\"event\",\"id\":\"%s\",\"kind\":\"%s\",\"target\":\"%s\",\"x\":%s,\"y\":%s,\"dx\":%s,\"dy\":%s,\"value\":\"%s\"}", ide, kind, tgt, x, y, dx, dy, ve);
     resp = rpc(sock, req);
   } else if (strcmp(cmd, "a2ui") == 0) {
