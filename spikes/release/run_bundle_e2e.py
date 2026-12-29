@@ -109,6 +109,33 @@ try:
     p = subprocess.run([hn, "--help"], cwd=tmp, env=env, capture_output=True, text=True, timeout=40)
     check("hn --help prints usage and exits 0",
           p.returncode == 0 and "hn — html-native" in (p.stdout + p.stderr), (p.returncode, p.stderr[-200:]))
+    # A2UI message files are commonly pretty-printed / newline-terminated; the daemon protocol is
+    # one JSON object per line, so the CLI must compact them before embedding.
+    pretty = os.path.join(tmp, "pretty.json")
+    with open(pretty, "w") as f:
+        f.write(json.dumps([
+            {"version": "v0.9", "createSurface": {"surfaceId": "a2pretty", "catalogId": cat}},
+            {"version": "v0.9", "updateComponents": {"surfaceId": "a2pretty", "components": [
+                {"id": "root", "component": "Column", "children": ["t"]},
+                {"id": "t", "component": "Text", "text": "PRETTY_A2UI_OK"}
+            ]}}
+        ], indent=2) + "\n")
+    run_hn("a2ui", pretty, "--socket", sock)
+    rc, out, j = run_hn("text", "a2pretty", "--element", "a2_t", "--socket", sock)
+    check("pretty-printed A2UI JSON (newlines) renders text", j and j.get("text") == "PRETTY_A2UI_OK", j)
+    dfl = os.path.join(tmp, "del_pretty.json")
+    with open(dfl, "w") as f:
+        json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2pretty"}}, f)
+    run_hn("a2ui", dfl, "--socket", sock)
+    single = os.path.join(tmp, "single.json")
+    with open(single, "w") as f:
+        f.write(json.dumps({"version": "v0.9", "createSurface": {"surfaceId": "a2single", "catalogId": cat}}) + "\n")
+    rc, out, j = run_hn("a2ui", single, "--socket", sock)
+    check("single-object A2UI JSON (trailing newline) accepted", j and j.get("ok") is True, j)
+    dfl2 = os.path.join(tmp, "del_single.json")
+    with open(dfl2, "w") as f:
+        json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2single"}}, f)
+    run_hn("a2ui", dfl2, "--socket", sock)
     # App ids become file names under STATE_DIR/apps: reject separators / traversal clearly.
     rc, out, j = run_hn("open", "a/b", demo_html, "--socket", sock, expect_ok=False)
     check("invalid app id with '/' rejected clearly",

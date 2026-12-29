@@ -43,7 +43,7 @@ cd dist/hn-wasm-darwin-arm64      # 或对应平台目录
 
 平台宿主抽象契约（WASI + `hn:os`）清单与自动一致性校验见 [docs/hn-os-abi.md](docs/hn-os-abi.md)。
 
-发行包内置原生 `bin/hn` CLI、`bin/hn-host`（不依赖 `/opt/homebrew` 动态库路径）、`engine.wasm` 与默认字体；运行需本机 `python3`（本地 socket 监管进程），运行环境校验见 `spikes/release/run_bundle_e2e.py`（66 项断言，在隔离临时目录运行通过）。
+发行包内置原生 `bin/hn` CLI、`bin/hn-host`（不依赖 `/opt/homebrew` 动态库路径）、`engine.wasm` 与默认字体；运行需本机 `python3`（本地 socket 监管进程），运行环境校验见 `spikes/release/run_bundle_e2e.py`（73 项断言，在隔离临时目录运行通过）。
 
 运行期状态（resident 注册表、每应用 extra CSS / 恢复页）写到 `~/.html-native/state`（可用 `HN_STATE_DIR` 覆盖），不会写入安装目录，因此 bundle 可放在只读位置运行。
 
@@ -58,7 +58,7 @@ HN_BUNDLE_DIR=/path/to/bundle python3 spikes/release/run_bundle_e2e.py   # 验�
 GitHub Actions 工作流 [`.github/workflows/moonbit-engine.yml`](.github/workflows/moonbit-engine.yml) 在 push 时运行：
 
 - **macOS（`macos-15`，arm64）**：构建 host + wasm → `verify_all.sh` → `switch_gate.sh`（仅允许 6b 预期失败）→ 断言工作树干净 → 上传 `hn-wasm-macos-arm64` 发行包 artifact。CI runner 较慢，三个绘制延迟门在 CI 中放宽：`FULLFRAME_P95_LIMIT_MS` / `TYPICAL_PAINT_LIMIT_MS` 为 80ms（本地默认 25ms）、`BENCH_STEADY_LIMIT_X100` 为 2500（即 25ms/帧，本地默认 1667=16.67ms），其余门限保持严格。
-- **Linux（`ubuntu-latest`）**：`host/build.sh` 自动选用可移植 stub 窗口/文本/OS 服务后端构建 host → 编译 wasm 引擎 → `moon test --target native` → ABI 契约审计（wasm import 签名 vs 宿主表/文档）→ 11 个无头套件（A2UI 协议/目录/校验、daemon 协议与无头渲染截图哈希、auth/policy/peer/sign/TLS，共 159 项断言）→ host 策略单测 + 沙箱限额测试（epoch 中断/内存上限/空闲预算）；窗口相关套件仍只在 macOS job 运行。
+- **Linux（`ubuntu-latest`）**：`host/build.sh` 自动选用可移植 stub 窗口/文本/OS 服务后端构建 host → 编译 wasm 引擎 → `moon test --target native` → ABI 契约审计（wasm import 签名 vs 宿主表/文档）→ 11 个无头套件（A2UI 协议/目录/校验、daemon 协议与无头渲染截图哈希、auth/policy/peer/sign/TLS，共 161 项断言）→ host 策略单测 + 沙箱限额测试（epoch 中断/内存上限/空闲预算）；窗口相关套件仍只在 macOS job 运行。
 
 ---
 

@@ -369,14 +369,26 @@ int main(int argc, char **argv) {
     size_t blen = 0;
     char *b = read_file(argv[2], &blen);
     if (!b) { perror("read a2ui file"); return 1; }
-    size_t k0 = 0; while (k0 < blen && (b[k0] == ' ' || b[k0] == '\n' || b[k0] == '\r' || b[k0] == '\t')) k0++;
-    char *req_dyn = (char *)malloc(blen + 64);
-    if (k0 < blen && b[k0] == '[')
-      snprintf(req_dyn, blen + 64, "{\"op\":\"a2ui\",\"messages\":%s}", b);
+    /* The daemon protocol is one JSON object per line. Message files are commonly pretty-printed
+     * or newline-terminated; raw CR/LF cannot occur inside JSON strings, so strip them before
+     * embedding the document (otherwise the request is truncated at the first newline). */
+    char *compact = (char *)malloc(blen + 1);
+    if (!compact) { free(b); fprintf(stderr, "hn: out of memory\n"); return 1; }
+    size_t cn = 0;
+    for (size_t i = 0; i < blen; i++) {
+      if (b[i] == '\n' || b[i] == '\r') continue;
+      compact[cn++] = b[i];
+    }
+    compact[cn] = 0;
+    size_t k0 = 0; while (k0 < cn && (compact[k0] == ' ' || compact[k0] == '\t')) k0++;
+    char *req_dyn = (char *)malloc(cn + 64);
+    if (!req_dyn) { free(b); free(compact); fprintf(stderr, "hn: out of memory\n"); return 1; }
+    if (k0 < cn && compact[k0] == '[')
+      snprintf(req_dyn, cn + 64, "{\"op\":\"a2ui\",\"messages\":%s}", compact);
     else
-      snprintf(req_dyn, blen + 64, "{\"op\":\"a2ui\",\"message\":%s}", b);
+      snprintf(req_dyn, cn + 64, "{\"op\":\"a2ui\",\"message\":%s}", compact);
     resp = rpc(sock, req_dyn);
-    free(b); free(req_dyn);
+    free(b); free(compact); free(req_dyn);
   } else if (strcmp(cmd, "a2ui-poll") == 0) {
     resp = rpc(sock, "{\"op\":\"a2ui_poll\"}");
   } else {
