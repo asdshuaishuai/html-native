@@ -43,6 +43,12 @@ static void json_escape(const char *s, char *out, size_t cap) {
     else if (*p == '\n') { out[o++] = '\\'; out[o++] = 'n'; }
     else if (*p == '\r') { out[o++] = '\\'; out[o++] = 'r'; }
     else if (*p == '\t') { out[o++] = '\\'; out[o++] = 't'; }
+    else if (*p < 0x20) {
+      /* Other JSON-forbidden control bytes -> \u00XX (worst case 6 bytes per input byte). */
+      static const char hex[] = "0123456789abcdef";
+      out[o++] = '\\'; out[o++] = 'u'; out[o++] = '0'; out[o++] = '0';
+      out[o++] = hex[(*p >> 4) & 0xF]; out[o++] = hex[*p & 0xF];
+    }
     else out[o++] = (char)*p;
   }
   out[o] = 0;
@@ -64,8 +70,14 @@ static char *rpc(const char *sock_path, const char *req) {
   int fd = sock_connect(sock_path);
   if (fd < 0) return NULL;
   size_t len = strlen(req);
-  ssize_t w = write(fd, req, len);
-  if (w != (ssize_t)len || write(fd, "\n", 1) != 1) { close(fd); return NULL; }
+  /* Large pages can produce multi-MB requests: loop until every byte is written. */
+  size_t off = 0;
+  while (off < len) {
+    ssize_t w = write(fd, req + off, len - off);
+    if (w <= 0) { close(fd); return NULL; }
+    off += (size_t)w;
+  }
+  if (write(fd, "\n", 1) != 1) { close(fd); return NULL; }
   size_t cap = 65536, n = 0;
   char *buf = (char *)malloc(cap);
   if (!buf) { close(fd); return NULL; }
@@ -238,8 +250,11 @@ int main(int argc, char **argv) {
     size_t hlen = 0;
     char *html = read_file(file, &hlen);
     if (!html) { fprintf(stderr, "hn: cannot read %s\n", file); return 1; }
-    char *hesc = (char *)malloc(hlen * 2 + 16);
-    json_escape(html, hesc, hlen * 2 + 16);
+    /* Worst case: every input byte becomes a 6-byte \u00XX escape. */
+    size_t hesc_cap = hlen * 6 + 16;
+    char *hesc = (char *)malloc(hesc_cap);
+    if (!hesc) { free(html); fprintf(stderr, "hn: out of memory reading %s\n", file); return 1; }
+    json_escape(html, hesc, hesc_cap);
     const char *w = opt_arg(argc, argv, "--w", NULL);
     const char *h = opt_arg(argc, argv, "--h", NULL);
     const char *css = opt_arg(argc, argv, "--css", NULL);
@@ -251,13 +266,19 @@ int main(int argc, char **argv) {
     if (h) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"h\":%s", h);
     if (win) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"window\":1");
     if (css) { char ce[512]; json_escape(css, ce, sizeof(ce)); eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"css_path\":\"%s\"", ce); }
-    if (strcmp(cmd, "open") == 0) {
-      snprintf(req, sizeof(req), "{\"op\":\"open\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
-    } else {
-      snprintf(req, sizeof(req), "{\"op\":\"update\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
+    /* Dynamic request buffer: a fixed 256KB buffer silently truncated larger pages into invalid JSON. */
+    size_t req_cap = strlen(hesc) + strlen(id_e) + strlen(extra) + 256;
+    char *req_dyn = (char *)malloc(req_cap);
+    if (req_dyn) {
+      if (strcmp(cmd, "open") == 0)
+        snprintf(req_dyn, req_cap, "{\"op\":\"open\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
+      else
+        snprintf(req_dyn, req_cap, "{\"op\":\"update\",\"id\":\"%s\",\"html\":\"%s\"%s}", id_e, hesc, extra);
     }
     free(html); free(hesc);
-    resp = rpc(sock, req);
+    if (!req_dyn) { fprintf(stderr, "hn: out of memory building request\n"); return 1; }
+    resp = rpc(sock, req_dyn);
+    free(req_dyn);
   } else if (strcmp(cmd, "close") == 0 || strcmp(cmd, "dump") == 0 || strcmp(cmd, "stats") == 0) {
     if (argc < 3) { usage(); return 2; }
     char ide[256]; json_escape(argv[2], ide, sizeof(ide));

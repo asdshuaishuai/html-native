@@ -89,6 +89,22 @@ try:
     df = os.path.join(tmp, "del.json")
     with open(df, "w") as f: json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2cli"}}, f)
     run_hn("a2ui", df, "--socket", sock)
+    # Large page (>256KB escaped) with JSON control characters: the CLI request must not be
+    # truncated by a fixed buffer nor rejected for unescaped control bytes.
+    big = os.path.join(tmp, "big.html")
+    parts = ['<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>']
+    parts += ['<div class="row">item %d "q" \\ back\nline\x0c</div>\n' % i for i in range(7000)]
+    parts.append('<div id="end">BIG_PAGE_END</div></body></html>')
+    with open(big, "w") as f:
+        f.write(''.join(parts))
+    rc, out, j = run_hn("open", "big", big, "--socket", sock)
+    check("large page (~450KB, control chars) opens without truncation", j and j.get("ok") is True, j)
+    rc, out, j = run_hn("text", "big", "--element", "end", "--socket", sock)
+    check("large page renders final element", j and j.get("text") == "BIG_PAGE_END", j)
+    rc, out, j = run_hn("update", "big", big, "--socket", sock)
+    check("large page update accepted", j and j.get("ok") is True, j)
+    run_hn("close", "big", "--socket", sock)
+
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
     # Runtime state must live under HOME (~/.html-native/state), never the install tree
