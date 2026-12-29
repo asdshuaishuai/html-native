@@ -148,7 +148,7 @@ static void usage(void) {
     "  hn daemon start [--socket S]          start daemon in background\n"
     "  hn daemon stop  [--socket S]          stop daemon at socket S\n"
     "  hn ping | list\n"
-    "  hn open <id> <file.html|-> [--window] [--w N] [--h N] [--css f.css]\n"
+    "  hn open <id> <file.html|-> [--id ID] [--window] [--w N] [--h N] [--css f.css]\n"
     "  hn update <id> <file.html|-> [--css f.css]\n"
     "  hn close <id>\n"
     "  hn text <id> [--element id] | hn dump <id>\n"
@@ -169,7 +169,8 @@ static int collect_positionals(int argc, char **argv, const char **pos, int max_
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "--window") == 0) continue;
     if (strcmp(argv[i], "--id") == 0 || strcmp(argv[i], "--w") == 0 ||
-        strcmp(argv[i], "--h") == 0 || strcmp(argv[i], "--css") == 0) {
+        strcmp(argv[i], "--h") == 0 || strcmp(argv[i], "--css") == 0 ||
+        strcmp(argv[i], "--socket") == 0) {
       i++;
       continue;
     }

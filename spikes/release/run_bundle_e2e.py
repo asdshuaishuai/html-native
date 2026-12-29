@@ -175,6 +175,10 @@ html, body { margin: 0; font-size: 13; }
     check("stdin app text matches", j and j.get("text") == "STDIN_OK", j)
     run_hn("close", "stdinapp", "--socket", sock)
 
+    rc, out, j = run_hn("open", demo_html, "--id", "altid", "--socket", sock)
+    check("hn open <page> --id <id> works", j and j.get("ok") is True and j.get("id") == "altid", j)
+    run_hn("close", "altid", "--socket", sock)
+
     # Opening a directory (not a file) is rejected by the CLI instead of opening an empty page.
     rc, out, j = run_hn("open", "dir", tmp, "--socket", sock, expect_ok=False)
     check("opening a directory rejected by CLI (exit 1)", rc == 1 and not j, (rc, out))

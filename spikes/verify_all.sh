@@ -92,6 +92,8 @@ else
     "spikes/daemon/daemon.py:$DIST_DIR/libexec/hn/spikes/daemon/daemon.py" \
     "spikes/a2ui/a2ui_adapter.py:$DIST_DIR/libexec/hn/spikes/a2ui/a2ui_adapter.py" \
     "tools/hn_next.c:$DIST_DIR/bin/hn" \
+    "examples/hx-test-get.html:$DIST_DIR/share/hn/examples/hx-test-get.html" \
+    "examples/inline-flow.html:$DIST_DIR/share/hn/examples/inline-flow.html" \
     "assets/fonts/NotoSansSC-Regular.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Regular.ttf" \
     "assets/fonts/NotoSansSC-Bold.ttf:$DIST_DIR/share/hn/assets/fonts/NotoSansSC-Bold.ttf" \
     "assets/fonts/OFL.txt:$DIST_DIR/share/hn/assets/fonts/OFL.txt" \
