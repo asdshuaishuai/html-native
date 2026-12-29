@@ -95,6 +95,20 @@ try:
     df = os.path.join(tmp, "del.json")
     with open(df, "w") as f: json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2cli"}}, f)
     run_hn("a2ui", df, "--socket", sock)
+    # a2ui from stdin ("hn a2ui -").
+    p = subprocess.run([hn, "a2ui", "-", "--socket", sock], cwd=tmp, env=env,
+                       input=json.dumps([{"version": "v0.9", "createSurface": {"surfaceId": "a2stdin", "catalogId": cat}}]),
+                       capture_output=True, text=True, timeout=40)
+    try:
+        j = json.loads(p.stdout.strip())
+    except Exception:
+        j = None
+    check("hn a2ui - reads messages from stdin",
+          p.returncode == 0 and j and j.get("ok") is True and j.get("surfaces") == 1,
+          (p.returncode, p.stdout[-200:], p.stderr[-200:]))
+    p = subprocess.run([hn, "--help"], cwd=tmp, env=env, capture_output=True, text=True, timeout=40)
+    check("hn --help prints usage and exits 0",
+          p.returncode == 0 and "hn — html-native" in (p.stdout + p.stderr), (p.returncode, p.stderr[-200:]))
     # App ids become file names under STATE_DIR/apps: reject separators / traversal clearly.
     rc, out, j = run_hn("open", "a/b", demo_html, "--socket", sock, expect_ok=False)
     check("invalid app id with '/' rejected clearly",

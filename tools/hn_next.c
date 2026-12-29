@@ -180,6 +180,10 @@ static int collect_positionals(int argc, char **argv, const char **pos, int max_
 
 int main(int argc, char **argv) {
   if (argc < 2) { usage(); return 2; }
+  if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "help") == 0) {
+    usage();
+    return 0;
+  }
   const char *home = getenv("HOME");
   if (!home) { struct passwd *pw = getpwuid(getuid()); home = pw ? pw->pw_dir : "/tmp"; }
   char def_sock[PATH_MAX];

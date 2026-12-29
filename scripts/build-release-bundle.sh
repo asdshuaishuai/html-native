@@ -125,4 +125,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   otool -L "$OUT_DIR/bin/hn-host"
   otool -L "$OUT_DIR/lib/libssl.3.dylib" 2>/dev/null || true
 fi
-echo "DONE: $ROOT/$OUT_DIR"
+case "$OUT_DIR" in
+  /*) echo "DONE: $OUT_DIR" ;;
+  *) echo "DONE: $ROOT/$OUT_DIR" ;;
+esac
