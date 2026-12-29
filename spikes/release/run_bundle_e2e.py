@@ -154,6 +154,22 @@ html, body { margin: 0; font-size: 13; }
     rc, out, j = run_hn("event", "sc", "--kind", "scroll", "--dy", "abc", "--socket", sock, expect_ok=False)
     check("non-numeric --dy rejected (exit 2)", rc == 2 and not j, (rc, out))
 
+    # --css: extra CSS is appended after sidecar CSS in the external group; body background applies.
+    cssf = os.path.join(tmp, "red.css")
+    with open(cssf, "w") as f:
+        f.write("body { background: #ff0000; }")
+    run_hn("open", "cssapp", scroll_html, "--css", cssf, "--socket", sock)
+    css_png = os.path.join(tmp, "css.png")
+    run_hn("shot", "cssapp", css_png, "--socket", sock)
+    try:
+        from PIL import Image
+        px = Image.open(css_png).convert("RGB").getpixel((350, 170))
+        check("bundle --css applies extra CSS (body background red)",
+              px[0] > 200 and px[1] < 60 and px[2] < 60, px)
+    except ImportError:
+        print("  info pillow not installed; skipping --css pixel check")
+    run_hn("close", "cssapp", "--socket", sock)
+
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
     # Runtime state must live under HOME (~/.html-native/state), never the install tree
