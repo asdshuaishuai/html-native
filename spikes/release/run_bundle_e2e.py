@@ -167,6 +167,17 @@ try:
     rc, out, j = run_hn("text", "interapp", "--element", "scrollOut", "--socket", sock)
     check("bundled interaction demo renders (scrollOut placeholder)", j and j.get("text") == "未点击", j)
     run_hn("close", "interapp", "--socket", sock)
+    # Bundled glass demo in real-window mode: the nonactivating NSPanel opens and hx click works.
+    run_hn("open", "glasswin", glass_html, "--window", "--socket", sock)
+    time.sleep(0.8)
+    rc, out, j = run_hn("text", "glasswin", "--element", "host_txt", "--socket", sock)
+    check("bundled glass demo window opens (host_txt placeholder)", j and j.get("text") == "点击按钮获取", j)
+    run_hn("event", "glasswin", "--kind", "click", "--target", "glass_btn", "--socket", sock)
+    time.sleep(0.5)
+    rc, out, j = run_hn("text", "glasswin", "--element", "host_txt", "--socket", sock)
+    check("bundled glass demo click updates host_txt via hx",
+          j and j.get("text") and "点击按钮获取" not in j["text"], j)
+    run_hn("close", "glasswin", "--socket", sock)
 
     # Large page (>256KB escaped) with JSON control characters: the CLI request must not be
     # truncated by a fixed buffer nor rejected for unescaped control bytes.
