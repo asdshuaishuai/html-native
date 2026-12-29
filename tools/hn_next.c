@@ -100,6 +100,10 @@ static char *rpc(const char *sock_path, const char *req) {
 }
 
 static char *read_file(const char *path, size_t *out_len) {
+  if (strcmp(path, "-") != 0) {
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return NULL; /* don't open an empty dir page */
+  }
   FILE *f = strcmp(path, "-") == 0 ? stdin : fopen(path, "rb");
   if (!f) return NULL;
   size_t cap = 8192, n = 0;
@@ -109,7 +113,10 @@ static char *read_file(const char *path, size_t *out_len) {
     if (n == cap) { cap *= 2; char *nb = (char *)realloc(b, cap + 1); if (!nb) { free(b); if (f != stdin) fclose(f); return NULL; } b = nb; }
     size_t r = fread(b + n, 1, cap - n, f);
     n += r;
-    if (r == 0) break;
+    if (r == 0) {
+      if (ferror(f)) { free(b); if (f != stdin) fclose(f); return NULL; }
+      break;
+    }
   }
   b[n] = 0;
   if (f != stdin) fclose(f);

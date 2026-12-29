@@ -148,6 +148,10 @@ html, body { margin: 0; font-size: 13; }
           j and j.get("text") and "suptime" in j["text"], j)
     run_hn("close", "sc", "--socket", sock)
 
+    # Opening a directory (not a file) is rejected by the CLI instead of opening an empty page.
+    rc, out, j = run_hn("open", "dir", tmp, "--socket", sock, expect_ok=False)
+    check("opening a directory rejected by CLI (exit 1)", rc == 1 and not j, (rc, out))
+
     # Numeric CLI flags are validated before being spliced into JSON.
     rc, out, j = run_hn("open", "inj", scroll_html, "--w", '300,"app_root":"examples"', "--socket", sock, expect_ok=False)
     check("numeric --w rejects JSON injection (exit 2)", rc == 2 and not j, (rc, out))

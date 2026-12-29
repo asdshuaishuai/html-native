@@ -321,6 +321,8 @@ class Daemon:
                 if css is not None:
                     with open(os.path.join(apps_dir, app_id + ".css"), "w", encoding="utf-8") as f:
                         f.write(css)
+            elif not os.path.isfile(path):
+                return {"ok": False, "error": "open: file not found: %s" % path}
             applet_name = None
             try:
                 with open(path, encoding="utf-8") as f:
@@ -420,6 +422,8 @@ class Daemon:
                 os.replace(tmp_write, reload_path)
             elif "path" in req:
                 reload_path = req["path"]
+                if not os.path.isfile(reload_path):
+                    return {"ok": False, "error": "update: file not found: %s" % reload_path}
             else:
                 return {"ok": False, "error": "update: html or path required"}
             extra_css = a.extra_css
