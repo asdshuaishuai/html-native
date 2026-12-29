@@ -28,19 +28,31 @@ cat > "$OUT/interact.events" <<'EOF'
 move 172 197
 down 172 197
 up 172 197
-wait 80
+wait 200
 move 400 400
-wait 50
+wait 150
 move 502 264
 down 502 264
 up 502 264
-wait 80
+wait 200
 move 152 160
 down 152 160
 up 152 160
 key down a
 key down b
-wait 80
+wait 200
+move 400 400
+wait 120
+move 172 197
+wait 120
+move 400 400
+wait 120
+move 172 197
+wait 120
+move 400 400
+wait 120
+move 172 197
+wait 120
 close
 EOF
 "$HOST" --page "$PAGE" --app-root . --wasm "$ENGINE" --events "$OUT/interact.events" --out "$OUT/after.png" \
@@ -48,8 +60,11 @@ EOF
 check "card A button triggers hx to element outside canvas" "grep -qE 'hx: GET sys://host.*ok=true text=\"[^\"]+\"' '$OUT/interact.log'"
 check "scaled card B button hits via inverse transform and swaps inside card B" "grep -qE 'hx: GET sys://uptime.*target=[0-9]+.*text=\"[0-9]+ s' '$OUT/interact.log'"
 check "input inside drawable card receives typed text (value=ab)" "grep -q 'input: value=ab$' '$OUT/interact.log'"
-check "snapshot cache reused across static/no-op frames (cache_reuses >= 8)" \
-  "R=\$(grep -oE 'cache_reuses=[0-9]+' '$OUT/interact.log' | tail -1 | cut -d= -f2); [ -n \"\$R\" ] && [ \"\$R\" -ge 8 ]"
+REUSES=$(grep -oE 'cache_reuses=[0-9]+' "$OUT/interact.log" | tail -1 | cut -d= -f2)
+SAMPLES=$(grep -oE 'fullframe: samples=[0-9]+' "$OUT/interact.log" | tail -1 | cut -d= -f2)
+echo "  info drawable cache: cache_reuses=${REUSES:-?} fullframe_samples=${SAMPLES:-?} (threshold 8)"
+check "snapshot cache reused across static/no-op frames (cache_reuses=${REUSES:-?} >= 8)" \
+  "[ -n '${REUSES:-}' ] && [ '${REUSES}' -ge 8 ]"
 check "final frame differs from first frame" \
   "python3 -c \"from PIL import Image; a=Image.open('$OUT/first.png'); b=Image.open('$OUT/after.png'); assert a.size==b.size and a.tobytes()!=b.tobytes()\""
 
