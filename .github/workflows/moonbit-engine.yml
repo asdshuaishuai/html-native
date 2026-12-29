@@ -16,11 +16,12 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 35
     env:
-      # GitHub's macOS runners are slower than a local M-series machine: relax only the two
-      # paint-latency gates (full-frame P95 and typical cold-start first paint). All other
-      # suites and functional gates stay strict.
+      # GitHub's macOS runners are slower than a local M-series machine: relax only the three
+      # paint-latency gates (full-frame P95, typical cold-start first paint, 2000-card steady
+      # paint). All other suites and functional gates stay strict.
       FULLFRAME_P95_LIMIT_MS: 80
       TYPICAL_PAINT_LIMIT_MS: 80
+      BENCH_STEADY_LIMIT_X100: 2500
     steps:
       - uses: actions/checkout@v5
 
@@ -70,9 +71,9 @@ jobs:
           # Runs after the switch gate so it also covers its nested verify_all --no-build.
           for f in /tmp/hn_verify_*.log; do
             [ -f "$f" ] || continue
-            if grep -qE "^  FAIL|^FAIL |RESULT: [1-9]|Traceback" "$f"; then
+            if grep -qE "^  FAIL|^FAIL |RESULT: [0-9]+ passed, [1-9][0-9]* failed|RESULT: [1-9][0-9]* failed|Traceback" "$f"; then
               echo "===== $f ====="
-              grep -nE "^  FAIL|^FAIL |RESULT: [1-9]|Traceback" "$f" | head -40
+              grep -nE "^  FAIL|^FAIL |RESULT: [0-9]+ passed, [1-9][0-9]* failed|RESULT: [1-9][0-9]* failed|Traceback" "$f" | head -40
               tail -120 "$f"
             fi
           done
