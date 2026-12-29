@@ -131,8 +131,10 @@ int main(int argc, char **argv) {
   if (!home) { struct passwd *pw = getpwuid(getuid()); home = pw ? pw->pw_dir : "/tmp"; }
   char def_sock[PATH_MAX];
   snprintf(def_sock, sizeof(def_sock), "%s/.html-native/hn.sock", home);
-  const char *sock = getenv("HN_SOCKET");
-  if (!sock || !*sock) sock = opt_arg(argc, argv, "--socket", def_sock);
+  /* Precedence: explicit --socket > HN_SOCKET env > default. */
+  const char *sock = opt_arg(argc, argv, "--socket", NULL);
+  if (!sock || !*sock) sock = getenv("HN_SOCKET");
+  if (!sock || !*sock) sock = def_sock;
 
   /* Resolve own directory for bundled daemon/wasm. */
   char self_dir[PATH_MAX];
@@ -160,7 +162,12 @@ int main(int argc, char **argv) {
       char parent[PATH_MAX];
       snprintf(parent, sizeof(parent), "%s", sock);
       char *slash = strrchr(parent, '/');
-      if (slash) { *slash = 0; mkdir(parent, 0700); }
+      if (slash) {
+        *slash = 0;
+        mkdir(parent[0] ? parent : "/", 0700);
+      } else {
+        snprintf(parent, sizeof(parent), "."); /* relative socket name in cwd */
+      }
       unlink(sock);
       char logp[PATH_MAX];
       snprintf(logp, sizeof(logp), "%s/daemon.log", parent[0] ? parent : "/tmp");

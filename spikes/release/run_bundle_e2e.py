@@ -137,6 +137,24 @@ try:
             os.chmod(root, 0o755)
             for f in files:
                 os.chmod(os.path.join(root, f), 0o755)
+
+    # Relative --socket (no slash) and CLI-over-env precedence.
+    rel_home = os.path.join(tmp, "rel_home")
+    os.makedirs(rel_home, exist_ok=True)
+    rel_sock = "rel.sock"
+    rel_env = dict(env, HOME=rel_home, HN_SOCKET=os.path.join(tmp, "ignored.sock"))
+    p = subprocess.run([hn, "daemon", "start", "--socket", rel_sock], cwd=tmp, env=rel_env,
+                       capture_output=True, text=True, timeout=40)
+    check("relative --socket (CLI over env): daemon start ok", p.returncode == 0 and '"ok":true' in p.stdout,
+          (p.returncode, p.stdout, p.stderr[-300:]))
+    p = subprocess.run([hn, "open", "r", demo_html, "--socket", rel_sock], cwd=tmp, env=rel_env,
+                       capture_output=True, text=True, timeout=40)
+    check("relative --socket: open ok", p.returncode == 0 and '"ok":true' in p.stdout,
+          (p.returncode, p.stdout, p.stderr[-300:]))
+    p = subprocess.run([hn, "daemon", "stop", "--socket", rel_sock], cwd=tmp, env=rel_env,
+                       capture_output=True, text=True, timeout=40)
+    check("relative --socket: daemon stop ok", p.returncode == 0, (p.returncode, p.stdout, p.stderr[-300:]))
+    check("relative --socket: ignored HN_SOCKET not created", not os.path.exists(os.path.join(tmp, "ignored.sock")))
 finally:
     subprocess.run([hn, "daemon", "stop", "--socket", sock], cwd=tmp, env=env, capture_output=True, timeout=10)
     shutil.rmtree(tmp, ignore_errors=True)

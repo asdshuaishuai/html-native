@@ -767,7 +767,7 @@ def main():
     ap.add_argument("--tls-key", default=None, help="TLS server private key (PEM)")
     ap.add_argument("--capsule-key", default=None, help="HMAC key for .hnapp capsule signing/verification (default $HN_CAPSULE_KEY)")
     args = ap.parse_args()
-    os.makedirs(os.path.dirname(args.socket), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.socket)), exist_ok=True)
     Daemon(args.socket, args.app_root, args.allow_host, args.token, args.peer_uid, args.same_uid, args.tls_cert, args.tls_key, args.capsule_key).serve()
 
 if __name__ == "__main__":
