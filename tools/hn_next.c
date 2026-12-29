@@ -374,8 +374,13 @@ int main(int argc, char **argv) {
      * embedding the document (otherwise the request is truncated at the first newline). */
     char *compact = (char *)malloc(blen + 1);
     if (!compact) { free(b); fprintf(stderr, "hn: out of memory\n"); return 1; }
+    size_t start = 0;
+    if (blen >= 3 && (unsigned char)b[0] == 0xEF && (unsigned char)b[1] == 0xBB &&
+        (unsigned char)b[2] == 0xBF) {
+      start = 3; /* skip a UTF-8 BOM (common in files saved on Windows editors) */
+    }
     size_t cn = 0;
-    for (size_t i = 0; i < blen; i++) {
+    for (size_t i = start; i < blen; i++) {
       if (b[i] == '\n' || b[i] == '\r') continue;
       compact[cn++] = b[i];
     }

@@ -136,6 +136,16 @@ try:
     with open(dfl2, "w") as f:
         json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2single"}}, f)
     run_hn("a2ui", dfl2, "--socket", sock)
+    bomf = os.path.join(tmp, "bom.json")
+    with open(bomf, "wb") as f:
+        f.write(b"\xef\xbb\xbf" + json.dumps(
+            {"version": "v0.9", "createSurface": {"surfaceId": "a2bom", "catalogId": cat}}).encode() + b"\n")
+    rc, out, j = run_hn("a2ui", bomf, "--socket", sock)
+    check("A2UI JSON with UTF-8 BOM accepted", j and j.get("ok") is True, j)
+    dfl3 = os.path.join(tmp, "del_bom.json")
+    with open(dfl3, "w") as f:
+        json.dump({"version": "v0.9", "deleteSurface": {"surfaceId": "a2bom"}}, f)
+    run_hn("a2ui", dfl3, "--socket", sock)
     # App ids become file names under STATE_DIR/apps: reject separators / traversal clearly.
     rc, out, j = run_hn("open", "a/b", demo_html, "--socket", sock, expect_ok=False)
     check("invalid app id with '/' rejected clearly",
