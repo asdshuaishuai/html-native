@@ -99,6 +99,44 @@ try:
           not os.path.exists(os.path.join(pkg, "libexec/hn/spikes/a2ui/__pycache__")))
     check("runtime state written under isolated HOME state dir",
           os.path.isdir(os.path.join(fake_home, ".html-native", "state")))
+
+    # Read-only install: bundles may live in a read-only location (e.g. /Applications);
+    # runtime state must go under HOME, never the install tree.
+    ro_home = os.path.join(tmp, "ro_home")
+    os.makedirs(ro_home, exist_ok=True)
+    ro_sock = os.path.join(tmp, "ro.sock")
+    ro_env = dict(env, HOME=ro_home, HN_SOCKET=ro_sock)
+    for root, dirs, files in os.walk(pkg):
+        for f in files:
+            os.chmod(os.path.join(root, f), 0o555)
+        for d in dirs:
+            os.chmod(os.path.join(root, d), 0o555)
+    os.chmod(pkg, 0o555)
+    try:
+        p = subprocess.run([hn, "daemon", "start"], cwd=tmp, env=ro_env,
+                           capture_output=True, text=True, timeout=40)
+        check("read-only bundle: daemon start ok", p.returncode == 0 and '"ok":true' in p.stdout,
+              (p.returncode, p.stdout, p.stderr[-300:]))
+        p = subprocess.run([hn, "open", "ro", demo_html], cwd=tmp, env=ro_env,
+                           capture_output=True, text=True, timeout=40)
+        check("read-only bundle: open headless app ok", p.returncode == 0 and '"ok":true' in p.stdout,
+              (p.returncode, p.stdout, p.stderr[-300:]))
+        p = subprocess.run([hn, "text", "ro", "--element", "out"], cwd=tmp, env=ro_env,
+                           capture_output=True, text=True, timeout=40)
+        check("read-only bundle: text query ok", p.returncode == 0 and '"text"' in p.stdout,
+              (p.returncode, p.stdout, p.stderr[-300:]))
+        p = subprocess.run([hn, "daemon", "stop"], cwd=tmp, env=ro_env,
+                           capture_output=True, text=True, timeout=40)
+        check("read-only bundle: daemon stop ok", p.returncode == 0, (p.returncode, p.stdout, p.stderr[-300:]))
+        check("read-only bundle: state under HOME", os.path.isdir(os.path.join(ro_home, ".html-native", "state")))
+        check("read-only bundle: install tree has no out/ or __pycache__",
+              not os.path.exists(os.path.join(pkg, "libexec/hn/spikes/daemon/out")) and
+              not os.path.exists(os.path.join(pkg, "libexec/hn/spikes/a2ui/__pycache__")))
+    finally:
+        for root, dirs, files in os.walk(pkg):
+            os.chmod(root, 0o755)
+            for f in files:
+                os.chmod(os.path.join(root, f), 0o755)
 finally:
     subprocess.run([hn, "daemon", "stop", "--socket", sock], cwd=tmp, env=env, capture_output=True, timeout=10)
     shutil.rmtree(tmp, ignore_errors=True)
