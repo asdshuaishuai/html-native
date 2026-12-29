@@ -75,6 +75,17 @@ for ref in links(exe):
         run("install_name_tool", "-change", ref, f"@rpath/{base}", exe)
 run("install_name_tool", "-add_rpath", "@executable_path/../lib", exe)
 
+# Strip any Homebrew rpath left by the link step (e.g. openssl@3): the bundle resolves
+# its dylibs via @executable_path/../lib only and must not reference Homebrew.
+import re
+def rpaths(f):
+    out = subprocess.check_output(["otool", "-l", f]).decode()
+    return re.findall(r"^\s*path (.+?) \(offset", out, re.M)
+for f in [exe] + [os.path.join(libdir, x) for x in os.listdir(libdir) if x.endswith(".dylib")]:
+    for rp in rpaths(f):
+        if "/opt/homebrew" in rp:
+            run("install_name_tool", "-delete_rpath", rp, f)
+
 for f in os.listdir(libdir):
     if f.endswith(".dylib"): run("codesign", "--force", "--sign", "-", os.path.join(libdir, f))
 run("codesign", "--force", "--sign", "-", exe)

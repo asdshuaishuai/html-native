@@ -58,6 +58,16 @@ try:
     if sys.platform == "darwin":
         otool = subprocess.check_output(["otool", "-L", os.path.join(pkg, "bin", "hn-host")]).decode()
         check("bundled hn-host has no Homebrew absolute dylib paths", "/opt/homebrew" not in otool, otool)
+        otool_l = subprocess.check_output(["otool", "-l", os.path.join(pkg, "bin", "hn-host")]).decode()
+        check("bundled hn-host has no Homebrew rpaths", "/opt/homebrew" not in otool_l, otool_l[-600:])
+        bad_libs = []
+        for lib in sorted(os.listdir(os.path.join(pkg, "lib"))):
+            if lib.endswith(".dylib"):
+                lo = subprocess.check_output(["otool", "-L", os.path.join(pkg, "lib", lib)]).decode()
+                lo += subprocess.check_output(["otool", "-l", os.path.join(pkg, "lib", lib)]).decode()
+                if "/opt/homebrew" in lo:
+                    bad_libs.append(lib)
+        check("bundled dylibs have no Homebrew references (deps + rpaths)", not bad_libs, bad_libs)
 
     demo_html = os.path.join(pkg, "share", "hn", "examples", "hx-test-get.html")
     rc, out, j = run_hn("open", "win", demo_html, "--window", "--w", "360", "--h", "180", "--socket", sock)
