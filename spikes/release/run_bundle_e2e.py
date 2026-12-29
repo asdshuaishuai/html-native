@@ -121,6 +121,33 @@ try:
     check("large page update accepted", j and j.get("ok") is True, j)
     run_hn("close", "big", "--socket", sock)
 
+    # Scroll via bundle CLI: --dx/--dy must reach the host (scroll then click a scrolled button).
+    scroll_html = os.path.join(tmp, "scroll.html")
+    with open(scroll_html, "w") as f:
+        f.write("""<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="hn-system" content="host,uptime">
+<style>
+html, body { margin: 0; font-size: 13; }
+.wrap { padding: 12; display: flex; flex-direction: column; gap: 10; }
+.panel { padding: 10; background: #18223a; border-radius: 8; }
+#scroller { width: 280px; height: 120px; overflow: scroll; padding: 6; }
+.row { height: 40px; margin: 0 0 4; padding: 8; background: #25355c; border-radius: 4; }
+#deepBtn { background: #3b5bfd; color: #fff; padding: 8; border-radius: 4; }
+</style></head><body><div class="wrap"><div class="panel" id="scroller">
+<div class="row">item 1</div><div class="row">item 2</div><div class="row">item 3</div>
+<div class="row">item 4</div><div class="row">item 5</div><div class="row">item 6</div>
+<div id="deepBtn" hx-get="sys://uptime" hx-target="#scrollOut">click</div>
+<div id="scrollOut">NOPE</div>
+</div></div></body></html>""")
+    run_hn("open", "sc", scroll_html, "--socket", sock)
+    run_hn("event", "sc", "--kind", "scroll", "--dx", "0", "--dy", "300", "--x", "80", "--y", "60", "--socket", sock)
+    run_hn("event", "sc", "--kind", "click", "--x", "120", "--y", "112", "--socket", sock)
+    time.sleep(0.5)
+    rc, out, j = run_hn("text", "sc", "--element", "scrollOut", "--socket", sock)
+    check("bundle CLI scroll (--dx/--dy) + click hits scrolled button",
+          j and j.get("text") and "suptime" in j["text"], j)
+    run_hn("close", "sc", "--socket", sock)
+
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
     # Runtime state must live under HOME (~/.html-native/state), never the install tree

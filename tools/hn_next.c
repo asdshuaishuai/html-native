@@ -127,7 +127,7 @@ static void usage(void) {
     "  hn update <id> <file.html|-> [--css f.css]\n"
     "  hn close <id>\n"
     "  hn text <id> [--element id] | hn dump <id>\n"
-    "  hn event <id> --kind click --target id [--x N --y N] [--value V]\n"
+    "  hn event <id> --kind click --target id [--x N --y N] [--dx N --dy N] [--value V]\n"
     "  hn shot <id> <out.png>\n"
     "  hn a2ui <messages.json|-> | hn a2ui-poll\n");
 }
@@ -304,7 +304,8 @@ int main(int argc, char **argv) {
     json_escape(opt_arg(argc, argv, "--target", ""), tgt, sizeof(tgt));
     json_escape(opt_arg(argc, argv, "--value", ""), ve, sizeof(ve));
     const char *x = opt_arg(argc, argv, "--x", "0"), *y = opt_arg(argc, argv, "--y", "0");
-    snprintf(req, sizeof(req), "{\"op\":\"event\",\"id\":\"%s\",\"kind\":\"%s\",\"target\":\"%s\",\"x\":%s,\"y\":%s,\"value\":\"%s\"}", ide, kind, tgt, x, y, ve);
+    const char *dx = opt_arg(argc, argv, "--dx", "0"), *dy = opt_arg(argc, argv, "--dy", "0");
+    snprintf(req, sizeof(req), "{\"op\":\"event\",\"id\":\"%s\",\"kind\":\"%s\",\"target\":\"%s\",\"x\":%s,\"y\":%s,\"dx\":%s,\"dy\":%s,\"value\":\"%s\"}", ide, kind, tgt, x, y, dx, dy, ve);
     resp = rpc(sock, req);
   } else if (strcmp(cmd, "a2ui") == 0) {
     if (argc < 3) { usage(); return 2; }
