@@ -21,7 +21,7 @@ jobs:
       # paint). All other suites and functional gates stay strict.
       FULLFRAME_P95_LIMIT_MS: 80
       TYPICAL_PAINT_LIMIT_MS: 80
-      BENCH_STEADY_LIMIT_X100: 2500
+      BENCH_STEADY_LIMIT_X100: 4000
     steps:
       - uses: actions/checkout@v5
 

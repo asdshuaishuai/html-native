@@ -233,6 +233,17 @@ html, body { margin: 0; font-size: 13; }
           (p.returncode, p.stdout, p.stderr[-200:]))
     rc, out, j = run_hn("text", "stdinapp", "--element", "o", "--socket", sock)
     check("stdin app text matches", j and j.get("text") == "STDIN_OK", j)
+    p = subprocess.run([hn, "update", "stdinapp", "-", "--socket", sock], cwd=tmp, env=env,
+                       input='<div id="o">STDIN_UPDATED</div>', capture_output=True, text=True, timeout=40)
+    try:
+        j = json.loads(p.stdout.strip())
+    except Exception:
+        j = None
+    check("hn update <id> - (stdin) reloads in place",
+          p.returncode == 0 and j and j.get("ok") is True and j.get("in_place") is True,
+          (p.returncode, p.stdout, p.stderr[-200:]))
+    rc, out, j = run_hn("text", "stdinapp", "--element", "o", "--socket", sock)
+    check("stdin update text applied", j and j.get("text") == "STDIN_UPDATED", j)
     run_hn("close", "stdinapp", "--socket", sock)
 
     rc, out, j = run_hn("open", demo_html, "--id", "altid", "--socket", sock)
