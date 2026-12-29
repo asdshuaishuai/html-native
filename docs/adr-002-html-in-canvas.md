@@ -155,7 +155,7 @@ hn:os raw 原语（window / input / event / net socket / system / gpu）→ 薄�
      - **线性内存上限**：默认 **512 MiB** 开启（`wasmtime_store_limiter` 在 `memory.grow` 时检查，正常运行零开销，不影响 60fps 光栅）；可用 `--max-memory-mb N` 或 `HN_MAX_MEMORY_MB` 覆盖（0 关闭）。
      - **执行超时中断（epoch interruption）**：提供 `--exec-budget-ms N` / `HN_EXEC_BUDGET_MS` 开启；启用时后台每 50ms 推进 epoch，guest 每次回调 host（事件/时间/present）都会刷新 deadline，因此只惩罚“纯 wasm 死循环不返回 host 超过 N ms”的失控模块，不误杀等待用户输入或定时轮询的正常交互应用。**默认关闭**（因 Wasmtime epoch 插桩给光栅循环带来约 2.5x 指令开销，默认开启会把 paint 从 12ms 拉到 32ms）。
      - 验证：`spikes/security/run_sandbox_limits.py`（6/6，已纳入 `verify_all.sh` 与 `switch_gate` 第 7 条）用手搓 WASM 二进制模块实测死循环 `trap: interrupt`、64MB 限额拦 320MiB 炸弹、默认 512MB 限额拦 640MiB 炸弹、1024MB 放行 320MiB、以及 1500ms epoch 预算下 7 秒空闲轮询不误杀。
-   - 未做：Wasmtime 升级至 ≥48.0.11（当前 Homebrew 安装版为 48.0.2；避免测试期触发 Homebrew 联网升级改动开发环境；另尝试直接下载 GitHub release v48.0.11 官方包到 `/tmp` 独立目录，90s 仅下载 1.8MB/13MB 超时未获取，留待网络顺畅窗口升级）。
+   - 未做：本机 Homebrew Wasmtime 升级至 ≥48.0.11（当前 Homebrew 安装版为 48.0.2；避免测试期触发 Homebrew 联网升级改动开发环境；另尝试直接下载 GitHub release v48.0.11 官方包到 `/tmp` 独立目录，90s 仅下载 1.8MB/13MB 超时未获取，留待网络顺畅窗口升级）。CI Linux job 已使用官方 48.0.11 C API 包。
    - **出口判据**：软光栅下，一张可输入中文、可滚动、含表单控件的 HTML 卡片经 `hn-draw` 放置/缩放后，点击命中、输入、IME 候选位置与 hx 更新全部正确；`update` 前后窗口 pid 不变且未改动子树值/焦点保留；`hn-kv` 未授权请求在 host 层被拒；新增 `canvas_drawable_probe` 钉住脏跟踪只重绘变更子树。
 
 ### Phase 2：3D HTML 活纹理 + GPU 命令缓冲（约 4–6 周）
