@@ -269,6 +269,13 @@ html, body { margin: 0; font-size: 13; }
     check("numeric --w rejects JSON injection (exit 2)", rc == 2 and not j, (rc, out))
     rc, out, j = run_hn("event", "sc", "--kind", "scroll", "--dy", "abc", "--socket", sock, expect_ok=False)
     check("non-numeric --dy rejected (exit 2)", rc == 2 and not j, (rc, out))
+    # Numeric values are canonicalized before splicing: +300 / 0300 / .5 are valid to strtol/strtod
+    # but invalid JSON numbers unless normalized.
+    rc, out, j = run_hn("open", "numok", scroll_html, "--w", "+300", "--socket", sock, expect_ok=False)
+    check("canonical numeric --w (+300) accepted as 300", j and j.get("ok") is True and j.get("w") == 300, j)
+    rc, out, j = run_hn("event", "numok", "--kind", "click", "--x", ".5", "--socket", sock, expect_ok=False)
+    check("canonical numeric --x (.5) accepted", j and j.get("ok") is True, j)
+    run_hn("close", "numok", "--socket", sock)
 
     # --css: extra CSS is appended after sidecar CSS in the external group; body background applies.
     cssf = os.path.join(tmp, "red.css")

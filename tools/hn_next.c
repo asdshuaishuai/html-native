@@ -124,22 +124,27 @@ static char *read_file(const char *path, size_t *out_len) {
   return b;
 }
 
-/* Numeric CLI flags are spliced into JSON; validate them so a bad value gives a clear
- * error instead of invalid JSON (or, worse, injecting extra fields like --w '1,"window":1'). */
-static int num_ok(const char *s) {
+/* Numeric CLI flags are spliced into JSON: validate and canonicalize them so a bad value
+ * gives a clear error, and forms like +5 / 0300 / .5 (valid to strtol/strtod but invalid
+ * JSON numbers) are emitted as plain JSON numbers. Also blocks field injection via --w. */
+static int canon_num(const char *s, char *out, size_t cap) {
   if (!s || !*s) return 0;
   char *end = NULL;
   errno = 0;
   double v = strtod(s, &end);
-  return end && *end == 0 && errno == 0 && v == v && v > -1e18 && v < 1e18;
+  if (!(end && *end == 0 && errno == 0 && v == v && v > -1e18 && v < 1e18)) return 0;
+  snprintf(out, cap, "%.17g", v);
+  return 1;
 }
 
-static int pos_int_ok(const char *s) {
+static int canon_pos_int(const char *s, char *out, size_t cap) {
   if (!s || !*s) return 0;
   char *end = NULL;
   errno = 0;
   long v = strtol(s, &end, 10);
-  return end && *end == 0 && errno == 0 && v > 0 && v <= 100000;
+  if (!(end && *end == 0 && errno == 0 && v > 0 && v <= 100000)) return 0;
+  snprintf(out, cap, "%ld", v);
+  return 1;
 }
 
 static void usage(void) {
@@ -308,8 +313,15 @@ int main(int argc, char **argv) {
     json_escape(html, hesc, hesc_cap);
     const char *w = opt_arg(argc, argv, "--w", NULL);
     const char *h = opt_arg(argc, argv, "--h", NULL);
-    if (w && !pos_int_ok(w)) { fprintf(stderr, "hn: --w expects a positive integer (got '%s')\n", w); return 2; }
-    if (h && !pos_int_ok(h)) { fprintf(stderr, "hn: --h expects a positive integer (got '%s')\n", h); return 2; }
+    char wbuf[32], hbuf[32];
+    if (w) {
+      if (!canon_pos_int(w, wbuf, sizeof(wbuf))) { fprintf(stderr, "hn: --w expects a positive integer (got '%s')\n", w); return 2; }
+      w = wbuf;
+    }
+    if (h) {
+      if (!canon_pos_int(h, hbuf, sizeof(hbuf))) { fprintf(stderr, "hn: --h expects a positive integer (got '%s')\n", h); return 2; }
+      h = hbuf;
+    }
     const char *css = opt_arg(argc, argv, "--css", NULL);
     int win = 0;
     for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--window") == 0) win = 1;
@@ -358,10 +370,13 @@ int main(int argc, char **argv) {
     json_escape(opt_arg(argc, argv, "--value", ""), ve, sizeof(ve));
     const char *x = opt_arg(argc, argv, "--x", "0"), *y = opt_arg(argc, argv, "--y", "0");
     const char *dx = opt_arg(argc, argv, "--dx", "0"), *dy = opt_arg(argc, argv, "--dy", "0");
-    if (!num_ok(x) || !num_ok(y) || !num_ok(dx) || !num_ok(dy)) {
+    char xb[64], yb[64], dxb[64], dyb[64];
+    if (!canon_num(x, xb, sizeof(xb)) || !canon_num(y, yb, sizeof(yb)) ||
+        !canon_num(dx, dxb, sizeof(dxb)) || !canon_num(dy, dyb, sizeof(dyb))) {
       fprintf(stderr, "hn: event --x/--y/--dx/--dy expect numbers\n");
       return 2;
     }
+    x = xb; y = yb; dx = dxb; dy = dyb;
     snprintf(req, sizeof(req), "{\"op\":\"event\",\"id\":\"%s\",\"kind\":\"%s\",\"target\":\"%s\",\"x\":%s,\"y\":%s,\"dx\":%s,\"dy\":%s,\"value\":\"%s\"}", ide, kind, tgt, x, y, dx, dy, ve);
     resp = rpc(sock, req);
   } else if (strcmp(cmd, "a2ui") == 0) {
