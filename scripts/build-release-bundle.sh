@@ -114,6 +114,9 @@ No browser, WebView, Homebrew libraries, or repository checkout is needed.
 ./bin/hn daemon stop
 ```
 
+Pages opened from a file use that file's directory as the asset base (`app_root`), so relative
+`<link href="local.css">` / images resolve next to the page; override with `--app-root DIR`.
+
 Bundled demos under `share/hn/examples/`:
 
 ```bash

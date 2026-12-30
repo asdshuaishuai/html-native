@@ -153,7 +153,7 @@ static void usage(void) {
     "  hn daemon start [--socket S]          start daemon in background\n"
     "  hn daemon stop  [--socket S]          stop daemon at socket S\n"
     "  hn ping | list\n"
-    "  hn open <id> <file.html|-> [--id ID] [--window] [--w N] [--h N] [--css f.css]\n"
+    "  hn open <id> <file.html|-> [--id ID] [--app-root DIR] [--window] [--w N] [--h N] [--css f.css]\n"
     "  hn update <id> <file.html|-> [--css f.css]\n"
     "  hn close <id>\n"
     "  hn text <id> [--element id] | hn dump <id>\n"
@@ -175,7 +175,7 @@ static int collect_positionals(int argc, char **argv, const char **pos, int max_
     if (strcmp(argv[i], "--window") == 0) continue;
     if (strcmp(argv[i], "--id") == 0 || strcmp(argv[i], "--w") == 0 ||
         strcmp(argv[i], "--h") == 0 || strcmp(argv[i], "--css") == 0 ||
-        strcmp(argv[i], "--socket") == 0) {
+        strcmp(argv[i], "--app-root") == 0 || strcmp(argv[i], "--socket") == 0) {
       i++;
       continue;
     }
@@ -325,12 +325,36 @@ int main(int argc, char **argv) {
     const char *css = opt_arg(argc, argv, "--css", NULL);
     int win = 0;
     for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--window") == 0) win = 1;
-    char extra[512] = "";
+    /* Asset base (app_root): explicit --app-root wins; otherwise a page opened from a file uses its
+     * own directory, so relative <link href="local.css"> / images resolve like a browser. Stdin
+     * pages ("-") keep the daemon default (bundle dir). */
+    char app_root_buf[PATH_MAX];
+    const char *app_root = opt_arg(argc, argv, "--app-root", NULL);
+    if (app_root && app_root[0] != '/') {
+      char rp[PATH_MAX];
+      if (realpath(app_root, rp)) { /* host cwd differs from ours: make it absolute */
+        snprintf(app_root_buf, sizeof(app_root_buf), "%s", rp);
+        app_root = app_root_buf;
+      }
+    }
+    if (!app_root && strcmp(file, "-") != 0 && strcmp(cmd, "open") == 0) {
+      char rp[PATH_MAX];
+      if (realpath(file, rp)) {
+        char *d = dirname(rp);
+        snprintf(app_root_buf, sizeof(app_root_buf), "%s", d);
+        app_root = app_root_buf;
+      }
+    }
+    char extra[8192] = "";
     size_t eo = 0;
     if (w) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"w\":%s", w);
     if (h) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"h\":%s", h);
     if (win) eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"window\":1");
-    if (css) { char ce[512]; json_escape(css, ce, sizeof(ce)); eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"css_path\":\"%s\"", ce); }
+    if (css) { char ce[2048]; json_escape(css, ce, sizeof(ce)); eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"css_path\":\"%s\"", ce); }
+    if (app_root && strcmp(cmd, "open") == 0) {
+      char ae[PATH_MAX * 2 + 16]; json_escape(app_root, ae, sizeof(ae));
+      eo += snprintf(extra + eo, sizeof(extra) - eo, ",\"app_root\":\"%s\"", ae);
+    }
     /* Dynamic request buffer: a fixed 256KB buffer silently truncated larger pages into invalid JSON. */
     size_t req_cap = strlen(hesc) + strlen(id_e) + strlen(extra) + 256;
     char *req_dyn = (char *)malloc(req_cap);

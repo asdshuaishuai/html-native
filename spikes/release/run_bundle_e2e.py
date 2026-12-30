@@ -293,6 +293,43 @@ html, body { margin: 0; font-size: 13; }
         print("  info pillow not installed; skipping --css pixel check")
     run_hn("close", "cssapp", "--socket", sock)
 
+    # Relative assets: a page opened from a file uses its own directory as app_root by default,
+    # and --app-root overrides it (relative values are absolutized by the CLI).
+    adir = os.path.join(tmp, "assetdir")
+    sdir = os.path.join(tmp, "sharedassets")
+    os.makedirs(adir, exist_ok=True)
+    os.makedirs(sdir, exist_ok=True)
+    with open(os.path.join(adir, "local.css"), "w") as f:
+        f.write("#box { background: #ff0000; }")
+    with open(os.path.join(sdir, "theme.css"), "w") as f:
+        f.write("#box { background: #00ff00; }")
+    with open(os.path.join(adir, "page.html"), "w") as f:
+        f.write('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                '<link rel="stylesheet" href="local.css"></head>'
+                '<body style="margin:0"><div id="box" style="width:60px;height:60px"></div></body></html>')
+    with open(os.path.join(adir, "page2.html"), "w") as f:
+        f.write('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                '<link rel="stylesheet" href="theme.css"></head>'
+                '<body style="margin:0"><div id="box" style="width:60px;height:60px"></div></body></html>')
+    run_hn("open", "asset1", os.path.join(adir, "page.html"), "--socket", sock)
+    a1 = os.path.join(tmp, "asset1.png")
+    run_hn("shot", "asset1", a1, "--socket", sock)
+    run_hn("close", "asset1", "--socket", sock)
+    run_hn("open", "asset2", os.path.join(adir, "page2.html"), "--app-root", "sharedassets", "--socket", sock)
+    a2 = os.path.join(tmp, "asset2.png")
+    run_hn("shot", "asset2", a2, "--socket", sock)
+    run_hn("close", "asset2", "--socket", sock)
+    try:
+        from PIL import Image
+        p1 = Image.open(a1).convert("RGB").getpixel((20, 20))
+        p2 = Image.open(a2).convert("RGB").getpixel((20, 20))
+        check("relative <link href=local.css> resolves against page directory",
+              p1[0] > 200 and p1[1] < 60 and p1[2] < 60, p1)
+        check("--app-root overrides asset base (relative path absolutized)",
+              p2[1] > 200 and p2[0] < 60 and p2[2] < 60, p2)
+    except ImportError:
+        print("  info pillow not installed; skipping asset resolution pixel checks")
+
     run_hn("daemon", "stop", "--socket", sock)
     check("daemon socket removed after stop", not os.path.exists(sock))
     # Runtime state must live under HOME (~/.html-native/state), never the install tree
